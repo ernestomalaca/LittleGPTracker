@@ -128,6 +128,10 @@ private:
 	void envAudition(int holdMs=1000) ;
 	bool clipSounding() ;     // la pista ya suena con las notas de su clip
 	void envNoteOff() ;
+	// trk2als: atajos contextuales: el gesto que mueve cada caja, dibujado en
+	// ella (en los dibujos). Se apagan en el menú (ATAJOS=NO en config.xml)
+	const char *boxGesture(FourCC id) ;
+	int drawGesture(int xr,int cy,const char *g,GUIColor c,GUIColor bg) ;
 	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ ; }
 	bool zoneEdit_ ;    // trk2als: multicapa (.sf2): parado en el mapa de zonas
 	int zoneSel_ ;      // la zona elegida
