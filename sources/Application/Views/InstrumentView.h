@@ -147,6 +147,7 @@ private:
 	bool isSynth() ;
 	bool processSynthEdit(unsigned short mask,bool pressed) ;
 	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H) ;
+	void drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) ;
 	void drawFilterCurve(SampleInstrument *si,int X,int Y,int W,int H,GUIColor c) ;
 	// deshacer / rehacer en la onda (Select + L / R): inicio, fin y marcas
 	struct WaveSnap { int s,sf,e,ef,fi,fo,ak,dc,su,rl ; std::vector<int> marks ;

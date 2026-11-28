@@ -139,6 +139,26 @@ private:
 	Variable &count_ ;
 } ;
 
+// trk2als: ARMONIA del sinte. En analogo va por pasos musicales (-5..+5:
+// unísono, coro, quinta, octava...): cada flecha brinca un paso
+class UIHarmField : public UIIntVarField {
+public:
+	UIHarmField(GUIPoint &p, Variable &v, I_Instrument *inst) :
+		UIIntVarField(p,v,"ARMONIA: %d",0,100,1,10), inst_(inst) {}
+	virtual void ProcessArrow(unsigned short mask) {
+		Variable *e=inst_->FindVariable(SIP_S_SENG) ;
+		if (!e || e->GetInt()!=0) { UIIntVarField::ProcessArrow(mask) ; return ; }
+		int k=PlaitsVoice::AnalogStep(src_.GetInt()/100.0f) ;
+		if (mask==EPBM_RIGHT || mask==EPBM_UP) k++ ;
+		else if (mask==EPBM_LEFT || mask==EPBM_DOWN) k-- ;
+		if (k<-5) k=-5 ;
+		if (k>5) k=5 ;
+		src_.SetInt(50+10*k) ;
+	}
+private:
+	I_Instrument *inst_ ;
+} ;
+
 // trk2als: el MODO del Sampler. A + ← → cambia de modo; en slice, A + ↑ ↓
 // elige cómo se rebana ahí mismo: 2, 4, 8 o a mano (lo último hacia arriba)
 class UIModeField : public UIIntVarField {
@@ -757,7 +777,7 @@ void InstrumentView::fillSampleParameters() {
 				v=instrument->FindVariable(SIP_S_SENG) ;
 				ADD(new UIIntVarField(GAT(0),*v,"MOTOR: %d",0,PlaitsVoice::ENGINES-1,1,4)) ;
 				v=instrument->FindVariable(SIP_S_SHARM) ;
-				ADD(new UIIntVarField(GAT(1),*v,"ARMONIA: %d",0,100,1,10)) ;
+				ADD(new UIHarmField(GAT(1),*v,instrument)) ;
 				v=instrument->FindVariable(SIP_S_STIMB) ;
 				ADD(new UIIntVarField(GAT(2),*v,"TIMBRE: %d",0,100,1,10)) ;
 				v=instrument->FindVariable(SIP_S_SMORPH) ;
@@ -808,7 +828,7 @@ void InstrumentView::fillSampleParameters() {
 					int rg=(mode==SM_CLASSIC || mode==SM_ONESHOT || mode==SM_SYNTH)?8:4 ;
 					if (mode==SM_SYNTH) {   // el sinte: sus tres macros (no hay región)
 						v=instrument->FindVariable(SIP_S_SHARM) ;
-						ADD(new UIIntVarField(GAT(rg),*v,"ARMONIA: %d",0,100,1,10)) ;
+						ADD(new UIHarmField(GAT(rg),*v,instrument)) ;
 						v=instrument->FindVariable(SIP_S_STIMB) ;
 						ADD(new UIIntVarField(GAT(rg+1),*v,"TIMBRE: %d",0,100,1,10)) ;
 						v=instrument->FindVariable(SIP_S_SMORPH) ;
@@ -2046,7 +2066,10 @@ void InstrumentView::drawGrid() {
 			FourCC id=vf.GetVariableID() ;
 			int iv=vf.GetVariable().GetInt() ;
 			char b[24] ;
-			if (id==SIP_S_FHZ) {
+			if (id==SIP_S_SHARM && current_->FindVariable(SIP_S_SENG)->GetInt()==0) {
+				snprintf(b,sizeof(b),"%+d",PlaitsVoice::AnalogStep(iv/100.0f)) ;   // analogo: por pasos
+				value=b ;
+			} else if (id==SIP_S_FHZ) {
 				name="FREQ" ;
 				if (iv>=10000) snprintf(b,sizeof(b),"%dkHz",(iv+500)/1000) ;
 				else if (iv>=1000) snprintf(b,sizeof(b),"%d.%dkHz",iv/1000,(iv%1000)/100) ;
@@ -2354,6 +2377,12 @@ void InstrumentView::drawWaveformBody() {
 		return ;
 	}
 
+	// trk2als: el sinte no tiene sample: sus envolventes (volumen en SINTE,
+	// la del corte en FILTRO) se dibujan solas, en su propia escala de tiempo
+	if (isSynth() && gridMode_ && envEdit_) {
+		drawSynthEnv(si,X,Y,W,H,envFilter_) ;
+		return ;
+	}
 	// trk2als: el sinte: en SINTE, la onda que sale (en FILTRO y lo demás, sus
 	// curvas de siempre, sin onda detrás)
 	if (isSynth() && gridMode_ && !filtEdit_ && !envEdit_ && strcmp(pageName_[page_[1]],"FILTRO")) {
@@ -2936,7 +2965,10 @@ void InstrumentView::AnimationUpdate() {
 			tapPlay_=previewing_ ;
 		}
 	}
-	int pos=si->GetPlayPosition() ;
+	// (el sinte no tiene cabezal: su "sample" es un segundo que da vueltas;
+	// seguirlo redibujaba toda la pantalla a cada cuadro y le quitaba
+	// tiempo al audio)
+	int pos=isSynth()?-1:si->GetPlayPosition() ;
 	int px=-1 ;
 	if (pos>=wfFrom_ && wfTo_>wfFrom_ && pos<=wfTo_) {
 		px=16+int((long long)(pos-wfFrom_)*(WF_BARS*8)/(wfTo_-wfFrom_)) ;
@@ -3567,8 +3599,8 @@ void InstrumentView::toggleDraw() {
 void InstrumentView::hopDrawing(int dir) {
 	// la columna: la onda (SAMPLER), el volumen (AMP, multicapa), el filtro y
 	// la envolvente del filtro (los dos en FILTRO)
-	int pg[8], kd[8], n=0, cur=-1 ;   // kd: 0 onda / envolvente de la página, 1 la curva del filtro
-	for (int i=0;i<pageCount_ && n<7;i++) {
+	int pg[10], kd[10], n=0, cur=-1 ;   // kd: 0 onda / envolvente de la página, 1 la curva del filtro
+	for (int i=0;i<pageCount_ && n<8;i++) {
 		const char *pn=pageName_[i] ;
 		bool here=(i==page_[1]) ;
 		if (!strcmp(pn,"FILTRO")) {
@@ -3576,6 +3608,11 @@ void InstrumentView::hopDrawing(int dir) {
 			pg[n]=i ; kd[n++]=1 ;
 			if (here && envEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=0 ;
+		} else if (!strcmp(pn,"SAMPLER") && isSynth()) {   // el sinte: su onda y su envolvente de volumen
+			if (here && synthEdit_) cur=n ;
+			pg[n]=i ; kd[n++]=2 ;
+			if (here && envEdit_) cur=n ;
+			pg[n]=i ; kd[n++]=3 ;
 		} else if (!strcmp(pn,"AMP") || !strcmp(pn,"SAMPLER")) {   // (multicapa: SAMPLER son sus zonas)
 			if (here) cur=n ;
 			pg[n]=i ; kd[n++]=0 ;
@@ -3592,7 +3629,8 @@ void InstrumentView::hopDrawing(int dir) {
 		lastFocusID_=0 ;
 		onInstrumentChange() ;
 	}
-	if (!strcmp(pageName_[pg[t]],"FILTRO")) {
+	if (kd[t]==3) { envEdit_=true ; envFilter_=false ; envSel_=0 ; }
+	else if (!strcmp(pageName_[pg[t]],"FILTRO")) {
 		if (kd[t]==1) { filtEdit_=true ; filtBox_=SIP_S_FHZ ; }
 		else { envEdit_=true ; envFilter_=true ; envSel_=0 ; }
 	} else toggleDraw() ;
@@ -3739,12 +3777,24 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		Variable *v=si->FindVariable(id) ;
 		int was=v->GetInt() ;
 		int nv=was+dir*(drawRep_<4?2:6) ;   // fino, y al mantener acelera
+		// analogo: ARMONIA brinca por pasos musicales (al mantener, uno cada
+		// tantito: si no, se iba de un extremo al otro)
+		bool steps=(id==SIP_S_SHARM && si->GetSimpler(SIP_S_SENG)==0) ;
+		int k=0 ;
+		if (steps) {
+			if (drawRep_>0 && drawRep_%4) return true ;
+			k=PlaitsVoice::AnalogStep(was/100.0f)+dir ;
+			if (k<-5) k=-5 ;
+			if (k>5) k=5 ;
+			nv=50+10*k ;
+		}
 		if (nv<0) nv=0 ;
 		if (nv>100) nv=100 ;
 		v->SetInt(nv) ;
 		drawCapture(id,was) ;
 		synthBox_=id ;
-		snprintf(msg,sizeof(msg),"%s %d",name,nv) ;
+		if (steps) snprintf(msg,sizeof(msg),"%s %+d %s",name,k,PlaitsVoice::AnalogStepName(k)) ;
+		else snprintf(msg,sizeof(msg),"%s %d",name,nv) ;
 		View::SetNotification(msg) ;
 		envAudition() ;
 	}
@@ -3787,11 +3837,77 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H) {
 		FillRect(X+x,y0-1,2,(y1-y0)+3,fg) ;
 		py=mid-d[(i1<N?i1:N)-1]*(hh/2-4)/peak ;
 	}
-	char nb[16] ;
-	snprintf(nb,sizeof(nb),"%d/%d",eng+1,int(PlaitsVoice::ENGINES)) ;
-	DrawText(X+8,Y+H-28,nb,Mix(bg,fg,50),1) ;
-	DrawText(X+8+16*(int(strlen(nb))+1),Y+H-40,PlaitsVoice::EngineName(eng),fg,2) ;
+	DrawText(X+8,Y+H-40,PlaitsVoice::EngineName(eng),fg,2) ;   // (sin número: con otras letras se encimaba)
 	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,50),1) ;
+}
+
+// trk2als: la envolvente del sinte (volumen o la del corte) sin sample
+// detrás. La escala de tiempo se elige de una lista fija (medio segundo,
+// uno, dos...) para que no brinque con cada flechazo; la nota se suelta
+// antes del final para que quepa el release
+void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) {
+	float atk=float(si->GetSimpler(filt?SIP_S_FATK:SIP_S_ATK)) ;
+	float dec=float(si->GetSimpler(filt?SIP_S_FDEC:SIP_S_DEC)) ;
+	float rel=float(si->GetSimpler(filt?SIP_S_FREL:SIP_S_REL)) ;
+	int db=si->GetSimpler(filt?SIP_S_FSUS:SIP_S_SUS) ;
+	float sus=(db<=-60)?0:powf(10.0f,db/20.0f) ;
+	static const int spans[]={500,1000,2000,5000,10000,20000,30000} ;
+	float need=(atk+dec+rel)*1.4f+150.0f ;
+	int span=spans[6] ;
+	for (int i=0;i<7;i++) if (spans[i]>=need) { span=spans[i] ; break ; }
+	float msPerPx=float(span)/W ;
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor cc=TrackColor(viewData_->songX_), dim=Mix(bg,fg,45) ;
+	int top=Y+8, hh=H-18 ;
+	int xa=int(atk/msPerPx), xd=xa+int(dec/msPerPx) ;
+	int xr=int(rel/msPerPx) ;
+	int xo=W-8-xr ;                 // aquí se suelta la nota
+	if (xo<xd+16) xo=xd+16 ;
+	std::vector<int> ys ;
+	for (int x=0;x<W;x++) {
+		float g ;
+		if (x<xa) g=float(x)/float(xa) ;
+		else if (x<xd) g=1.0f-(1.0f-sus)*float(x-xa)/float(xd-xa) ;
+		else if (x<xo) g=sus ;
+		else g=(xr>0)?sus*(1.0f-float(x-xo)/float(xr)):0 ;
+		if (g<0) g=0 ;
+		if (g>1) g=1 ;
+		ys.push_back(top+int((1.0f-g)*hh)) ;
+	}
+	// la suelta: una guía tenue
+	for (int y=Y+4;y<Y+H-4;y+=6) FillRect(X+xo,y,1,3,Mix(bg,fg,30)) ;
+	FourCC fid=envID(envSel_) ;
+	int h0=-1, h1=-1 ;
+	if (fid==SIP_S_ATK || fid==SIP_S_FATK) { h0=X ; h1=X+xa ; }
+	else if (fid==SIP_S_DEC || fid==SIP_S_FDEC) { h0=X+xa ; h1=X+xd ; }
+	else if (fid==SIP_S_SUS || fid==SIP_S_FSUS) { h0=X+xd ; h1=X+xo ; }
+	else if (fid==SIP_S_REL || fid==SIP_S_FREL) { h0=X+xo ; h1=X+xo+xr ; }
+	drawCurveLine(ys,X,cc,h0,h1,X,X+W) ;
+	int nodes[3]={xa,xd,xo} ;
+	for (int k=0;k<3;k++) {
+		int nx=nodes[k] ;
+		if (nx<0 || nx>=W) continue ;
+		FillRect(X+nx-10,ys[nx]-10,20,20,cc,10) ;
+		FillRect(X+nx-5,ys[nx]-5,10,10,bg,5) ;
+	}
+	// arriba, la escala; abajo, en la del filtro, de dónde a dónde se mueve el corte
+	char t[48] ;
+	if (span>=1000) snprintf(t,sizeof(t),"%d s",span/1000) ;
+	else snprintf(t,sizeof(t),"%d ms",span) ;
+	DrawText(X+W-16-16*int(strlen(t)),Y+14,t,dim,1) ;
+	if (filt) {
+		int hz=si->GetSimpler(SIP_S_FHZ), amt=si->GetSimpler(SIP_S_FST) ;
+		int to=int(hz*powf(2.0f,amt/12.0f)) ;
+		if (to>20000) to=20000 ;
+		if (to<20) to=20 ;
+		char fa[12], fb[12] ;
+		#define HZTXT(buf,v) { if ((v)>=1000) snprintf(buf,sizeof(buf),"%d.%dk",(v)/1000,((v)%1000)/100) ; else snprintf(buf,sizeof(buf),"%d",(v)) ; }
+		HZTXT(fa,hz)
+		HZTXT(fb,to)
+		#undef HZTXT
+		snprintf(t,sizeof(t),"%s > %sHz",fa,fb) ;
+		DrawText(X+8,Y+H-24,t,amt?fg:dim,1) ;
+	}
 }
 
 // la curva de respuesta del filtro sobre el panel: 30 Hz a la izquierda,

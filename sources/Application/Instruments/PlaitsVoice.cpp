@@ -27,6 +27,35 @@ const char *PlaitsVoice::EngineName(int i) {
 	return names[i] ;
 }
 
+// analogo: ARMONIA va en 11 pasos (-5..+5): el segundo oscilador al unísono,
+// en coro, a la quinta, a la octava, a la octava y quinta o a dos octavas
+// (abajo, lo mismo hacia abajo). En Plaits es un barrido de ±24 semitonos
+// donde casi todo cae entre intervalos
+int PlaitsVoice::AnalogStep(float harmonics) {
+	float x=(harmonics*100.0f-50.0f)/10.0f ;
+	int k=int(x<0?x-0.5f:x+0.5f) ;
+	if (k<-5) k=-5 ;
+	if (k>5) k=5 ;
+	return k ;
+}
+
+const char *PlaitsVoice::AnalogStepName(int k) {
+	static const char *n[6]={"unisono","coro","quinta","octava","oct+5a","2 oct"} ;
+	if (k<0) k=-k ;
+	if (k>5) k=5 ;
+	return n[k] ;
+}
+
+float PlaitsVoice::AnalogHarmonics(float harmonics) {
+	int k=AnalogStep(harmonics) ;
+	int a=k<0?-k:k ;
+	// la tabla de Plaits es 0, 7, 12, 19, 24 semitonos: el paso i cae justo
+	// en su intervalo; el coro, un poquito por encima del unísono (~0.1 st)
+	float d=(a==0)?0.0f:(a==1)?0.157f/3.9999f:(a==5)?1.0f:(float(a-1)+1e-4f)/3.9999f ;
+	if (k<0) d=-d ;
+	return (d+1.025f)/2.05f ;
+}
+
 PlaitsVoice::PlaitsVoice() {
 	impl_=new PlaitsVoiceImpl ;
 	stmlib::BufferAllocator alloc(impl_->ram,sizeof(impl_->ram)) ;
@@ -45,6 +74,7 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 	if (engine>=ENGINES) engine=ENGINES-1 ;
 	plaits::Patch p ;
 	memset(&p,0,sizeof(p)) ;
+	if (engine==0) harmonics=AnalogHarmonics(harmonics) ;
 	p.note=note ;
 	p.harmonics=harmonics ;
 	p.timbre=timbre ;
