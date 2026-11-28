@@ -736,7 +736,7 @@ bool ProjectView::Tick() {
 
 void ProjectView::buildMenu() {
     static const char *secs[MSECS] = {"Canción", "Pantalla", "Tema", "Audio", "Link",
-                                      "Tempo y MIDI", "Archivos", "Grabar/warp", "Proyecto"};
+                                      "Tempo y MIDI", "Archivos", "Grabar/warp", "Ayuda", "Proyecto"};
     for (int s = 0; s < MSECS; s++) { mSec_[s] = secs[s]; mCount_[s] = 0; mItem_i_[s] = 0; }
     mSec_i_ = 0; mCol_ = 0;
     struct Add {
@@ -774,10 +774,12 @@ void ProjectView::buildMenu() {
     add(6, "Recopilar", 0, MK_ACTION, 0, 0, 0, 0, ACTION_COLLECT);
     add(6, "Limpiar sin usar", 0, MK_ACTION, 0, 0, 0, 0, ACTION_PURGE_INSTRUMENT);
     add(7, "Warp nuevos", 0, MK_WARP, 0, 1, 1, 1);
-    add(8, "Guardar", 0, MK_ACTION, 0, 0, 0, 0, ACTION_SAVE);
-    add(8, "Guardar como", 0, MK_ACTION, 0, 0, 0, 0, ACTION_SAVE_AS);
-    add(8, "Cargar canción", 0, MK_ACTION, 0, 0, 0, 0, ACTION_LOAD);
-    add(8, "Salir", 0, MK_ACTION, 0, 0, 0, 0, ACTION_QUIT);
+    // trk2als: los atajos dibujados en las cajas (para empezar; quien ya se los sabe, los apaga)
+    add(8, "Atajos contextuales", 0, MK_HINTS, 0, 1, 1, 1);
+    add(9, "Guardar", 0, MK_ACTION, 0, 0, 0, 0, ACTION_SAVE);
+    add(9, "Guardar como", 0, MK_ACTION, 0, 0, 0, 0, ACTION_SAVE_AS);
+    add(9, "Cargar canción", 0, MK_ACTION, 0, 0, 0, 0, ACTION_LOAD);
+    add(9, "Salir", 0, MK_ACTION, 0, 0, 0, 0, ACTION_QUIT);
 }
 
 std::string ProjectView::menuValue(const MItem &it) {
@@ -789,6 +791,10 @@ std::string ProjectView::menuValue(const MItem &it) {
     if (it.kind == MK_SCENENEXT) {
         const char *sn = Config::GetInstance()->GetValue("SCENENEXT");
         return (sn && !strcasecmp(sn, "YES")) ? "sí" : "no";
+    }
+    if (it.kind == MK_HINTS) {   // sin nada en config.xml: prendidos
+        const char *h = Config::GetInstance()->GetValue("ATAJOS");
+        return (h && !strcasecmp(h, "NO")) ? "no" : "sí";
     }
 #ifdef WEBSERVER
     if (it.kind == MK_WEB) return WebServer::GetInstance()->IsRunning() ? "prendido" : "apagado";
@@ -817,6 +823,13 @@ void ProjectView::menuChange(MItem &it, int delta) {
         const char *lw = Config::GetInstance()->GetValue("LOOPWARP");
         bool cplx = lw && !strcasecmp(lw, "complex");
         Config::GetInstance()->SetPersistent("LOOPWARP", cplx ? "re-pitch" : "complex");
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_HINTS) {   // se guarda en config.xml: vale para todos los proyectos
+        const char *h = Config::GetInstance()->GetValue("ATAJOS");
+        bool on = !(h && !strcasecmp(h, "NO"));
+        Config::GetInstance()->SetPersistent("ATAJOS", on ? "NO" : "YES");
         isDirty_ = true;
         return;
     }
@@ -878,7 +891,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         if (d) menuChange(it, d);
         else if (mask == EPBM_A) {
             if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
-            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT) menuChange(it, 1);
+            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS) menuChange(it, 1);
         }
         return true;
     }
@@ -902,9 +915,9 @@ void ProjectView::drawMenu() {
     for (int s = 0; s < MSECS; s++) {
         if (s == 1 || s == MSECS - 1) { FillRect(LX + 12, y + 3, LW - 24, 2, rule); y += 10; }
         bool here = s == mSec_i_;
-        if (here) FillRect(LX + 6, y, LW - 12, 32, mCol_ == 0 ? acc : Mix(bg, fg, GridPct(20)), 5);
-        DrawText(LX + 14, y + 8, mSec_[s], here && mCol_ == 0 ? bg : fg, 1);
-        y += 36;
+        if (here) FillRect(LX + 6, y, LW - 12, 30, mCol_ == 0 ? acc : Mix(bg, fg, GridPct(20)), 5);
+        DrawText(LX + 14, y + 7, mSec_[s], here && mCol_ == 0 ? bg : fg, 1);
+        y += 33;
     }
     // los ajustes de la sección
     const int RX = 244, RW = 384;

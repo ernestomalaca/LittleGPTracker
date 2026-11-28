@@ -2090,6 +2090,12 @@ void InstrumentView::drawGrid() {
 				FillRect(ix+k,iy+int((1.0f-yv)*(ih-4)),4,4,vc,2) ;
 			}
 		}
+		// trk2als: el atajo de esta caja (abajo a la derecha); la rayita se acorta
+		int gw=0 ;
+		if (!f.IsStatic() && drawEditing()) {
+			const char *g=boxGesture(((UIIntVarField &)f).GetVariableID()) ;
+			if (g) gw=drawGesture(cx+cw-10,cy+ch-10,g,off?Mix(bg,fg,28):(flagBox?ink:Mix(box,ink,55)),box)+8 ;
+		}
 		// la rayita: cuánto va (solo los números con rango)
 		if (!f.IsStatic() && number) {
 			UIIntVarField &vf=(UIIntVarField &)f ;
@@ -2099,7 +2105,7 @@ void InstrumentView::drawGrid() {
 					fr=logf(float(vf.GetVariable().GetInt())/vf.Min())/logf(float(vf.Max())/vf.Min()) ;
 				if (fr<0) fr=0 ;
 				if (fr>1) fr=1 ;
-				int bx=cx+12, bw=cw-24, by=cy+ch-12 ;
+				int bx=cx+12, bw=cw-24-gw, by=cy+ch-12 ;
 				FillRect(bx,by,bw,5,off?Mix(bg,fg,8):Mix(box,ink,20),2) ;
 				if (fr>0) FillRect(bx,by,int(bw*fr)<5?5:int(bw*fr),5,ink,2) ;
 			}
@@ -2113,6 +2119,61 @@ void InstrumentView::drawGrid() {
 		for (int r=0;r<nr;r++)
 			FillRect(ix,GRID_TABS_Y+(nr==3?4:7)+r*(nr==3?8:9),14,5,(r==row)?fg:Mix(bg,fg,30),2) ;
 	}
+}
+
+// trk2als: qué gesto mueve esta caja en el dibujo donde se está (0: ninguno)
+const char *InstrumentView::boxGesture(FourCC id) {
+	const char *h=Config::GetInstance()->GetValue("ATAJOS") ;
+	if (h && !strcasecmp(h,"NO")) return 0 ;
+	if (filtEdit_) {
+		if (id==SIP_S_FTYPE) return "LR" ;
+		if (id==SIP_S_FHZ) return "<>" ;
+		if (id==SIP_S_FQ) return "A^v" ;
+		return 0 ;
+	}
+	if (envEdit_) {   // L / R eligen la parte; <> su tiempo; A + ↑ ↓ el sustain
+		if (id!=envID(0) && id!=envID(1) && id!=envID(2) && id!=envID(3)) return 0 ;
+		if (id==envID(2)) return "A^v" ;
+		return (id==envID(envSel_))?"<>":"LR" ;
+	}
+	return 0 ;
+}
+
+// los botones, dibujados (no letras chicas): las flechas como triangulitos,
+// A como el botón redondo, L y R como teclitas. 'xr' es el borde derecho y
+// 'cy' el centro; devuelve lo que ocupó
+int InstrumentView::drawGesture(int xr,int cy,const char *g,GUIColor c,GUIColor bg) {
+	int x=xr ;
+	bool arrowsH=strstr(g,"<>")!=0, arrowsV=strstr(g,"^v")!=0 ;
+	if (arrowsH || arrowsV) {
+		for (int k=0;k<2;k++) {   // la segunda flecha (derecha / abajo) primero: se dibuja de derecha a izquierda
+			int ax=x-7 ;
+			for (int i=0;i<6;i++) {
+				int len=12-2*i ;
+				if (arrowsH) {
+					int col=(k==0)?ax+i-3:ax-i+3 ;   // k 0: ▶ (punta a la derecha), 1: ◀
+					FillRect(col,cy-len/2,1,len,c) ;
+				} else {
+					int row=(k==0)?cy+i-3:cy-i+3 ;   // k 0: ▼, 1: ▲
+					FillRect(ax-len/2,row,len,1,c) ;
+				}
+			}
+			x-=17 ;
+		}
+	}
+	if (g[0]=='A') {   // el botón A
+		FillRect(x-20,cy-10,20,20,c,10) ;
+		DrawText(x-18,cy-8,"A",bg,1) ;
+		x-=24 ;
+	}
+	if (!strcmp(g,"LR")) {
+		FillRect(x-22,cy-9,22,18,c,5) ;
+		DrawText(x-19,cy-8,"R",bg,1) ;
+		FillRect(x-48,cy-9,22,18,c,5) ;
+		DrawText(x-45,cy-8,"L",bg,1) ;
+		x-=52 ;
+	}
+	return xr-x ;
 }
 
 /************************************************************
