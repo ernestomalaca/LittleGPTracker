@@ -128,7 +128,7 @@ private:
 	void envAudition(int holdMs=1000) ;
 	bool clipSounding() ;     // la pista ya suena con las notas de su clip
 	void envNoteOff() ;
-	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ ; }
+	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ ; }
 	bool zoneEdit_ ;    // trk2als: multicapa (.sf2): parado en el mapa de zonas
 	int zoneSel_ ;      // la zona elegida
 	bool processZoneEdit(unsigned short mask,bool pressed) ;
@@ -137,6 +137,12 @@ private:
 	bool filtEdit_ ;      // el dibujo del filtro (su curva de respuesta)
 	FourCC filtBox_ ;     // la caja que se movió al último ahí
 	bool processFiltEdit(unsigned short mask,bool pressed) ;
+	// trk2als: el sinte: su dibujo (la onda que sale) y sus tres macros a la mano
+	bool synthEdit_ ;
+	FourCC synthBox_ ;    // la macro que se movió al último (su caja se marca)
+	bool isSynth() ;
+	bool processSynthEdit(unsigned short mask,bool pressed) ;
+	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H) ;
 	void drawFilterCurve(SampleInstrument *si,int X,int Y,int W,int H,GUIColor c) ;
 	// deshacer / rehacer en la onda (Select + L / R): inicio, fin y marcas
 	struct WaveSnap { int s,sf,e,ef,fi,fo,ak,dc,su,rl ; std::vector<int> marks ;
