@@ -2873,15 +2873,28 @@ void InstrumentView::drawSimplerWave(SampleInstrument *si,int X,int Y,int W,int 
 }
 
 void InstrumentView::drawCurveLine(const std::vector<int> &ys,int x0,GUIColor c,int hiFrom,int hiTo,int xmin,int xmax) {
+	// de dos en dos px, y los tramos iguales seguidos (lo plano) en un solo
+	// rectángulo: antes era uno por px (600 figuras por curva) y cada
+	// repintada de la consola las dibujaba todas
 	int n=int(ys.size()) ;
-	for (int i=0;i<n;i++) {
+	int rx=-1, rw=0, ry=0, rh=0 ;
+	for (int i=0;i<n;i+=2) {
 		int x=x0+i ;
 		if (x<xmin || x>xmax) continue ;   // con zoom: solo lo que cae en la onda
 		int th=(x>=hiFrom && x<hiTo)?11:6 ;   // gruesa: en la consola lo delgado se pierde
-		int y=ys[i], prev=i>0?ys[i-1]:y ;
-		int y0=y<prev?y:prev, y1=y<prev?prev:y ;
-		FillRect(x,y0-th/2,1,y1-y0+th,c) ;
+		int lo=ys[i], hi=ys[i] ;
+		for (int k=i-1;k<=i+1;k++) {
+			if (k<0 || k>=n) continue ;
+			if (ys[k]<lo) lo=ys[k] ;
+			if (ys[k]>hi) hi=ys[k] ;
+		}
+		int y=lo-th/2, h=hi-lo+th ;
+		int w=(i+1<n && x+1<=xmax)?2:1 ;
+		if (rx>=0 && rx+rw==x && y==ry && h==rh) { rw+=w ; continue ; }
+		if (rx>=0) FillRect(rx,ry,rw,rh,c) ;
+		rx=x ; rw=w ; ry=y ; rh=h ;
 	}
+	if (rx>=0) FillRect(rx,ry,rw,rh,c) ;
 }
 
 // trk2als: multicapa: las zonas en una tira (solo el rango que usan), cada
@@ -3854,15 +3867,23 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H) {
 	int mid=top+hh/2 ;
 	FillRect(X,mid,W,1,Mix(bg,fg,18)) ;
 	int py=mid ;
-	for (int x=0;x<W;x+=2) {
-		int i0=x*N/W, i1=(x+2)*N/W ;
+	// (columnas de 3 px y lo plano en un solo rectángulo: menos figuras que
+	// dibujar en cada repintada)
+	int rx=-1, rw=0, ry=0, rh=0 ;
+	for (int x=0;x<W;x+=3) {
+		int i0=x*N/W, i1=(x+3)*N/W ;
 		int lo=32767, hi=-32768 ;
 		for (int i=i0;i<i1 && i<N;i++) { if (d[i]<lo) lo=d[i] ; if (d[i]>hi) hi=d[i] ; }
 		int y0=mid-hi*(hh/2-4)/peak, y1=mid-lo*(hh/2-4)/peak ;
 		if (x>0) { if (py<y0) y0=py ; if (py>y1) y1=py ; }   // unida a la anterior: una línea, no puntos
-		FillRect(X+x,y0-1,2,(y1-y0)+3,fg) ;
 		py=mid-d[(i1<N?i1:N)-1]*(hh/2-4)/peak ;
+		int w=(x+3<=W)?3:W-x ;
+		int ty=y0-1, th=(y1-y0)+3 ;
+		if (rx>=0 && rx+rw==X+x && ty==ry && th==rh) { rw+=w ; continue ; }
+		if (rx>=0) FillRect(rx,ry,rw,rh,fg) ;
+		rx=X+x ; rw=w ; ry=ty ; rh=th ;
 	}
+	if (rx>=0) FillRect(rx,ry,rw,rh,fg) ;
 	DrawText(X+8,Y+H-40,PlaitsVoice::EngineName(eng),fg,2) ;   // (sin número: con otras letras se encimaba)
 	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,50),1) ;
 }

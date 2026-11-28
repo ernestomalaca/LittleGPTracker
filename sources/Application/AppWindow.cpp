@@ -739,6 +739,9 @@ AppWindow *AppWindow::Create(GUICreateWindowParams &params) {
     return w;
 };
 
+static unsigned long s_lastEventRedraw = 0;   // trk2als: el último redibujo por un botón
+static bool s_redrawPending = false;
+
 void AppWindow::SetDirty() { _isDirty = true; };
 
 bool AppWindow::onEvent(GUIEvent &event) {
@@ -846,13 +849,28 @@ bool AppWindow::onEvent(GUIEvent &event) {
 #ifdef _SHOW_GP2X_
     Redraw();
 #else
-    if (_isDirty)
-        Redraw();
+    // trk2als: a lo más ~30 cuadros por segundo por botones: al mantener una
+    // tecla (30 repeticiones por segundo) cada una redibujaba toda la pantalla
+    // y en INS eso era casi todo el tiempo del procesador (y la consola se
+    // calentaba). Lo que queda pendiente lo dibuja onUpdate en cuanto toca
+    if (_isDirty) {
+        unsigned long now = System::GetInstance()->GetClock();
+        if (now - s_lastEventRedraw >= 33) {
+            s_lastEventRedraw = now;
+            s_redrawPending = false;
+            Redraw();
+        } else s_redrawPending = true;
+    }
 #endif
     return false;
 };
 
 void AppWindow::onUpdate() {
+    if (s_redrawPending && System::GetInstance()->GetClock() - s_lastEventRedraw >= 33) {
+        s_redrawPending = false;
+        s_lastEventRedraw = System::GetInstance()->GetClock();
+        Redraw();
+    }
     // trk2als: se acabó la pantalla de arranque: a dibujar lo de abajo (la
     // lista de proyectos) sin esperar a que se apriete un botón
     if (_splashUntil && System::GetInstance()->GetClock() >= _splashUntil) {
