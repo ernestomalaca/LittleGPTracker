@@ -1,5 +1,6 @@
 #include "PlaitsVoice.h"
 #include <string.h>
+#include <math.h>
 #include "plaits/dsp/voice.h"
 
 class PlaitsVoiceImpl {
@@ -56,6 +57,18 @@ float PlaitsVoice::AnalogHarmonics(float harmonics) {
 	return (d+1.025f)/2.05f ;
 }
 
+// analogo: en Plaits, la mitad de arriba de TIMBRE es "hard sync" del
+// cuadrado hasta 4 octavas (+48 st): un chillido que casi nunca sirve. Aquí
+// los primeros 70 son el ancho del pulso (lo de abajo de Plaits) y los
+// últimos 30 un sync suave, hasta una octava
+float PlaitsVoice::AnalogTimbre(float t) {
+	if (t<0) t=0 ;
+	if (t>1) t=1 ;
+	if (t<=0.7f) return t/0.7f*0.5f ;
+	float u=(t-0.7f)/0.3f ;            // 0..1 -> sync de 0 a 12 st
+	return 0.5f+sqrtf(u)*0.25f ;       // (Plaits: sync = (p-0.5)^2 * 192 st)
+}
+
 PlaitsVoice::PlaitsVoice() {
 	impl_=new PlaitsVoiceImpl ;
 	stmlib::BufferAllocator alloc(impl_->ram,sizeof(impl_->ram)) ;
@@ -74,7 +87,10 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 	if (engine>=ENGINES) engine=ENGINES-1 ;
 	plaits::Patch p ;
 	memset(&p,0,sizeof(p)) ;
-	if (engine==0) harmonics=AnalogHarmonics(harmonics) ;
+	if (engine==0) {
+		harmonics=AnalogHarmonics(harmonics) ;
+		timbre=AnalogTimbre(timbre) ;
+	}
 	p.note=note ;
 	p.harmonics=harmonics ;
 	p.timbre=timbre ;

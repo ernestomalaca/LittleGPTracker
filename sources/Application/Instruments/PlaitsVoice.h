@@ -21,6 +21,7 @@ public:
 	static int AnalogStep(float harmonics) ;
 	static const char *AnalogStepName(int k) ;
 	static float AnalogHarmonics(float harmonics) ;
+	static float AnalogTimbre(float timbre) ;   // sin el sync de 4 octavas
 private:
 	PlaitsVoiceImpl *impl_ ;
 } ;
