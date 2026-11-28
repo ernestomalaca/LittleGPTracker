@@ -449,6 +449,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	envEdit_=false ; filtEdit_=false ;
 	synthEdit_=false ; synthBox_=SIP_S_STIMB ;
 	envFilter_=false ;
+	audAt_=0 ; harmAt_=0 ;
 	envSel_=0 ;
 	envOffAt_=0 ;
 	envCh_=0 ;
@@ -2946,7 +2947,12 @@ void InstrumentView::AnimationUpdate() {
 		int rs=Player::GetInstance()->AutoRecState() ;
 		if (tapPending_>=0) rs=0 ;
 		if (rs==1) rs=(System::GetInstance()->GetClock()/250)%2 ? 1 : 3 ;   // parpadea
-		if (now!=autoShown_ || recShown_!=rs) {
+		// (a lo más unas 20 veces por segundo: una curva que se mueve en cada
+		// rebanada redibujaba la pantalla a todo lo que daba)
+		static unsigned long lastAuto=0 ;
+		unsigned long t=System::GetInstance()->GetClock() ;
+		if ((now!=autoShown_ && t-lastAuto>=50) || recShown_!=rs) {
+			lastAuto=t ;
 			DrawView() ;
 			return ;
 		}
@@ -3053,6 +3059,24 @@ void InstrumentView::envNoteOff() {
 void InstrumentView::envAudition(int holdMs) {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
 	if (clipSounding()) return ;
+	// el sinte: si la nota de prueba sigue sonando, mover sus macros (o
+	// mantener la tecla) no la vuelve a tocar: se queda sonando mientras
+	// cambia, como girar una perilla con la tecla apretada. Volver a tocarla
+	// a cada repetición (30 veces por segundo) eran los tronidos. Solo las
+	// envolventes, con un toque suelto, la reinician para oír el cambio
+	{
+		unsigned long now=System::GetInstance()->GetClock() ;
+		int ch=viewData_->songX_ ;
+		if (ch<0 || ch>=SONG_CHANNEL_COUNT) ch=0 ;
+		bool repeat=(now-audAt_<150) ;
+		audAt_=now ;
+		if (isSynth() && envOffAt_ && envCh_==ch && now<envOffAt_) {
+			FourCC f=envEdit_?envID(envSel_):focusID(*this) ;
+			bool envParam=(f==SIP_S_ATK || f==SIP_S_DEC || f==SIP_S_SUS || f==SIP_S_REL ||
+			               f==SIP_S_FATK || f==SIP_S_FDEC || f==SIP_S_FSUS || f==SIP_S_FREL) ;
+			if (!envParam || repeat) { envOffAt_=now+holdMs ; return ; }
+		}
+	}
 	if (previewing_) stopPreview() ;
 	envNoteOff() ;
 	int ch=viewData_->songX_ ;
@@ -3782,7 +3806,9 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		bool steps=(id==SIP_S_SHARM && si->GetSimpler(SIP_S_SENG)==0) ;
 		int k=0 ;
 		if (steps) {
-			if (drawRep_>0 && drawRep_%4) return true ;
+			unsigned long now=System::GetInstance()->GetClock() ;
+			if (drawRep_>0 && now-harmAt_<120) return true ;   // (por tiempo: si la pantalla va lenta, igual avanza)
+			harmAt_=now ;
 			k=PlaitsVoice::AnalogStep(was/100.0f)+dir ;
 			if (k<-5) k=-5 ;
 			if (k>5) k=5 ;

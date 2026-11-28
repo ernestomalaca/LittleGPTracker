@@ -120,7 +120,9 @@ private:
 	bool envEdit_ ;
 	bool envFilter_ ;         // la del filtro (si no, la de volumen)
 	int envSel_ ;             // 0 attack, 1 decay, 2 sustain, 3 release
-	unsigned long envOffAt_ ; // cuándo se suelta la nota de la escucha (0: no suena)
+	unsigned long envOffAt_ ;
+	unsigned long audAt_ ;    // la última escucha (las repeticiones de una tecla no la reinician)
+	unsigned long harmAt_ ;   // el último paso de ARMONIA en analogo (al mantener) // cuándo se suelta la nota de la escucha (0: no suena)
 	int envCh_ ;
 	int envNote_ ;            // C3; en slice, C1 (la primera rebanada)
 	FourCC envID(int part) ;
