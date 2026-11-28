@@ -48,6 +48,7 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     // celdas y debajo de su texto.
     bool SupportsShapes();
     void ClearShapes();
+    void ClearShapesAbove(int y);   // trk2als: quita las figuras que caben arriba de y (la barra)
     void AddRect(int x, int y, int w, int h, GUIColor color, int radius = 0,
                  int thick = 0);
     void AddText(int x, int y, const char *text, GUIColor color, int scale = 1);

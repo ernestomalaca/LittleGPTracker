@@ -537,6 +537,12 @@ static void pollBattery() {
 		int t=atoi(buf) ;
 		heatC_=t>1000?t/1000:t ;
 	}
+	// trk2als: al registro cada 30 s (cada sexta lectura): la temperatura y la pila
+	static int polls=0 ;
+	if (heatC_>=0 && (polls++%6)==0) {
+		printf("[TEMP] %d C, pila %d%%%s\n",heatC_,battPct_,battCharging_?" cargando":"") ;
+		fflush(stdout) ;
+	}
 }
 
 // 0 bien, 1 tibia (75), 2 caliente (80): los mismos escalones con que el warp se modera
@@ -574,6 +580,7 @@ bool View::drawTopBar(int tab, const char *context) {
 	if (miniLayout_ || !SupportsShapes()) { topTab_=-2 ; return false ; }
 	topTab_=tab ;
 	topCtx_=context?context:"" ;
+	((AppWindow &)w_).ClearShapesAbove(32) ;   // la barra anterior (si no, se apilaban)
 	// trk2als: barra de 32 px (dos renglones de la rejilla) con la letra
 	// grande: 16 px por letra, 40 letras a lo ancho
 	GUIColor bg=ColorOf(CD_BACKGROUND) ;

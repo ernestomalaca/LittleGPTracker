@@ -565,8 +565,8 @@ void AppWindow::Flush() {
             if (pl && pl->IsRunning() && n > 0) {
                 const char *vn = (_currentView == (View *)_mixerView) ? "MIX" : (_currentView == (View *)_songView) ? "SES" :
                                  (_currentView == (View *)_clipView) ? "CLP" : (_currentView == (View *)_instrumentView) ? "INS" : "otra";
-                printf("[DIBUJO] %s: %d repintadas en 10 s, %lu ms en total (%lu%% del tiempo)\n",
-                       vn, n, ms, ms / 100);
+                printf("[DIBUJO] %s: %d repintadas en 10 s, %lu ms en total (%lu%% del tiempo) figuras %d/%d/%d/%d\n",
+                       vn, n, ms, ms / 100, (int)_shapes.size(), (int)_layers[1].size(), (int)_layers[2].size(), (int)_layers[3].size());
                 fflush(stdout);
             }
             t0 = now; n = 0; ms = 0;
@@ -1151,10 +1151,14 @@ void AppWindow::Update(Observable &o, I_ObservableData *d) {
     case VET_PLAYER_POSITION_UPDATE: {
         PlayerEvent *pt = (PlayerEvent *)ve;
 
-        if (_currentView) {
-            SysMutexLocker locker(drawMutex_);
+        // trk2als: esto llega desde el hilo del audio: si la pantalla se está
+        // dibujando no se le espera (se salta esta vez; la siguiente lo pone
+        // al día). Esperarla atrasaba el audio lo que tardara el dibujo:
+        // notas tarde o que no entraban, y tronidos
+        if (_currentView && drawMutex_.TryLock()) {
             _currentView->OnPlayerUpdate(pt->GetType(), pt->GetTickCount());
             Invalidate();
+            drawMutex_.Unlock();
         }
 
         break;
@@ -1260,6 +1264,25 @@ bool AppWindow::SupportsShapes() { return GUIWindow::SupportsShapes(); }
 void AppWindow::ClearShapes() {
     target().clear();
     _shapesDirty = true;
+}
+
+// trk2als: la barra de arriba se vuelve a dibujar sola (la marquesina, la
+// pila, el pianito...) sin que la pantalla borre sus figuras: sin esto, cada
+// vez se encimaba otra barra y repintar costaba más y más
+void AppWindow::ClearShapesAbove(int y) {
+    std::vector<Shape> &v = target();
+    size_t k = 0;
+    for (size_t i = 0; i < v.size(); i++) {
+        const Shape &sh = v[i];
+        int h = sh.type == 0 ? sh.h : (sh.scale > 0 ? 16 * sh.scale : 12);
+        if (sh.y >= 0 && sh.y + h <= y) continue;   // de la barra: fuera
+        if (k != i) v[k] = v[i];
+        k++;
+    }
+    if (k != v.size()) {
+        v.resize(k);
+        _shapesDirty = true;
+    }
 }
 
 void AppWindow::TrimShapeLayers(int keep) {
