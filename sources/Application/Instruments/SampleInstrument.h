@@ -259,6 +259,8 @@ public:
        void StickSetMaps(const StickMap *m,int n) ;   // (interfaz) los escribe
        void StickApply(const float *s) ;           // (audio) una vez por bloque
        void StickClear() ;
+       bool StickMoving(FourCC id,int &val) { unsigned h=simplerSlot(id) ; val=stickVal_[h] ; return stickOn_[h] ; }   // (para que la caja lo muestre)
+       bool StickAnyOn() { for (int i=0;i<256;i++) if (stickOn_[i]) return true ; return false ; }
        float StickSend(int which,float base,const float *s) ;   // (audio) el envío 0..1 de su pista
        int StickBase(FourCC id) ;                  // el valor sin palancas
        static int StickValue(const StickMap &m,int base,float sv) ;

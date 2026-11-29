@@ -2254,12 +2254,12 @@ void SampleInstrument::StickApply(const float *s) {
 		if (!varCache_[h]) continue ;
 		// con automatización, el último que se mueve manda: la palanca toma lo
 		// que sonaba al empujarla y, mientras la empujas, la curva no cuenta
+		// (también sin automatización: la caja al empezar a empujar; mientras se
+		// empuja, la pantalla le pone un momento lo que suena para dibujarlo)
 		int base ;
+		if (!stickLatch_[i]) { stickLatch_[i]=true ; stickLatchVal_[i]=autoOn_[h]?autoVal_[h]:varCache_[h]->GetInt() ; }
 		if (on[h]) base=val[h] ;   // (dos en el mismo parámetro: uno sobre otro)
-		else if (autoOn_[h]) {
-			if (!stickLatch_[i]) { stickLatch_[i]=true ; stickLatchVal_[i]=autoVal_[h] ; }
-			base=stickLatchVal_[i] ;
-		} else base=varCache_[h]->GetInt() ;   // (sin automatización: la caja, aunque se mueva)
+		else base=stickLatchVal_[i] ;
 		val[h]=StickValue(m[i],base,sv) ;
 		on[h]=true ;
 	}

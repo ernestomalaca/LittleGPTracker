@@ -512,7 +512,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	outEdit_=false ; outBox_=SIP_S_VOL ;
 	modEdit_=false ; modSrc_=0 ; modBox_=0 ; modDrawAt_=0 ;
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
-	stickDrawAt_=0 ;
+	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
 	undoSeq_=0 ; gesturePending_=false ; stickGesture_=false ;
@@ -2058,11 +2058,29 @@ void InstrumentView::DrawView() {
             autoShown_.push_back(av) ;
         }
     }
+    // trk2als: lo que mueve una palanca ("regresan"): la caja dice lo que suena
+    // mientras se empuja (con su marca); al soltar, vuelve sola
+    stickAnyShown_=false ;
+    if (current_ && current_->GetType()==IT_SAMPLE && chanchoStickTarget==(void *)(SampleInstrument *)current_) {
+        SampleInstrument *si=(SampleInstrument *)current_ ;
+        IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+        for (it->Begin();!it->IsDone();it->Next()) {
+            UIField &f=it->CurrentItem() ;
+            if (f.IsStatic()) continue ;
+            Variable &v=((UIIntVarField &)f).GetVariable() ;
+            int sv ;
+            if (!si->StickMoving(v.GetID(),sv)) continue ;
+            tmpVar.push_back(&v) ;
+            tmpOld.push_back(v.GetInt()) ;
+            v.SetInt(sv,false) ;
+            stickAnyShown_=true ;
+        }
+    }
     if (gridMode_) {
         if (GetFocus()==0) SetFocus(T_SimpleList<UIField>::GetFirst()) ;
         drawGrid() ;
     } else FieldView::Redraw();
-    for (size_t k=0;k<tmpVar.size();k++) tmpVar[k]->SetInt(tmpOld[k]) ;
+    for (size_t k=tmpVar.size();k-->0;) tmpVar[k]->SetInt(tmpOld[k]) ;   // (al revés: si una lo tocó dos veces, queda el de verdad)
     recShown_=Player::GetInstance()->AutoRecState() ;
     if (tapPending_>=0) recShown_=0 ;   // precuenta para rebanar: no graba nada
     if (recShown_==1) recShown_=(System::GetInstance()->GetClock()/250)%2 ? 1 : 3 ;
@@ -3318,13 +3336,14 @@ void InstrumentView::AnimationUpdate() {
 			if (!sameSnap(now,gestureSnap_)) pushParamSnap(gestureSnap_) ;
 		}
 	}
-	if (isSynth() && chanchoStickTarget==(void *)(SampleInstrument *)current_) {
+	if (chanchoStickTarget==(void *)(SampleInstrument *)current_) {   // (sinte o Sampler)
 		int now[4] ; bool moved=false ;
 		// ("se quedan": los valores de las cajas caminan mientras se empuja)
 		if (chanchoStickMode==1) for (int k=0;k<4;k++) if (chanchoStick[k]!=0) moved=true ;
 		for (int k=0;k<4;k++) { now[k]=int(chanchoStick[k]*64.0f) ; if (now[k]!=stickShown_[k]) moved=true ; }
+		if (si->StickAnyOn()!=stickAnyShown_) moved=true ;   // (empezó o terminó de mover una caja)
 		if (moved) {
-			bool shown=gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
+			bool shown=gridMode_ ;   // (los recuadros de SINTE, o las cajas que mueve, en cualquier página)
 			unsigned long t=System::GetInstance()->GetClock() ;
 			if (!shown) { for (int k=0;k<4;k++) stickShown_[k]=now[k] ; }
 			else if (t-stickDrawAt_>=40) {
@@ -7314,6 +7333,21 @@ void InstrumentView::drawAutoMarks() {
 	} else if (rs==1) {
 		FrameRect(640-64,2,58,16,GUIColor(0xD0,0x30,0x30),6,2) ;
 		DrawText(640-56,4,"REC",GUIColor(0xD0,0x30,0x30),0) ;
+	}
+	if (gridMode_ && current_ && current_->GetType()==IT_SAMPLE && chanchoStickTarget==(void *)(SampleInstrument *)current_) {
+		// trk2als: lo que mueve una palanca: un aro donde va el punto de la automatización
+		SampleInstrument *si=(SampleInstrument *)current_ ;
+		IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+		for (it->Begin();!it->IsDone();it->Next()) {
+			UIField &f=it->CurrentItem() ;
+			if (f.IsStatic()) continue ;
+			int sv ;
+			if (!si->StickMoving(((UIIntVarField &)f).GetVariableID(),sv)) continue ;
+			if (shownRow()>=0 && gridSlot(f)/4!=shownRow()) continue ;
+			int bx,by,bw,bh ;
+			gridBox(gridSlot(f),bx,by,bw,bh) ;
+			FrameRect(bx+bw-20,by+8,12,12,hi,6,2) ;
+		}
 	}
 	int clip=autoClip(autoChannel()) ;
 	if (clip<0) return ;

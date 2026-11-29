@@ -169,6 +169,7 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	void drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot) ;
 	int stickShown_[4] ;          // trk2als: las palancas como se dibujaron la última vez
 	unsigned long stickDrawAt_ ;
+	bool stickAnyShown_ ;   // la última vez se dibujó una caja movida por una palanca
 	std::string stickParamName(SampleInstrument *si,FourCC id) ;
 	std::string stickParamValue(SampleInstrument *si,FourCC id,int v) ;
 public:
