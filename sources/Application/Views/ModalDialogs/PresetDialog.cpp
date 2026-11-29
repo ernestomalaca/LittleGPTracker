@@ -34,6 +34,41 @@ static void setPreviewEnabled(bool on) { View::SetAuditionOn(on) ; }
 
 // trk2als: Y: cerrar el navegador al lanzar un sonido (se recuerda, como la pre-escucha)
 static int autoCloseOn = -1 ;
+// trk2als: Favoritos: los sonidos marcados con X (bin:favoritos.txt, uno por
+// renglón con su carpeta). Una categoría más, la última de la izquierda
+static const char *FAV = "*fav" ;   // (con * no puede ser una carpeta de verdad)
+static std::vector<std::string> &favs() {
+	static std::vector<std::string> list ;
+	static bool loaded = false ;
+	if (!loaded) {
+		loaded = true ;
+		std::ifstream in(Path("bin:favoritos.txt").GetPath().c_str()) ;
+		std::string line ;
+		while (std::getline(in, line)) {
+			while (!line.empty() && (line[line.size() - 1] == '\r' || line[line.size() - 1] == ' ')) line.erase(line.size() - 1) ;
+			if (!line.empty()) list.push_back(line) ;
+		}
+	}
+	return list ;
+}
+static bool isFav(const std::string &name) {
+	std::vector<std::string> &f = favs() ;
+	return std::find(f.begin(), f.end(), name) != f.end() ;
+}
+static bool toggleFav(const std::string &name) {   // true: quedó en favoritos
+	std::vector<std::string> &f = favs() ;
+	std::vector<std::string>::iterator it = std::find(f.begin(), f.end(), name) ;
+	bool now = it == f.end() ;
+	if (now) f.push_back(name) ; else f.erase(it) ;
+	std::ofstream out(Path("bin:favoritos.txt").GetPath().c_str()) ;
+	for (size_t i = 0; i < f.size(); i++) out << f[i] << "\n" ;
+	return now ;
+}
+static std::string leafOf(const std::string &n) {
+	size_t p = n.rfind('/') ;
+	return p == std::string::npos ? n : n.substr(p + 1) ;
+}
+
 static bool autoClose() {
 	if (autoCloseOn < 0) {
 		std::ifstream i(Path("bin:autocerrar.txt").GetPath().c_str()) ;
@@ -170,6 +205,7 @@ static bool splitSf2(const std::string &full, std::string &file, int &idx) {
 }
 
 std::string PresetDialog::full(const std::string &n) {
+	if (folder_ == FAV) return n ;   // en Favoritos cada uno trae su carpeta
 	return folder_.empty() ? n : folder_ + "/" + n ;
 }
 
@@ -240,6 +276,11 @@ void PresetDialog::buildTree() {
 		n.path = yf ; n.label = yf ; n.depth = 0 ;
 		tree_.push_back(n) ;
 	}
+	// trk2als: Favoritos, al fondo (siempre: ahí se explica cómo se llena)
+	if (!forSave_) {
+		n.path = FAV ; n.label = "Favoritos" ; n.depth = 0 ;
+		tree_.push_back(n) ;
+	}
 	// el elegido: la carpeta actual o su antepasado más cercano en el árbol
 	treeSel_ = 0 ;
 	size_t best = 0 ;
@@ -256,6 +297,22 @@ void PresetDialog::load() {
 	entries_.clear() ;
 	Entry e ;
 	e.ptype = -1 ; e.zones = 0 ;
+	if (folder_ == FAV) {   // los favoritos que todavía existen (y son del tipo que se busca)
+		std::vector<std::string> &f = favs() ;
+		for (size_t i = 0; i < f.size(); i++) {
+			InstrumentPresets::Info info ;
+			if (!InstrumentPresets::Describe(f[i], info)) continue ;
+			if (kind_ >= 0 && info.kind != kind_) continue ;
+			e.kind = K_PRESET ;
+			e.name = f[i] ;
+			e.ptype = info.kind ;
+			e.zones = info.zones ;
+			entries_.push_back(e) ;
+		}
+		selected_ = 0 ;
+		top_ = 0 ;
+		return ;
+	}
 	if (InstrumentPresets::IsLib(folder_) && isSf2Name(folder_)) {   // dentro de un .sf2: sus sonidos
 		SF2File sf ;
 		if (sf.Open(InstrumentPresets::LibPath(folder_).GetPath().c_str())) {
@@ -771,6 +828,35 @@ static int folderKind(const std::string &f) {
 	return -1 ;
 }
 
+// trk2als: una estrellita de 15 x 15 (favoritos)
+void PresetDialog::drawStar(int x, int y, GUIColor c) {
+	static const char *rows[15] = {
+		".......#.......",
+		".......#.......",
+		"......###......",
+		"......###......",
+		".....#####.....",
+		"###############",
+		".#############.",
+		"...#########...",
+		"....#######....",
+		"....#######....",
+		"...#########...",
+		"...####.####...",
+		"..####...####..",
+		"..###.....###..",
+		".##.........##.",
+	} ;
+	for (int r = 0; r < 15; r++) {
+		int c0 = -1 ;
+		for (int k = 0; k <= 15; k++) {
+			bool on = k < 15 && rows[r][k] == '#' ;
+			if (on && c0 < 0) c0 = k ;
+			if (!on && c0 >= 0) { FillRect(x + c0, y + r, k - c0, 1, c) ; c0 = -1 ; }
+		}
+	}
+}
+
 // trk2als: una palomita en un circulito (el sonido que tiene la pista)
 void PresetDialog::checkBadge(int bx, int by, GUIColor fg, GUIColor bg) {
 	FillRect(bx - 2, by - 2, 19, 19, bg, 9) ;
@@ -791,7 +877,7 @@ void PresetDialog::drawShapes() {
 	const char *t = pick_ == PICK_SF2 ? "SOUNDFONTS" : pick_ == PICK_LOOP ? "LOOPS" : pick_ ? "SAMPLES" :
 	                forSave_ ? "GUARDAR EN" : (kind_ == InstrumentPresets::PK_KIT ? "KITS" : "SONIDOS") ;
 	DrawText(32, 24, t, acc, 1) ;
-	std::string where = folder_.empty() ? std::string("sueltos") : folder_ ;
+	std::string where = folder_.empty() ? std::string("sueltos") : folder_ == FAV ? std::string("Favoritos") : folder_ ;
 	if (pick_ && InstrumentPresets::IsLib(where)) where = where.substr(where.find('/') + 1) ;   // "Librería/Drums"
 	for (size_t i = 0; (i = where.find('/', i)) != std::string::npos; i += 3) where.replace(i, 1, " / ") ;
 	{   // trk2als: grande, en lo que deja el título
@@ -820,6 +906,9 @@ void PresetDialog::drawShapes() {
 		if (fk >= 0) {
 			FillRect(x, y + 3, 14, 14, kindColor(fk, false), 4) ;
 			x += 22 ;
+		} else if (n.path == FAV) {
+			drawStar(x - 1, y + 2, sel && col_ == 0 ? bg : acc) ;
+			x += 22 ;
 		}
 		if (n.depth > 0) x += 12 ;   // las de adentro, corridas
 		int room = (TX + TW - (holdsCurrent(n.path) ? 30 : 10) - x) / 16 ;
@@ -835,7 +924,11 @@ void PresetDialog::drawShapes() {
 	int n = (int)entries_.size() ;
 	if (selected_ < top_) top_ = selected_ ;
 	if (selected_ >= top_ + LIST_ROWS) top_ = selected_ - LIST_ROWS + 1 ;
-	if (n == 0) {
+	if (n == 0 && folder_ == FAV) {
+		DrawText(LX + 8, LY + 12, "Todavía no hay", fg, 1) ;
+		DrawText(LX + 8, LY + 36, "X en un sonido lo", dim, 1) ;
+		DrawText(LX + 8, LY + 60, "agrega aquí", dim, 1) ;
+	} else if (n == 0) {
 		DrawText(LX + 8, LY + 12, kind_ == InstrumentPresets::PK_KIT ? "Todavía no hay kits aquí" : "Elige una carpeta", fg, 1) ;
 		DrawText(LX + 8, LY + 36, "a la izquierda", dim, 1) ;
 	}
@@ -855,12 +948,25 @@ void PresetDialog::drawShapes() {
 			FillRect(sx, sy, ss, ss, c1, 7) ;
 			FillRect(sx + 13, sy + 13, ss - 13, ss - 13, c2, 9) ;
 			if (isCurrent(e)) checkBadge(sx + ss - 15, sy + ss - 15, fg, bg) ;   // el que tiene la pista
+			if (!pick_ && isFav(full(e.name))) {   // favorito: la estrellita arriba a la izquierda
+				FillRect(sx - 4, sy - 4, 19, 19, bg, 9) ;
+				drawStar(sx - 2, sy - 2, acc) ;
+			}
 			char b[32] ;
 			if (e.ptype == InstrumentPresets::PK_KIT) snprintf(b, sizeof(b), "%d pads", e.zones) ;
 			else if (e.ptype == InstrumentPresets::PK_MULTI) snprintf(b, sizeof(b), "%d zonas", e.zones) ;
 			else b[0] = 0 ;   // un sample: ya lo dice su apartado
 			sub = b ;
-			if (InstrumentPresets::IsLib(folder_) && isSf2Name(folder_)) sub = "" ;   // un sonido del banco: su nombre y ya
+			if (folder_ == FAV) {   // su nombre, y abajo de dónde es
+				name = leafOf(e.name) ;
+				if (name.size() > 4 && (name.compare(name.size() - 4, 4, ".wav") == 0 || name.compare(name.size() - 4, 4, ".WAV") == 0))
+					name = name.substr(0, name.size() - 4) ;
+				size_t sl = e.name.rfind('/') ;
+				sub = sl == std::string::npos ? std::string("sueltos") : e.name.substr(0, sl) ;
+				size_t s1 = sub.find('/') ;   // sin la categoría (ya la dice el color)
+				if (s1 != std::string::npos) sub = sub.substr(s1 + 1) ;
+				for (size_t k = 0; (k = sub.find('/', k)) != std::string::npos; k += 3) sub.replace(k, 1, " / ") ;
+			} else if (InstrumentPresets::IsLib(folder_) && isSf2Name(folder_)) sub = "" ;   // un sonido del banco: su nombre y ya
 			else if (InstrumentPresets::IsLib(folder_)) {   // un archivo de la samplelib
 				if (name.size() > 4) name = name.substr(0, name.size() - 4) ;
 				sub = e.ptype == InstrumentPresets::PK_MULTI ? "soundfont" : "" ;   // un sample: ya se sabe
@@ -988,7 +1094,7 @@ void PresetDialog::drawShapes() {
 		DrawText(36, BY + 9, "suelta B: sale del navegador", acc, 1) ;
 	} else if (!playing_.empty()) {
 		const char *act = launcher_ ? "A lanza" : pick_ ? "A elige" : "A carga" ;
-		std::string s = (inClip_ ? "en el clip: " : "sonando: ") + playing_ ;
+		std::string s = (inClip_ ? "en el clip: " : "sonando: ") + leafOf(playing_) ;
 		int room = (R - 16 * 7 - 16 - 36) / 16 ;
 		if (TextLen(s) > room) s = FromLatin1(ToLatin1(s).substr(0, room)) ;
 		FillRect(24, BY, 592, 34, Mix(bg, acc, 14), 6) ;
@@ -1007,8 +1113,15 @@ void PresetDialog::drawShapes() {
 				DrawText(x, BY + 9, "Y cierra", autoClose() ? acc : dim, 1) ;
 				x -= 16 ;
 			}
-			x -= 16 * 5 ;
-			DrawText(x, BY + 9, "X oye", previewEnabled() ? acc : dim, 1) ;
+			if (!pick_) {   // X: el elegido a favoritos (o fuera)
+				bool on = col_ == 1 && !entries_.empty() && entries_[selected_].kind == K_PRESET &&
+				          isFav(full(entries_[selected_].name)) ;
+				x -= 16 * 10 ;
+				DrawText(x, BY + 9, "X favorito", on ? acc : dim, 1) ;
+			} else {
+				x -= 16 * 5 ;
+				DrawText(x, BY + 9, "X oye", previewEnabled() ? acc : dim, 1) ;
+			}
 		}
 	}
 }
@@ -1052,6 +1165,21 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 	int n = (int)entries_.size() ;
 	if (mask == EPBM_Y && launcher_ && !forSave_) {   // cerrar al cargar: sí / no
 		setAutoClose(!autoClose()) ;
+		return ;
+	}
+	if (mask == EPBM_X && !forSave_ && !pick_) {   // trk2als: el sonido elegido, a favoritos (o fuera)
+		if (col_ != 1 || entries_.empty() || entries_[selected_].kind != K_PRESET) return ;
+		std::string name = full(entries_[selected_].name) ;
+		bool now = toggleFav(name) ;
+		View::SetNotification(now ? "a favoritos" : "fuera de favoritos") ;
+		if (folder_ == FAV && !now) {   // se quita de la lista que se está viendo
+			int keep = selected_ ;
+			stopPreview() ;
+			load() ;
+			selected_ = entries_.empty() ? 0 : std::min(keep, (int)entries_.size() - 1) ;
+			if (entries_.empty()) col_ = 0 ;
+			else schedulePreview() ;
+		}
 		return ;
 	}
 	if (mask == EPBM_X && !forSave_) {   // pre-escucha sí / no

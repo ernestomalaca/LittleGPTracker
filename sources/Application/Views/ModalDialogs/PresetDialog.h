@@ -74,6 +74,7 @@ private:
 	bool isCurrent(const Entry &e) ;
 	bool holdsCurrent(const std::string &folder) ;
 	void checkBadge(int x, int y, GUIColor fg, GUIColor bg) ;
+	void drawStar(int x, int y, GUIColor c) ;
 	struct Node {       // la columna de carpetas
 		std::string path ;
 		std::string label ;
