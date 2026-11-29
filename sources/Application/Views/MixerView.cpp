@@ -1022,7 +1022,7 @@ void MixerView::StickClick(int p) {
 }
 
 void MixerView::stickMapLine(std::string &name, std::string &line) {
-    name = fxRow_ == 0 ? "ECO" : "REV";
+    name = fxRow_ == 0 ? "ENVIO 1" : "ENVIO 2";   // (por su lugar, no por el efecto: algún día pueden ser otros)
     line = name;
     SampleInstrument *si = stickTarget();
     if (!si || mapState_ != 2) return;

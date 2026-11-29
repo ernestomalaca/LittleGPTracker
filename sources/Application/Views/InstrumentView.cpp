@@ -4790,7 +4790,7 @@ std::string InstrumentView::StickNameOf(SampleInstrument *si,FourCC id) {
 	if (id==(FourCC)SIP_S_STIMB) return PlaitsVoice::MacroName(eng,1) ;
 	if (id==(FourCC)SIP_S_SMORPH) return PlaitsVoice::MacroName(eng,2) ;
 	static const struct { FourCC id ; const char *n ; } names[]={
-		{SIP_S_FHZ,"FREQ"},{SIP_S_FQ,"RESO"},{SIP_S_FST,"ENV"},{SIP_P_SEND0,"ECO"},{SIP_P_SEND1,"REV"},
+		{SIP_S_FHZ,"FREQ"},{SIP_S_FQ,"RESO"},{SIP_S_FST,"ENV"},{SIP_P_SEND0,"ENVIO 1"},{SIP_P_SEND1,"ENVIO 2"},
 		{SIP_S_ATK,"ATTACK"},{SIP_S_DEC,"DECAY"},{SIP_S_SUS,"SUSTAIN"},{SIP_S_REL,"RELEASE"},
 		{SIP_S_FATK,"F ATTACK"},{SIP_S_FDEC,"F DECAY"},{SIP_S_FSUS,"F SUSTAIN"},{SIP_S_FREL,"F RELEASE"},
 		{SIP_S_SCOLOR,"COLOR"},{SIP_S_SDET,"DESAFINA"},{SIP_S_VOL,"VOLUMEN"},{SIP_S_PAN,"PAN"},
