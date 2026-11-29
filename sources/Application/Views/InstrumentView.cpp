@@ -1508,14 +1508,18 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 			const SampleInstrument::StickMap *mp ;
 			int n=si->StickMaps(mp) ;
 			SampleInstrument::StickMap all[SampleInstrument::STICK_MAPS] ;
-			int k=0 ;
-			for (int i=0;i<n;i++) if (!(mp[i].axis==mapAxis_ && mp[i].id==mapId_)) all[k++]=mp[i] ;   // (el mismo, otra vez: se rehace)
-			if (k<SampleInstrument::STICK_MAPS) {
-				all[k].axis=mapAxis_ ; all[k].id=mapId_ ; all[k].lo=mapLo_ ; all[k].hi=mapHi_ ; all[k].inv=false ;
-				all[k].min=mapLo_ ; all[k].max=mapHi_ ;
-				k++ ;
+			int k=1 ;   // (el nuevo, hasta arriba)
+			for (int i=0;i<n;i++) if (!(mp[i].axis==mapAxis_ && mp[i].id==mapId_) && k<SampleInstrument::STICK_MAPS) all[k++]=mp[i] ;   // (el mismo, otra vez: se rehace)
+			int onAxis=0 ;
+			for (int i=1;i<k;i++) if (all[i].axis==mapAxis_) onAxis++ ;
+			bool full=(onAxis>=SampleInstrument::STICK_PER_AXIS) ;
+			if (full) View::SetNotification("esa palanca ya mueve 3: quita uno en PALANCAS") ;
+			else {
+				all[0].axis=mapAxis_ ; all[0].id=mapId_ ; all[0].lo=mapLo_ ; all[0].hi=mapHi_ ; all[0].inv=false ;
+				all[0].min=mapLo_ ; all[0].max=mapHi_ ;
+				si->StickSetMaps(all,k) ;
+				palRow_=0 ;
 			}
-			si->StickSetMaps(all,k) ;
 			mapState_=0 ; chanchoStickPaused=false ;
 			DrawView() ;
 		}
@@ -4897,11 +4901,24 @@ void InstrumentView::PalWrite() {
 	if (palRow_<0 || palRow_>=n) return ;
 	SampleInstrument::StickMap all[SampleInstrument::STICK_MAPS] ;
 	for (int i=0;i<n;i++) all[i]=mp[i] ;
-	SampleInstrument::StickMap &m=all[palRow_] ;
+	SampleInstrument::StickMap m=all[palRow_] ;
 	m.axis=palVar_[0]->GetInt()&3 ;
 	m.lo=palVar_[1]->GetInt() ;
 	m.hi=palVar_[2]->GetInt() ;
 	m.inv=palVar_[3]->GetInt()!=0 ;
+	if (m.axis!=all[palRow_].axis) {   // otro eje: si ya mueve 3, se queda en el suyo
+		int on=0 ;
+		for (int i=0;i<n;i++) if (i!=palRow_ && all[i].axis==m.axis) on++ ;
+		if (on>=SampleInstrument::STICK_PER_AXIS) {
+			m.axis=all[palRow_].axis ;
+			palVar_[0]->SetInt(m.axis,false) ;
+			View::SetNotification("esa palanca ya mueve 3") ;
+		}
+	}
+	// el último que se tocó, hasta arriba (a la mano)
+	for (int i=palRow_;i>0;i--) all[i]=all[i-1] ;
+	all[0]=m ;
+	palRow_=0 ;
 	si->StickSetMaps(all,n) ;
 	isDirty_=true ;
 }
@@ -4982,20 +4999,29 @@ bool InstrumentView::processPalEdit(unsigned short mask,bool pressed) {
 		if (!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==id) { ((UIIntVarField &)f).ProcessArrow(arrow) ; break ; }
 	}
 	palBox_=id ;
+	n=si->StickMaps(mp) ;   // (ya movido: el editado va hasta arriba)
+	if (palRow_<0 || palRow_>=n) return true ;
 	snprintf(msg,sizeof(msg),"%s %s",id==(FourCC)PAL_HI?"hasta":"desde",
 	         stickParamValue(si,mp[palRow_].id,palVar_[id==(FourCC)PAL_HI?2:1]->GetInt()).c_str()) ;
 	View::SetNotification(msg) ;
 	return true ;
 }
 
-// la lista: un renglón por mapeo, en el orden en que se hicieron
+// la lista: un renglón por mapeo; el último que se tocó (o se mapeó), hasta arriba
 void InstrumentView::drawStickList(SampleInstrument *si,int X,int Y,int W,int H) {
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
 	GUIColor dim=Mix(bg,fg,50) ;
 	si->StickSync() ;
 	const SampleInstrument::StickMap *mp ;
 	int n=si->StickMaps(mp) ;
-	DrawText(X+8,Y+6,"PALANCAS",dim,1) ;
+	DrawText(X+8,Y+6,"PALANCAS",dim,1) ;   // (el último que se tocó va hasta arriba)
+	if (n>0) {   // de cuántos, y que L / R recorren la lista
+		char t[24] ;
+		int sel=(palRow_<0)?0:(palRow_>=n?n-1:palRow_) ;
+		snprintf(t,sizeof(t),"%d/%d",sel+1,n) ;
+		DrawText(X+8+16*9,Y+6,t,dim,1) ;
+		DrawText(X+W-8-16*3,Y+6,"L R",palEdit_?fg:dim,1) ;
+	}
 	if (n<=0) {
 		DrawText(X+8,Y+60,"sin mapeos",fg,1) ;
 		DrawText(X+8,Y+92,"clic de una palanca sobre una caja",dim,1) ;

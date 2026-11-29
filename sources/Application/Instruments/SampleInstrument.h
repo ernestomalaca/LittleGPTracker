@@ -133,7 +133,7 @@ enum SampleInstrumentLoopMode {
 #define SIP_M_DAMT(k,d) MAKE_FOURCC('M', ('1'+(k)), 'A', ('0'+(d)))
 #define MOD_SOURCES 4
 // trk2als: las palancas: sus mapeos, en texto ("eje,PARA,desde,hasta,inv;..."
-// en el orden en que se hicieron). Vacío = los de fábrica; "-" = ninguno
+// el último que se tocó primero). Vacío = los de fábrica; "-" = ninguno
 #define SIP_P_MAP MAKE_FOURCC('P', 'M', 'A', 'P')
 #define SIP_P_SEND0 MAKE_FOURCC('P', 'S', 'E', '0')   // (destinos que no son del instrumento: los envíos de su pista)
 #define SIP_P_SEND1 MAKE_FOURCC('P', 'S', 'E', '1')
@@ -250,7 +250,7 @@ public:
        void ClearAutomated(FourCC id) { autoOn_[simplerSlot(id)]=false ; }
        // trk2als: las palancas (ver Sticks.h)
        struct StickMap { int axis ; FourCC id ; int lo, hi ; bool inv ; int min, max ; } ;   // (min / max: hasta dónde puede ir el parámetro)
-       enum { STICK_MAPS=12 } ;
+       enum { STICK_MAPS=12, STICK_PER_AXIS=3 } ;   // (3 por eje: más ya no se distingue al oído)
        void StickSync() ;                          // (interfaz) relee los mapeos si cambiaron
        int StickMaps(const StickMap *&m) ;         // los vigentes
        void StickSetMaps(const StickMap *m,int n) ;   // (interfaz) los escribe
