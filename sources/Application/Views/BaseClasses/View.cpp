@@ -704,12 +704,13 @@ bool View::drawTopBar(int tab, const char *context) {
 		if (fw<2) fw=2 ;
 		FillRect(px+3,by+3,fw,BH-6,low?red:(battCharging_?LinkGreen():Mix(bg,fg,75))) ;
 	}
-	if (!AuditionOn()) {   // las pre-escuchas apagadas (L2): una bocina tachada
+	if (AuditionOn()) {   // las pre-escuchas prendidas (L2): unos audífonos azules; apagadas, nada
 		px-=22 ;
-		GUIColor ic=Mix(bg,fg,70) ;
-		FillRect(px,12,4,7,ic) ;                                   // la bocina
-		for (int q=0;q<6;q++) FillRect(px+4+q,12-q/2-1,1,7+q,ic) ;
-		for (int q=0;q<14;q++) FillRect(px-2+q,5+q+(q>6?1:0),2,2,fg) ;   // la raya
+		GUIColor ic(0x4C,0x8D,0xF6) ;   // (fijo: igual en cualquier tema)
+		FillRect(px+3,5,8,2,ic) ;                                  // la diadema
+		FillRect(px+1,7,2,2,ic) ; FillRect(px+11,7,2,2,ic) ;
+		FillRect(px,9,2,5,ic) ; FillRect(px+12,9,2,5,ic) ;
+		FillRect(px-1,13,5,8,ic,2) ; FillRect(px+10,13,5,8,ic,2) ;  // las copas
 	}
 	if (heatStep()>0) {
 		px-=16 ;
