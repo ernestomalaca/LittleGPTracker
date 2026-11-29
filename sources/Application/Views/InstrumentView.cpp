@@ -2009,12 +2009,12 @@ void InstrumentView::drawGrid() {
 		for (int k=0;k<colN;k++) {
 			const char *pn=pageName_[colPg[k]] ;
 			if (colKd[k]==2) nm[k]="SINTE" ;
-			else if (colKd[k]==3) nm[k]="VOLUMEN" ;
+			else if (colKd[k]==3) nm[k]="ENV VOLUMEN" ;
 			else if (colKd[k]==4) nm[k]="MÁS" ;
 			else if (colKd[k]==1) nm[k]="FILTRO" ;
 			else if (!strcmp(pn,"FILTRO")) nm[k]="ENV FILTRO" ;
 			else if (sfMode_ && !strcmp(pn,"SAMPLER")) nm[k]="ZONAS" ;
-			else if (!strcmp(pn,"AMP")) nm[k]="VOLUMEN" ;
+			else if (!strcmp(pn,"AMP")) nm[k]="ENV VOLUMEN" ;
 			else nm[k]=pn ;
 		}
 		// solo el de ahora, en su globo; a su lado ▲ y ▼ (encendidas si hay
@@ -2038,10 +2038,11 @@ void InstrumentView::drawGrid() {
 		// (multicapa: su primera pestaña son las zonas)
 		const char *pname=(sfMode_ && kind==1 && !strcmp(pageName_[i],"SAMPLER"))?"ZONAS":pageName_[i] ;
 		if (kind==1 && isSynth() && !strcmp(pageName_[i],"SAMPLER")) pname="SINTE" ;
+		if (kind==1 && !strcmp(pageName_[i],"AMP")) pname="ENV VOLUMEN" ;   // (multicapa: como en su dibujo)
 		// la página de ahora se llama como la fila que se ve: los mismos
 		// nombres que en el dibujo (SINTE / VOLUMEN, FILTRO / ENV FILTRO)
 		if (kind==1 && i==page_[kind] && shownRow()==1) {
-			if (isSynth() && !strcmp(pageName_[i],"SAMPLER")) pname="VOLUMEN" ;
+			if (isSynth() && !strcmp(pageName_[i],"SAMPLER")) pname="ENV VOLUMEN" ;
 			else if (!strcmp(pageName_[i],"FILTRO")) pname="ENV FILTRO" ;
 		}
 		int nl=0 ;
