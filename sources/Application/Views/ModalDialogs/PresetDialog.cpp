@@ -332,6 +332,11 @@ void PresetDialog::load() {
 			e.zones = code ;
 			e.name = code == PD_EMPTY_KIT ? "Kit vacío" : code == PD_IMPORT_SF2 ? "Importar .sf2" : "Sample vacío" ;
 			entries_.push_back(e) ;
+			if (code == PD_EMPTY_SAMPLE) {   // y el sinte, desde cero
+				e.zones = PD_EMPTY_SYNTH ;
+				e.name = "Sinte" ;
+				entries_.push_back(e) ;
+			}
 		}
 	}
 	// trk2als: en Samples, la samplelib: cualquier .wav como instrumento
@@ -841,7 +846,8 @@ void PresetDialog::drawShapes() {
 			if (e.kind == K_HERE) { name = "Guardar aquí" ; sub = folder_.empty() ? "presets" : folder_ ; }
 			if (e.kind == K_EMPTY)
 				sub = e.zones == PD_EMPTY_KIT ? "arma cada pad" :
-				      e.zones == PD_IMPORT_SF2 ? "Carga soundfonts" : "eliges el sample tú" ;
+				      e.zones == PD_IMPORT_SF2 ? "Carga soundfonts" :
+				      e.zones == PD_EMPTY_SYNTH ? "desde cero" : "eliges el sample tú" ;
 		}
 		// trk2als: lanzado a la pista: cargando / esperando el 1 / sonando
 		int lst = PresetLauncher::LS_NONE, lpm = 0 ;

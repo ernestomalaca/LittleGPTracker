@@ -147,7 +147,10 @@ private:
 	FourCC synthBox_ ;    // la macro que se movió al último (su caja se marca)
 	bool isSynth() ;
 	bool processSynthEdit(unsigned short mask,bool pressed) ;
-	bool outEdit_ ;       // el sinte, MÁS: volumen, paneo, transporte y voces
+	bool outEdit_ ;
+public:
+	static bool freshSynth_ ;   // un sinte recién creado: se llega a su motor
+private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	FourCC outBox_ ;
 	bool processOutEdit(unsigned short mask,bool pressed) ;
 	void drawSynthOut(SampleInstrument *si,int X,int Y,int W,int H) ;

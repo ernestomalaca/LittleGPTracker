@@ -139,6 +139,8 @@ private:
 	Variable &count_ ;
 } ;
 
+bool InstrumentView::freshSynth_=false ;
+
 // trk2als: el MODO del Sampler. A + ← → cambia de modo; en slice, A + ↑ ↓
 // elige cómo se rebana ahí mismo: 2, 4, 8 o a mano (lo último hacia arriba)
 class UIModeField : public UIIntVarField {
@@ -3463,7 +3465,15 @@ void InstrumentView::OnFocus() {
 	int back=fromCurve?curveFromDraw_:0 ;
 	curveFromDraw_=0 ;
 	boxMode_=fromCurve && !back ;   // (si se fue desde el dibujo, vuelve al dibujo)
+	// un sinte recién creado (navegador: Sinte): de entrada su dibujo, en el motor
+	bool welcome=freshSynth_ && isSynth() ;
+	freshSynth_=false ;
+	if (welcome) {
+		if (page_[1]!=0) { page_[1]=0 ; lastFocusID_=0 ; onInstrumentChange() ; }
+		boxMode_=false ;
+	}
 	autoDraw() ;
+	if (welcome && synthEdit_) synthBox_=SIP_S_SENG ;
 	if (back>=10 && filtEdit_) {   // era la envolvente del filtro
 		filtEdit_=false ;
 		envEdit_=true ; envFilter_=true ; envSel_=back-10 ;

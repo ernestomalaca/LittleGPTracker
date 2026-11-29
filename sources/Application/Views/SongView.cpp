@@ -9,6 +9,7 @@
 #include "Application/Player/Player.h"
 #include "Application/Utils/char.h"
 #include "Application/Instruments/SampleInstrument.h"
+#include "Application/Views/InstrumentView.h"
 #include "Application/Model/Song.h"
 #include "System/Console/Trace.h"
 #include "System/System/System.h"
@@ -2083,6 +2084,24 @@ void SongView::OnTrackBrowser(int code, const std::string &name) {
         project->SetTrackName(ch, "Sample");
         endSoundChange(ch);
         View::SetNotification("sample vacío: A en sample elige el archivo");
+        goToInstrument(ch);
+        return;
+    }
+    if (code == PD_EMPTY_SYNTH) {   // trk2als: un sinte desde cero: se llega a su motor
+        newTrack_ = false;
+        int owner = project->GetTrackInstrument(ch);
+        if (owner < 0) return;
+        beginSoundChange(ch);
+        I_Instrument *in = project->GetInstrumentBank()->GetInstrument(owner);
+        in->Purge();
+        if (in->GetType() == IT_SAMPLE) {   // (primero lo de fábrica del Sampler: si no, después pisaba el modo)
+            ((SampleInstrument *)in)->InitSimpler();
+            in->FindVariable(SIP_S_MODE)->SetInt(SM_SYNTH);
+        }
+        project->SetTrackName(ch, "Sinte");
+        endSoundChange(ch);
+        InstrumentView::freshSynth_ = true;
+        View::SetNotification("sinte: L / R eligen el motor");
         goToInstrument(ch);
         return;
     }

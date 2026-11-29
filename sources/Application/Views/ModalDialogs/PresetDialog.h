@@ -17,7 +17,8 @@
 #define PD_EMPTY_KIT 2
 #define PD_EMPTY_SAMPLE 3
 #define PD_IMPORT_SF2 4
-#define PD_CLOSED 5      // trk2als: se cerró después de lanzar (no hay nada más que hacer)
+#define PD_CLOSED 5
+#define PD_EMPTY_SYNTH 6   // trk2als: un sinte desde cero (en Samples)      // trk2als: se cerró después de lanzar (no hay nada más que hacer)
 
 // trk2als: lanzar presets como clips: A lo carga en la pista por detrás y
 // entra en el 1 siguiente; el navegador sigue abierto (salvo "cerrar al cargar")
