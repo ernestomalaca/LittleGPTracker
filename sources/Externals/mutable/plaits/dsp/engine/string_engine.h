@@ -34,7 +34,9 @@
 
 namespace plaits {
 
-const int kNumStrings = 3;
+// trk2als: una sola cuerda: Chancho ya reparte las notas en sus voces (y las
+// colas); Plaits sonaba siempre tres, y era el motor más caro
+const int kNumStrings = 1;
 
 class StringEngine : public Engine {
  public:
