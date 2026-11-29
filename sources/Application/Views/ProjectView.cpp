@@ -770,6 +770,7 @@ void ProjectView::buildMenu() {
     add(4, "Desfase", p->FindVariable(VAR_LINKOFS), MK_VAR, -250, 250, 5, 25);
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
     add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
+    add(5, "Sensibilidad", 0, MK_STICKSENS, 10, 100, 5, 25);   // trk2als: de las palancas
 #ifdef WEBSERVER
     add(6, "chancho.local", 0, MK_WEB, 0, 0, 0, 0, MAKE_FOURCC('W','E','B','!'));
 #endif
@@ -794,6 +795,7 @@ std::string ProjectView::menuValue(const MItem &it) {
         const char *sn = Config::GetInstance()->GetValue("SCENENEXT");
         return (sn && !strcasecmp(sn, "YES")) ? "sí" : "no";
     }
+    if (it.kind == MK_STICKSENS) { snprintf(b, sizeof(b), "%d%%", chanchoStickSensPct()); return b; }
     if (it.kind == MK_STICKS) {   // sin nada en config.xml: regresan
         const char *v = Config::GetInstance()->GetValue("PALANCAS");
         return (v && !strcasecmp(v, "QUEDAN")) ? "se quedan" : "regresan";
@@ -836,6 +838,17 @@ void ProjectView::menuChange(MItem &it, int delta) {
         const char *h = Config::GetInstance()->GetValue("ATAJOS");
         bool on = !(h && !strcasecmp(h, "NO"));
         Config::GetInstance()->SetPersistent("ATAJOS", on ? "NO" : "YES");
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_STICKSENS) {   // se guarda en config.xml: vale para todos los proyectos
+        int n = chanchoStickSensPct() + delta;
+        if (n < it.min) n = it.min;
+        if (n > it.max) n = it.max;
+        char b[8];
+        snprintf(b, sizeof(b), "%d", n);
+        Config::GetInstance()->SetPersistent("PALSENS", b);
+        chanchoStickSens = n / 100.0f;
         isDirty_ = true;
         return;
     }

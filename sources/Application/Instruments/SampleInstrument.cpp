@@ -2074,6 +2074,14 @@ int SampleInstrument::ModAmount(int k,int d) {
 volatile float chanchoStick[4]={0,0,0,0} ;
 void * volatile chanchoStickTarget=0 ;
 volatile int chanchoStickMode=0 ;
+volatile float chanchoStickSens=0.5f ;
+int chanchoStickSensPct() {
+	const char *v=Config::GetInstance()->GetValue("PALSENS") ;
+	int n=v?atoi(v):50 ;
+	if (n<10) n=10 ;
+	if (n>100) n=100 ;
+	return n ;
+}
 
 // trk2als: cuánto mueve una palanca a un valor de 0..1: desde donde está
 // hasta el tope del lado al que se empuja (como un Kaoss Pad que regresa)

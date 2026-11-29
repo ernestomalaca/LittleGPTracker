@@ -1917,6 +1917,7 @@ void InstrumentView::DrawView() {
 	{
 		const char *pv=Config::GetInstance()->GetValue("PALANCAS") ;
 		chanchoStickMode=(pv && !strcasecmp(pv,"QUEDAN"))?1:0 ;
+		chanchoStickSens=chanchoStickSensPct()/100.0f ;
 	}
 
 	// trk2als: MOD: la caja CANTIDAD es la celda del destino que se ve; si

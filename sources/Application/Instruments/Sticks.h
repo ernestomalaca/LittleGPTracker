@@ -12,5 +12,9 @@ extern void * volatile chanchoStickTarget ;   // el instrumento que mueven (o na
 // el sonido vuelve al preset); 1 = se quedan (empujar va moviendo el valor de
 // la caja y se queda donde se suelta)
 extern volatile int chanchoStickMode ;
+// sensibilidad (menú, PALSENS en config.xml, 10 a 100 %): cuánto cuenta lo
+// que se empuja; a 100 % la palanca a fondo llega al tope
+extern volatile float chanchoStickSens ;
+int chanchoStickSensPct() ;   // lee PALSENS (50 % si no hay nada)
 
 #endif

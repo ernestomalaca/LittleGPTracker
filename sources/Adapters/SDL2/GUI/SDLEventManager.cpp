@@ -140,6 +140,7 @@ int SDLEventManager::MainLoop()
 						if (f>1) f=1 ;
 						if (f<-1) f=-1 ;
 						if (event.jaxis.axis&1) f=-f ;   // (arriba es positivo)
+						f*=chanchoStickSens ;
 						chanchoStick[event.jaxis.axis]=f ;
 					}
 					break ;
