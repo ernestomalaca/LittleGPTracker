@@ -3019,7 +3019,7 @@ bool SongView::noticeOn() {
            (SDL_GetTicks() - notificationTime_) <= NOTIFICATION_TIMEOUT;
 }
 
-// la etiqueta de la pista: KIT, SMP (sampler), INS (multicapa), AUD (audio)
+// la etiqueta de la pista: KIT, SMP (sampler), SIN (sinte), INS (multicapa), AUD (audio)
 static const char *trackKind(Project *project, int i) {
     if (project->GetTrackType(i) == TT_AUDIO) return "AUD";
     int owner = project->GetTrackInstrument(i);
@@ -3029,6 +3029,7 @@ static const char *trackKind(Project *project, int i) {
     SampleInstrument *si = (SampleInstrument *)in;
     if (si->IsKit()) return "KIT";
     if (si->IsZoned() && si->ZoneCount() > 1) return "INS";
+    if (si->FindVariable(SIP_S_MODE) && si->FindVariable(SIP_S_MODE)->GetInt() == SM_SYNTH) return "SIN";   // el sinte
     return "SMP";
 }
 
