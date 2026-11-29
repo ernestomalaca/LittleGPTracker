@@ -2522,7 +2522,7 @@ void InstrumentView::drawWaveform() {
 		} else if (synthEdit_) {
 			gh="L/R:otro motor;<>:timbre;A+<>:morph;A+^v:armonia;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (modEdit_) {
-			gh="L/R:otra fuente;<>:cantidad;A+<>:ritmo;A+^v:destino;X+<>:forma;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
+			gh="L/R:otra fuente;<>:cantidad;A+<>:ritmo;A+^v:destino;B+A:quitar ese destino;X+<>:forma;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (outEdit_) {
 			gh="<>:volumen;A+<>:paneo;A+^v:transporte;L/R:voces;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (filtEdit_) {
@@ -4149,6 +4149,16 @@ bool InstrumentView::processModEdit(unsigned short mask,bool pressed) {
 	FourCC id=0 ; int d=0, lo=0, hi=0 ;
 	int dk=si->GetSimpler(SIP_M_DEST(k)) ;
 	if (dk<1) dk=1 ;
+	if (mask==(EPBM_B|EPBM_A)) {   // B + A: este destino deja de modularse (los demás siguen)
+		Variable *vc=si->FindVariable(SIP_M_DAMT(k,dk)) ;
+		if (vc->GetInt()) {
+			vc->SetInt(0) ;
+			snprintf(msg,sizeof(msg),"%s: sin modulación",modDestName(dk).c_str()) ;
+			View::SetNotification(msg) ;
+		}
+		modBox_=SIP_M_DAMT(k,dk) ;
+		return true ;
+	}
 	if (mask==EPBM_LEFT || mask==EPBM_RIGHT) { id=SIP_M_DAMT(k,dk) ; d=((mask==EPBM_RIGHT)?1:-1)*(drawRep_<4?2:10) ; lo=-100 ; hi=100 ; }
 	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT)) && k<3) {
 		if (drawRep_>0 && drawRep_%3) return true ;   // de uno en uno, al mantener con calma
