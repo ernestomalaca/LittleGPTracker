@@ -2097,6 +2097,7 @@ void SongView::OnTrackBrowser(int code, const std::string &name) {
         if (in->GetType() == IT_SAMPLE) {   // (primero lo de fábrica del Sampler: si no, después pisaba el modo)
             ((SampleInstrument *)in)->InitSimpler();
             in->FindVariable(SIP_S_MODE)->SetInt(SM_SYNTH);
+            in->FindVariable(SIP_S_SHARM)->SetInt(0);   // analogo: sin desafinar
         }
         project->SetTrackName(ch, "Sinte");
         endSoundChange(ch);

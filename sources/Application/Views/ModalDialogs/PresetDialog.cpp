@@ -244,6 +244,13 @@ void PresetDialog::buildTree() {
 		n.path = sf ; n.label = sf ; n.depth = 0 ;
 		tree_.push_back(n) ;
 	}
+	// trk2als: Sintes siempre (ahí está el sinte vacío, aunque no haya presets)
+	const char *yf = InstrumentPresets::KindFolder(InstrumentPresets::PK_SYNTH) ;
+	if ((kind_ < 0 || kind_ == InstrumentPresets::PK_SYNTH) &&
+	    std::find(folders.begin(), folders.end(), std::string(yf)) == folders.end()) {
+		n.path = yf ; n.label = yf ; n.depth = 0 ;
+		tree_.push_back(n) ;
+	}
 	// el elegido: la carpeta actual o su antepasado más cercano en el árbol
 	treeSel_ = 0 ;
 	size_t best = 0 ;
@@ -327,16 +334,13 @@ void PresetDialog::load() {
 		if (cat == InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT)) code = PD_EMPTY_KIT ;
 		else if (cat == InstrumentPresets::KindFolder(InstrumentPresets::PK_MULTI)) code = PD_IMPORT_SF2 ;
 		else if (cat == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE)) code = PD_EMPTY_SAMPLE ;
+		else if (cat == InstrumentPresets::KindFolder(InstrumentPresets::PK_SYNTH)) code = PD_EMPTY_SYNTH ;
 		if (code) {
 			e.kind = K_EMPTY ;
 			e.zones = code ;
-			e.name = code == PD_EMPTY_KIT ? "Kit vacío" : code == PD_IMPORT_SF2 ? "Importar .sf2" : "Sample vacío" ;
+			e.name = code == PD_EMPTY_KIT ? "Kit vacío" : code == PD_IMPORT_SF2 ? "Importar .sf2" :
+			         code == PD_EMPTY_SYNTH ? "Sinte vacío" : "Sample vacío" ;
 			entries_.push_back(e) ;
-			if (code == PD_EMPTY_SAMPLE) {   // y el sinte, desde cero
-				e.zones = PD_EMPTY_SYNTH ;
-				e.name = "Sinte" ;
-				entries_.push_back(e) ;
-			}
 		}
 	}
 	// trk2als: en Samples, la samplelib: cualquier .wav como instrumento
@@ -703,12 +707,13 @@ void PresetDialog::drawGrid() {
 static GUIColor kindColor(int kind, bool dark) {
 	// el tema puede darlos con ICONCOLORS="sample,kit,multicapa" (el oscuro sale solo)
 	GUIColor t(0, 0, 0) ;
-	int ti = kind == InstrumentPresets::PK_KIT ? 1 : kind == InstrumentPresets::PK_MULTI ? 2 : 0 ;
+	int ti = kind == InstrumentPresets::PK_KIT ? 1 : kind == InstrumentPresets::PK_MULTI ? 2 : kind == InstrumentPresets::PK_SYNTH ? 3 : 0 ;
 	if (View::ThemeColor("ICONCOLORS", t, ti))
 		return dark ? GUIColor(t._r * 3 / 4, t._g * 3 / 4, t._b * 3 / 4) : t ;
 	switch (kind) {
 	case InstrumentPresets::PK_KIT: return dark ? GUIColor(0xB9, 0x77, 0x2F) : GUIColor(0xE8, 0xB8, 0x6D) ;
 	case InstrumentPresets::PK_MULTI: return dark ? GUIColor(0x3D, 0x9C, 0x8C) : GUIColor(0x7F, 0xD1, 0xC2) ;
+	case InstrumentPresets::PK_SYNTH: return dark ? GUIColor(0x5A, 0x63, 0xB8) : GUIColor(0x9A, 0xA6, 0xF2) ;
 	default: return dark ? GUIColor(0xB0, 0x4F, 0x7C) : GUIColor(0xE5, 0x8F, 0xB4) ;
 	}
 }
@@ -718,6 +723,7 @@ static int folderKind(const std::string &f) {
 	if (f == InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT)) return InstrumentPresets::PK_KIT ;
 	if (f == InstrumentPresets::KindFolder(InstrumentPresets::PK_MULTI)) return InstrumentPresets::PK_MULTI ;
 	if (f == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE)) return InstrumentPresets::PK_SAMPLE ;
+	if (f == InstrumentPresets::KindFolder(InstrumentPresets::PK_SYNTH)) return InstrumentPresets::PK_SYNTH ;
 	return -1 ;
 }
 

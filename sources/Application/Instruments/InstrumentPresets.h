@@ -23,10 +23,10 @@ namespace InstrumentPresets {
 	std::string &LastFolder() ;
 	// trk2als: qué es un preset: sample (Sampler de un sample), multicapa
 	// (zonas/soundfont) o kit (16 pads); y si una carpeta tiene alguno de ese tipo
-	enum Kind { PK_SAMPLE=0, PK_MULTI=1, PK_KIT=2 } ;
+	enum Kind { PK_SAMPLE=0, PK_MULTI=1, PK_KIT=2, PK_SYNTH=3 } ;
 	int KindOf(const std::string &name) ;
 	bool FolderHas(const std::string &folder,int kind) ;
-	const char *KindFolder(int kind) ;   // "Samples", "Multicapa", "Kits"
+	const char *KindFolder(int kind) ;   // "Samples", "Multicapa", "Kits", "Sintes"
 	// trk2als: la samplelib dentro del navegador, como una carpeta más de
 	// Samples: "Samples/Librería/Drums/kick.wav" es samplelib/Drums/kick.wav.
 	// Un .wav de ahí se carga como un preset de sample (tipo Simpler)

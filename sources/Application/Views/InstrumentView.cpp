@@ -3562,13 +3562,14 @@ void InstrumentView::LaunchPurged() {
 void InstrumentView::openPresetSave() {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
-	if (si->GetSampleIndex()<0) {
+	if (si->GetSampleIndex()<0 && !isSynth()) {   // (el sinte no lleva sample)
 		View::SetNotification("Primero elige un sample") ;
 		return ;
 	}
 	// primero la carpeta (categoría), luego el nombre (un kit, de entrada en Kits)
 	// trk2als: la categoría la pone lo que se guarda: kit, multicapa o sample
-	int kind=si->IsKit()?InstrumentPresets::PK_KIT:(si->IsZoned()?InstrumentPresets::PK_MULTI:InstrumentPresets::PK_SAMPLE) ;
+	int kind=si->IsKit()?InstrumentPresets::PK_KIT:(si->IsZoned()?InstrumentPresets::PK_MULTI:
+	         (isSynth()?InstrumentPresets::PK_SYNTH:InstrumentPresets::PK_SAMPLE)) ;
 	PresetDialog *pd=new PresetDialog(*this,true,kind) ;
 	DoModal(pd,PresetFolderCallback) ;
 }

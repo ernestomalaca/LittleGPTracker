@@ -330,15 +330,16 @@ int InstrumentPresets::KindOf(const std::string &name) {
 	TiXmlElement *top=doc.FirstChildElement("LGPTPRESET") ;
 	TiXmlElement *data=top?top->FirstChildElement("INSTRUMENT"):0 ;
 	if (!data) return PK_SAMPLE ;
-	bool kit=false, zones=false ;
+	bool kit=false, zones=false, synth=false ;
 	for (TiXmlElement *p=data->FirstChildElement("PARAM");p;p=p->NextSiblingElement("PARAM")) {
 		const char *n=p->Attribute("NAME") ;
 		const char *v=p->Attribute("VALUE") ;
 		if (!n || !v) continue ;
 		if (!strcmp(n,"s kit") && strcmp(v,"0") && *v) kit=true ;
 		if (!strcmp(n,"s zones") && *v) zones=true ;
+		if (!strcmp(n,"s mode") && (!strcmp(v,"sinte") || !strcmp(v,"3"))) synth=true ;
 	}
-	return kit?PK_KIT:(zones?PK_MULTI:PK_SAMPLE) ;
+	return kit?PK_KIT:(zones?PK_MULTI:(synth?PK_SYNTH:PK_SAMPLE)) ;
 }
 
 bool InstrumentPresets::FolderHas(const std::string &folder,int kind) {
@@ -430,6 +431,7 @@ const char *InstrumentPresets::KindFolder(int kind) {
 	switch (kind) {
 		case PK_KIT: return "Kits" ;
 		case PK_MULTI: return "Multicapa" ;
+		case PK_SYNTH: return "Sintes" ;
 		default: return "Samples" ;
 	}
 }
@@ -453,7 +455,7 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 	TiXmlElement *top = doc.FirstChildElement("LGPTPRESET") ;
 	TiXmlElement *data = top ? top->FirstChildElement("INSTRUMENT") : 0 ;
 	if (!data) return false ;
-	bool kit = false ;
+	bool kit = false, synth = false ;
 	std::string zones ;
 	for (TiXmlElement *p = data->FirstChildElement("PARAM"); p; p = p->NextSiblingElement("PARAM")) {
 		const char *n = p->Attribute("NAME") ;
@@ -462,6 +464,7 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 		if (!strcmp(n, "sample")) out.sample = v ;
 		if (!strcmp(n, "s kit") && strcmp(v, "0") && *v) kit = true ;
 		if (!strcmp(n, "s zones")) zones = v ;
+		if (!strcmp(n, "s mode") && (!strcmp(v, "sinte") || !strcmp(v, "3"))) synth = true ;
 	}
 	size_t pos = 0 ;
 	while (pos < zones.size()) {
@@ -478,7 +481,7 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 		}
 	}
 	out.zones = (int)out.zoneFiles.size() ;
-	out.kind = kit ? PK_KIT : (out.zones ? PK_MULTI : PK_SAMPLE) ;
+	out.kind = kit ? PK_KIT : (out.zones ? PK_MULTI : (synth ? PK_SYNTH : PK_SAMPLE)) ;
 	return true ;
 }
 
