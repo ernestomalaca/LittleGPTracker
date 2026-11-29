@@ -1,4 +1,5 @@
 #include "SampleInstrument.h"
+#include "Sticks.h"
 #include <algorithm>
 #include <ctype.h>
 #include <strings.h>
@@ -2070,6 +2071,17 @@ int SampleInstrument::ModAmount(int k,int d) {
 	return a ;
 }
 
+volatile float chanchoStick[4]={0,0,0,0} ;
+void * volatile chanchoStickTarget=0 ;
+
+// trk2als: cuánto mueve una palanca a un valor de 0..1: desde donde está
+// hasta el tope del lado al que se empuja (como un Kaoss Pad que regresa)
+static inline float stickPush(float base,float s) {
+	if (base<0) base=0 ;
+	if (base>1) base=1 ;
+	return s>0?s*(1.0f-base):s*base ;
+}
+
 void SampleInstrument::synthMods(renderParams *rp,int size) {
 	rp->modMacro_[0]=rp->modMacro_[1]=rp->modMacro_[2]=0 ;
 	rp->modNote_=rp->modCut_=rp->modRes_=rp->modPan_=0 ;
@@ -2115,6 +2127,33 @@ void SampleInstrument::synthMods(renderParams *rp,int size) {
 					break ;
 				}
 			}
+		}
+	}
+	// trk2als: las palancas (solo al sinte que se ve en la pantalla de
+	// instrumento). Izquierda: X la primera macro, Y la segunda; derecha: X la
+	// tercera, Y el corte del filtro. Suavizadas para que no truenen
+	{
+		bool mine=(chanchoStickTarget==(void *)this) ;
+		for (int k=0;k<4;k++) {
+			float t=mine?chanchoStick[k]:0.0f ;
+			float &m=rp->stickSm_[k] ;
+			if (!(m>=-1.01f && m<=1.01f)) m=0 ;
+			m+=(t-m)*0.35f ;
+			if (m-t<0.002f && t-m<0.002f) m=t ;
+		}
+		const FourCC mid[3]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH} ;
+		for (int k=0;k<3;k++) {
+			float sv=rp->stickSm_[k] ;
+			if (sv==0) continue ;
+			rp->modMacro_[k]+=stickPush(GetSimpler(mid[k])/100.0f+rp->modMacro_[k],sv) ;
+		}
+		float sy=rp->stickSm_[3] ;
+		if (sy!=0) {
+			float hz=float(GetSimpler(SIP_S_FHZ))*powf(2.0f,rp->modCut_) ;
+			if (hz<30) hz=30 ;
+			if (hz>22000) hz=22000 ;
+			rp->modCut_+=sy>0?sy*log2f(22000.0f/hz):sy*log2f(hz/30.0f) ;
+			rp->modFilt_=true ;
 		}
 	}
 	if (rp->modPan_>1) rp->modPan_=1 ;

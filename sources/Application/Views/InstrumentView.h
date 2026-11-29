@@ -165,7 +165,10 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	bool modAny(SampleInstrument *si,int k) ;
 	std::string modDestName(int dest) ;
 	const char *modTag(FourCC id,int &amt,int &src) ;   // el destino id lo mueve una fuente: su nombre
-	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H) ;
+	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool pads=false) ;
+	void drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot) ;
+	int stickShown_[4] ;          // trk2als: las palancas como se dibujaron la última vez
+	unsigned long stickDrawAt_ ;
 	int drawColumn(int *pg,int *kd,int &cur) ;
 	void drawColumnHint(int X,int Y,int W,int H) ;
 	void drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) ;

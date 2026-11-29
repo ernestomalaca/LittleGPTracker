@@ -5,6 +5,9 @@
 #include "System/Console/Trace.h"
 #include "UIFramework/BasicDatas/GUIEvent.h"
 #include "SDLGUIWindowImp.h"
+#include "Application/Instruments/Sticks.h"
+#include <stdlib.h>
+#include <stdio.h>
 bool SDLEventManager::finished_=false ;
 bool SDLEventManager::dumpEvent_=false ;
 
@@ -20,6 +23,12 @@ bool SDLEventManager::Init()
 {
 	EventManager::Init() ;
 	
+	// trk2als: para probar sin consola, TRK_STICK="x,y,x,y" deja las palancas ahí
+	if (getenv("TRK_STICK")) {
+		float a[4]={0,0,0,0} ;
+		sscanf(getenv("TRK_STICK"),"%f,%f,%f,%f",&a[0],&a[1],&a[2],&a[3]) ;
+		for (int k=0;k<4;k++) chanchoStick[k]=a[k] ;
+	}
 	if ( SDL_Init(SDL_INIT_VIDEO|SDL_INIT_JOYSTICK|SDL_INIT_TIMER) < 0 )
   {
 		return false;
@@ -120,6 +129,19 @@ int SDLEventManager::MainLoop()
 						Trace::Log("EVENT","joy(%d)::%d=%d",event.jaxis.which,event.jaxis.axis,event.jaxis.value) ;
 					}
 					joystickCS_[event.jaxis.which]->SetAxis(event.jaxis.axis,float(event.jaxis.value)/32767.0f) ;
+					// trk2als: las palancas de la consola (0,1 izquierda; 2,3
+					// derecha), con un margen al centro porque no regresan exacto
+					if (event.jaxis.which==0 && event.jaxis.axis<4) {
+						float f=float(event.jaxis.value)/32767.0f ;
+						const float dz=0.15f ;
+						if (f>dz) f=(f-dz)/(1.0f-dz) ;
+						else if (f<-dz) f=(f+dz)/(1.0f-dz) ;
+						else f=0 ;
+						if (f>1) f=1 ;
+						if (f<-1) f=-1 ;
+						if (event.jaxis.axis&1) f=-f ;   // (arriba es positivo)
+						chanchoStick[event.jaxis.axis]=f ;
+					}
 					break ;
 				case SDL_JOYHATMOTION:
 					if (dumpEvent_)

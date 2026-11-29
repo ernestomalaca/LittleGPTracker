@@ -75,6 +75,7 @@ private:
 #include "Application/Instruments/MidiInstrument.h"
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/PlaitsVoice.h"
+#include "Application/Instruments/Sticks.h"
 #include "Application/Instruments/SamplePool.h"
 #include "Application/Player/SyncMaster.h"
 #include "Application/Model/Config.h"
@@ -478,6 +479,8 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	synthEdit_=false ; synthBox_=SIP_S_STIMB ;
 	outEdit_=false ; outBox_=SIP_S_VOL ;
 	modEdit_=false ; modSrc_=0 ; modBox_=0 ; modDrawAt_=0 ;
+	for (int k=0;k<4;k++) stickShown_[k]=0 ;
+	stickDrawAt_=0 ;
 	envFilter_=false ;
 	audAt_=0 ;
 	envSel_=0 ;
@@ -1906,6 +1909,9 @@ void InstrumentView::resetFocusedField() {
 }
 
 void InstrumentView::DrawView() {
+	// trk2als: las palancas mueven el sinte que se ve aquí (y lo siguen
+	// moviendo al salir, hasta que se vea otro instrumento)
+	chanchoStickTarget=isSynth()?(void *)current_:0 ;
 
 	// trk2als: MOD: la caja CANTIDAD es la celda del destino que se ve; si
 	// DESTINO cambió (en el dibujo o en las cajas), se rehacen las cajas para
@@ -2648,7 +2654,7 @@ void InstrumentView::drawWaveformBody() {
 	// trk2als: el sinte: en SINTE, la onda que sale (en FILTRO y lo demás, sus
 	// curvas de siempre, sin onda detrás)
 	if (isSynth() && gridMode_ && !filtEdit_ && !envEdit_ && strcmp(pageName_[page_[1]],"FILTRO")) {
-		drawSynth(si,X,Y,W,H) ;
+		drawSynth(si,X,Y,W,H,!outEdit_ && !strcmp(pageName_[page_[1]],"SAMPLER")) ;
 		return ;
 	}
 
@@ -3194,6 +3200,22 @@ void InstrumentView::AnimationUpdate() {
 	if (envOffAt_ && System::GetInstance()->GetClock()>=envOffAt_) envNoteOff() ;
 	if (!current_ || current_->GetType()!=IT_SAMPLE || HasModal()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
+	// trk2als: las palancas: su dibujo en SINTE (unas 25 veces por segundo, no más)
+	if (isSynth() && chanchoStickTarget==(void *)current_) {
+		int now[4] ; bool moved=false ;
+		for (int k=0;k<4;k++) { now[k]=int(chanchoStick[k]*64.0f) ; if (now[k]!=stickShown_[k]) moved=true ; }
+		if (moved) {
+			bool shown=gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
+			unsigned long t=System::GetInstance()->GetClock() ;
+			if (!shown) { for (int k=0;k<4;k++) stickShown_[k]=now[k] ; }
+			else if (t-stickDrawAt_>=40) {
+				stickDrawAt_=t ;
+				for (int k=0;k<4;k++) stickShown_[k]=now[k] ;
+				DrawView() ;
+				return ;
+			}
+		}
+	}
 	// trk2als: MOD: el punto del LFO camina (unas 8 veces por segundo, no más)
 	bool lfoCut=false ;   // en FILTRO: un LFO mueve el corte (se ve caminar)
 	if (isSynth() && gridMode_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"FILTRO"))
@@ -4541,7 +4563,7 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 // la onda que sale del sinte con sus macros como están (un do grave, unos
 // ciclos), y el nombre del motor en grande. Se vuelve a calcular solo al
 // cambiar algo
-void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H) {
+void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool pads) {
 	static PlaitsVoice *scope=0 ;
 	static std::vector<short> buf ;
 	static int key[5]={-1,-1,-1,-1,-1} ;
@@ -4565,32 +4587,91 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H) {
 	for (int i=0;i<N;i++) { int a=d[i]<0?-d[i]:d[i] ; if (a>peak) peak=a ; }
 	if (peak<600) peak=600 ;   // (un motor callado no se infla a ruido)
 	int top=Y+8, hh=H-64 ;     // abajo queda sitio para el nombre
+	int WX=X, WW=W ;           // (con las palancas: chiquita, arriba a la derecha)
+	if (pads) { top=Y+4 ; hh=48 ; WX=X+W/2 ; WW=W/2-8 ; }
 	int mid=top+hh/2 ;
-	FillRect(X,mid,W,1,Mix(bg,fg,18)) ;
+	if (!pads) FillRect(X,mid,W,1,Mix(bg,fg,18)) ;
 	int py=mid ;
 	// (columnas de 3 px y lo plano en un solo rectángulo: menos figuras que
 	// dibujar en cada repintada)
 	int rx=-1, rw=0, ry=0, rh=0 ;
-	for (int x=0;x<W;x+=3) {
-		int i0=x*N/W, i1=(x+3)*N/W ;
+	for (int x=0;x<WW;x+=3) {
+		int i0=x*N/WW, i1=(x+3)*N/WW ;
 		int lo=32767, hi=-32768 ;
 		for (int i=i0;i<i1 && i<N;i++) { if (d[i]<lo) lo=d[i] ; if (d[i]>hi) hi=d[i] ; }
 		int y0=mid-hi*(hh/2-4)/peak, y1=mid-lo*(hh/2-4)/peak ;
 		if (x>0) { if (py<y0) y0=py ; if (py>y1) y1=py ; }   // unida a la anterior: una línea, no puntos
 		py=mid-d[(i1<N?i1:N)-1]*(hh/2-4)/peak ;
-		int w=(x+3<=W)?3:W-x ;
-		int ty=y0-1, th=(y1-y0)+3 ;
-		if (rx>=0 && rx+rw==X+x && ty==ry && th==rh) { rw+=w ; continue ; }
+		int w=(x+3<=WW)?3:WW-x ;
+		int ty=y0-1, th=(y1-y0)+(pads?2:3) ;
+		if (rx>=0 && rx+rw==WX+x && ty==ry && th==rh) { rw+=w ; continue ; }
 		if (rx>=0) FillRect(rx,ry,rw,rh,fg) ;
-		rx=X+x ; rw=w ; ry=ty ; rh=th ;
+		rx=WX+x ; rw=w ; ry=ty ; rh=th ;
 	}
 	if (rx>=0) FillRect(rx,ry,rw,rh,fg) ;
-	DrawText(X+8,Y+H-40,PlaitsVoice::EngineName(eng),fg,2) ;   // (sin número: con otras letras se encimaba)
+	int ny=pads?Y+8:Y+H-40 ;   // el nombre: abajo, o arriba si están las palancas
+	DrawText(X+8,ny,PlaitsVoice::EngineName(eng),fg,2) ;   // (sin número: con otras letras se encimaba)
 	if (eng==16) {   // dx: el patch que tiene (se elige en el navegador)
 		int nx=X+8+(int)strlen(PlaitsVoice::EngineName(eng))*32+16 ;
-		DrawText(nx,Y+H-28,PlaitsVoice::DxPatchName(pa),Mix(bg,fg,65),1) ;
+		if (pads) DrawText(X+8,ny+36,PlaitsVoice::DxPatchName(pa),Mix(bg,fg,65),1) ;
+		else DrawText(nx,Y+H-28,PlaitsVoice::DxPatchName(pa),Mix(bg,fg,65),1) ;
 	}
 	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,50),1) ;
+	if (!pads) return ;
+	// trk2als: las palancas: izquierda (X la primera macro, Y la segunda) y
+	// derecha (X la tercera, Y el corte). Se ve a dónde llevan el valor
+	// mientras se empujan; sueltas, el valor de la caja
+	float st[4] ;
+	for (int k=0;k<4;k++) st[k]=(chanchoStickTarget==(void *)si)?chanchoStick[k]:0.0f ;
+	float mv[3] ;
+	const FourCC mid3[3]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH} ;
+	char vs[3][16] ;
+	for (int k=0;k<3;k++) {
+		float b=si->GetSimpler(mid3[k])/100.0f ;
+		if (b<0) b=0 ;
+		if (b>1) b=1 ;
+		float e=b+(st[k]>0?st[k]*(1.0f-b):st[k]*b) ;
+		mv[k]=e ;
+		int iv=int(e*100.0f+0.5f) ;
+		if (k==0 && (eng==0 || eng==10 || eng==11)) snprintf(vs[k],sizeof(vs[k]),"%dct",(iv+1)/2) ;
+		else if (k==2 && eng==11) snprintf(vs[k],sizeof(vs[k]),"%s",PlaitsVoice::ChipShapeName(iv)) ;
+		else snprintf(vs[k],sizeof(vs[k]),"%d",iv) ;
+	}
+	float hz=float(si->GetSimpler(SIP_S_FHZ)) ;
+	if (hz<30) hz=30 ;
+	if (hz>22000) hz=22000 ;
+	if (st[3]>0) hz*=powf(22000.0f/hz,st[3]) ;
+	else if (st[3]<0) hz*=powf(hz/30.0f,st[3]) ;
+	float fy=logf(hz/30.0f)/logf(22000.0f/30.0f) ;
+	char fv[16] ;
+	int ih=int(hz+0.5f) ;
+	if (ih>=10000) snprintf(fv,sizeof(fv),"%dkHz",(ih+500)/1000) ;
+	else if (ih>=1000) snprintf(fv,sizeof(fv),"%d.%dkHz",ih/1000,(ih%1000)/100) ;
+	else snprintf(fv,sizeof(fv),"%dHz",ih) ;
+	const int S=160, PY=Y+84 ;
+	drawStickPad(X+W/4-S/2,PY,S,PlaitsVoice::MacroName(eng,1),vs[1],mv[1],PlaitsVoice::MacroName(eng,0),vs[0],mv[0],st[0]!=0 || st[1]!=0) ;
+	drawStickPad(X+3*W/4-S/2,PY,S,"FREQ",fv,fy,PlaitsVoice::MacroName(eng,2),vs[2],mv[2],st[2]!=0 || st[3]!=0) ;
+}
+
+// trk2als: una palanca: un marco, una cruz que sigue al punto y el punto.
+// Arriba el nombre y valor del eje Y, abajo los del X
+void InstrumentView::drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot) {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor dim=Mix(bg,fg,50) ;
+	if (xf<0) xf=0 ;
+	if (xf>1) xf=1 ;
+	if (yf<0) yf=0 ;
+	if (yf>1) yf=1 ;
+	FrameRect(x,y,s,s,hot?fg:Mix(bg,fg,35),0,hot?2:1) ;
+	int px=x+int(xf*(s-1)), py=y+s-1-int(yf*(s-1)) ;
+	GUIColor ln=Mix(bg,fg,22) ;
+	FillRect(px,y+2,1,s-4,ln) ;
+	FillRect(x+2,py,s-4,1,ln) ;
+	FillRect(px-6,py-6,13,13,fg) ;
+	DrawText(x,y-26,yn,dim,1) ;
+	DrawText(x+16*int(strlen(yn))+16,y-26,yv,fg,1) ;
+	DrawText(x,y+s+8,xn,dim,1) ;
+	DrawText(x+16*int(strlen(xn))+16,y+s+8,xv,fg,1) ;
 }
 
 // trk2als: la envolvente del sinte (volumen o la del corte) sin sample
