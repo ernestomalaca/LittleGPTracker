@@ -16,6 +16,7 @@ public:
 	float lp1, lp2, gSm ;   // el filtro del COLOR (dos polos) y su envolvente suavizada
 	short left[12] ;        // lo que sobró del último bloque de 12
 	int leftN, leftPos ;
+	int dxPatch ;           // dx: cuál de los 96
 } ;
 
 static const char *names[PlaitsVoice::ENGINES]={
@@ -56,7 +57,7 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 	{"DISPERSA","DENSIDAD","FILTRO"},   // particulas
 	{"MATERIAL","BRILLO","DECAY"},      // pulsada
 	{"MATERIAL","BRILLO","DECAY"},      // campana
-	{"PATCH","BRILLO","TIEMPO"},        // dx: 96 patches de DX7, el nivel de sus moduladores, el tiempo de sus envolventes
+	{"FUERZA","BRILLO","TIEMPO"},       // dx: qué tan fuerte se toca (la velocidad del DX7), el nivel de sus moduladores, el tiempo de sus envolventes (el patch, en el navegador)
 } ;
 
 // trk2als: los motores que se ofrecen, en el orden de L / R (la purga: fuera
@@ -127,37 +128,30 @@ float PlaitsVoice::AnalogTimbre(float t) {
 
 // dx: los 96 patches (tres bancos de 32 del DX7, como vienen en Plaits): su
 // nombre está en el propio patch (10 letras al final de cada uno)
-int PlaitsVoice::DxPatch(float harmonics) {
-	int i=int(harmonics*96.0f) ;
-	if (i<0) i=0 ;
-	if (i>95) i=95 ;
-	return i ;
-}
-
-int PlaitsVoice::DxValue(int idx) {   // el valor de ARMONIA (0..100) que cae justo en ese patch
-	if (idx<0) idx=0 ;
-	if (idx>95) idx=95 ;
-	return int(ceilf(idx*100.0f/96.0f+1e-4f)) ;
-}
+// (los nombres limpios, los mismos de las carpetas del navegador)
+static const char *dxNames[96]={
+	"solid bass", "mooger low", "leader tape", "morhol tb1", "bass 3", "bill bass",
+	"bass 1", "elec bass", "s.bas 27.7", "resonances", "syn-bass 2", "prc synth 1",
+	"croma 2", "analog 4", "analog a", "analog 6", "cs 80", "insert 1",
+	"spiral", "dx-trott", "gashaus", "ring ding", "papagayo", "wineglass",
+	"amytal", "fairlight", "ppg vol.1", "ppg vol.2", "fairlight 3", "vocoder 2",
+	"sequence", "bounce 4", "e.piano 1", "fender 1", "wintrhodes", "rs-ep c",
+	"mark iii", "clav-e.pno", "syn-clav", "clavinet", "piano 5", "grd piano 1",
+	"steinway", "guit acous", "sitar", "koto", "harpsich 1", "clav 3",
+	"xylophone", "marimba", "vibe 1", "glokenspl", "bell c", "bells",
+	"tub bells", "gong 2", "kettle 6", "mid drm 3", "ori drum 1", "wood 6",
+	"latn drm 4", "cimbal", "syndm 25.8", "b.drm-snar", "click 124", "hammond 1",
+	"e.organ 3", "60-s organ", "optic 28", "pipes 1", "pipes 3", "pipes 2",
+	"jx-33-p", "soundtrack", "ice pad 2", "m1 pads", "carlos 2", "soft touch",
+	"planets", "cirrus", "entrix", "mal poly", "textures 6", "etherial 5a",
+	"airy", "boron a", "vangelis 1", "strings c", "strings 3", "strings 2",
+	"strings 7", "full strings", "syn-orch", "brass 1", "brass 6 bc", "br trumpet"
+} ;
 
 const char *PlaitsVoice::DxPatchName(int idx) {
-	static char name[12] ;
 	if (idx<0) idx=0 ;
 	if (idx>95) idx=95 ;
-	const uint8_t *bank=plaits::fm_patches_table[idx/32] ;
-	const uint8_t *v=bank+(idx%32)*128+118 ;
-	int n=0 ;
-	for (int i=0;i<10;i++) {
-		char c=char(v[i]&0x7F) ;
-		if (c<32 || c>126) c=' ' ;
-		name[n++]=(c>='A' && c<='Z')?char(c-'A'+'a'):c ;
-	}
-	while (n>0 && name[n-1]==' ') n-- ;
-	name[n]=0 ;
-	// (sin los adornos del principio, como el "*" de algunos)
-	int k=0 ;
-	while (name[k] && !((name[k]>='a' && name[k]<='z') || (name[k]>='0' && name[k]<='9'))) k++ ;
-	return name+k ;
+	return dxNames[idx] ;
 }
 
 PlaitsVoice::PlaitsVoice() {
@@ -170,6 +164,7 @@ PlaitsVoice::PlaitsVoice() {
 	impl_->color=0 ; impl_->env=1 ;
 	impl_->lp1=impl_->lp2=0 ; impl_->gSm=1 ;
 	impl_->leftN=impl_->leftPos=0 ;
+	impl_->dxPatch=0 ;
 }
 
 PlaitsVoice::~PlaitsVoice() { delete impl_ ; }
@@ -179,6 +174,8 @@ void PlaitsVoice::SetColor(float color,float env) {
 	impl_->color=color<0?0:(color>1?1:color) ;
 	impl_->env=env ;
 }
+
+void PlaitsVoice::SetDxPatch(int idx) { impl_->dxPatch=idx<0?0:(idx>95?95:idx) ; }
 
 void PlaitsVoice::Trigger() { impl_->trig=-1 ; }   // (-1: primero un bloque en bajo, para que vea el flanco)
 
@@ -194,9 +191,14 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 	}
 	if (engine==14) harmonics*=0.5f ;   // pulsada: MATERIAL solo hasta la mitad (arriba era inservible)
 	int pe=plaitsEngine[engine] ;
+	float level=1.0f ;
 	if (engine==16) {   // dx: el patch dice el banco y el lugar en él
-		int idx=DxPatch(harmonics) ;
+		int idx=impl_->dxPatch ;
 		pe=2+idx/32 ;
+		// FUERZA: la velocidad de la nota (de 0.2 a 0.99). Plaits la saca del
+		// nivel comprimido (1.3 L / (0.3 + L)); aquí al revés
+		float acc=0.2f+0.79f*(harmonics<0?0:(harmonics>1?1:harmonics)) ;
+		level=0.3f*acc/(1.3f-acc) ;
 		harmonics=(float(idx%32)+0.5f)/32.0f/1.02f ;   // (Plaits lo escala por 1.02)
 	}
 	p.note=note ;
@@ -210,7 +212,7 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 	memset(&m,0,sizeof(m)) ;
 	m.trigger_patched=true ;   // los de golpe esperan su disparo
 	m.level_patched=true ;     // el volumen lo pone la envolvente de Chancho
-	m.level=1.0f ;
+	m.level=level ;
 	plaits::Voice::Frame fr[plaits::kMaxBlockSize] ;
 	// COLOR (como el low pass gate de Plaits): la envolvente de volumen
 	// también cierra el brillo, con un pasabajos de dos polos que va de 20 kHz

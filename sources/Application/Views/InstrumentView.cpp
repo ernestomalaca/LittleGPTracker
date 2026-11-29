@@ -141,35 +141,37 @@ private:
 
 bool InstrumentView::freshSynth_=false ;
 
-// trk2als: ARMONIA del sinte: en el dx va de patch en patch (← →) o de 8 en 8 (↑ ↓)
+// trk2als: la primera macro del sinte (ARMONIA y sus nombres por motor; en
+// el dx, FUERZA: su patch se elige en el navegador, Sintes / DX)
 class UIHarmField : public UIIntVarField {
 public:
 	UIHarmField(GUIPoint &p, Variable &v, I_Instrument *inst) :
-		UIIntVarField(p,v,"ARMONIA: %d",0,100,1,10), inst_(inst) {}
-	virtual void ProcessArrow(unsigned short mask) {
-		Variable *e=inst_->FindVariable(SIP_S_SENG) ;
-		if (!e || e->GetInt()!=16) { UIIntVarField::ProcessArrow(mask) ; return ; }
-		int pi=PlaitsVoice::DxPatch(src_.GetInt()/100.0f) ;
-		if (mask==EPBM_RIGHT) pi++ ;
-		else if (mask==EPBM_LEFT) pi-- ;
-		else if (mask==EPBM_UP) pi+=8 ;
-		else if (mask==EPBM_DOWN) pi-=8 ;
-		if (pi<0) pi=0 ;
-		if (pi>95) pi=95 ;
-		src_.SetInt(PlaitsVoice::DxValue(pi)) ;
-	}
-private:
-	I_Instrument *inst_ ;
+		UIIntVarField(p,v,"ARMONIA: %d",0,100,1,10) {}
 } ;
+
+// al llegar al dx su FUERZA empieza en 80 (en 0 casi no suena); al irse,
+// la primera macro vuelve a su punto de partida (0 ct donde es desafinación)
+static void synthEngineChanged(I_Instrument *inst,int was,int now) {
+	if (was==now || (was!=16 && now!=16)) return ;
+	Variable *h=inst->FindVariable(SIP_S_SHARM) ;
+	if (!h) return ;
+	if (now==16) h->SetInt(80) ;
+	else h->SetInt((now==0 || now==10 || now==11)?0:50) ;
+}
 
 // trk2als: MOTOR del sinte: las flechas recorren solo los que se ofrecen
 class UIMotorField : public UIIntVarField {
 public:
-	UIMotorField(GUIPoint &p, Variable &v) : UIIntVarField(p,v,"MOTOR: %d",0,PlaitsVoice::ENGINES-1,1,1) {}
+	UIMotorField(GUIPoint &p, Variable &v, I_Instrument *inst=0) : UIIntVarField(p,v,"MOTOR: %d",0,PlaitsVoice::ENGINES-1,1,1), inst_(inst) {}
 	virtual void ProcessArrow(unsigned short mask) {
 		int dir=(mask==EPBM_RIGHT || mask==EPBM_UP)?1:(mask==EPBM_LEFT || mask==EPBM_DOWN)?-1:0 ;
-		if (dir) src_.SetInt(PlaitsVoice::NextEngine(src_.GetInt(),dir)) ;
+		if (dir) {
+			int was=src_.GetInt() ;
+			src_.SetInt(PlaitsVoice::NextEngine(was,dir)) ;
+			if (inst_) synthEngineChanged(inst_,was,src_.GetInt()) ;
+		}
 	}
+	I_Instrument *inst_ ;
 } ;
 
 // trk2als: el MODO del Sampler. A + ← → cambia de modo; en slice, A + ↑ ↓
@@ -790,7 +792,7 @@ void InstrumentView::fillSampleParameters() {
 				// trk2als: el sinte: arriba lo que le da el sonido (MOTOR y sus
 				// tres macros); luego su envolvente; y al fondo lo general
 				v=instrument->FindVariable(SIP_S_SENG) ;
-				ADD(new UIMotorField(GAT(0),*v)) ;
+				ADD(new UIMotorField(GAT(0),*v,instrument)) ;
 				v=instrument->FindVariable(SIP_S_SHARM) ;
 				ADD(new UIHarmField(GAT(1),*v,instrument)) ;
 				v=instrument->FindVariable(SIP_S_STIMB) ;
@@ -829,7 +831,7 @@ void InstrumentView::fillSampleParameters() {
 					                    *instrument->FindVariable(SIP_S_SLICES),instrument)) ;
 					if (mode==SM_SYNTH) {   // trk2als: el sinte (provisional): su motor
 						v=instrument->FindVariable(SIP_S_SENG) ;
-						ADD(new UIMotorField(GAT(1),*v)) ;
+						ADD(new UIMotorField(GAT(1),*v,instrument)) ;
 					} else if (mode==SM_CLASSIC) {   // classic no tiene trigger: ahí va su loop
 						v=instrument->FindVariable(SIP_S_LOOP) ;
 						ADD(new UIIntVarField(GAT(1),*v,"LOOP: %s",0,1,1,1)) ;
@@ -2144,10 +2146,6 @@ void InstrumentView::drawGrid() {
 					value=b ;
 				}
 				if (id==SIP_S_SMORPH && eng==11) value=PlaitsVoice::ChipShapeName(iv) ;   // chip: la forma por su nombre
-				if (id==SIP_S_SHARM && eng==16) {   // dx: el patch por su nombre (lo que quepa)
-					value=PlaitsVoice::DxPatchName(PlaitsVoice::DxPatch(iv/100.0f)) ;
-					if (value.size()>8) value=value.substr(0,8) ;
-				}
 			} else if (id==SIP_S_FHZ) {
 				name="FREQ" ;
 				if (iv>=10000) snprintf(b,sizeof(b),"%dkHz",(iv+500)/1000) ;
@@ -4044,6 +4042,7 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 			int was=v->GetInt() ;
 			int t=PlaitsVoice::NextEngine(was,pageTap_) ;   // (solo los que se ofrecen)
 			v->SetInt(t) ;
+			synthEngineChanged(si,was,t) ;
 			drawCapture(SIP_S_SENG,was) ;
 			if (capping_) capEnd() ;
 			synthBox_=SIP_S_SENG ;
@@ -4066,12 +4065,6 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		Variable *v=si->FindVariable(id) ;
 		int was=v->GetInt() ;
 		int nv=was+dir*(drawRep_<4?2:6) ;   // fino, y al mantener acelera
-		if (id==SIP_S_SHARM && si->GetSimpler(SIP_S_SENG)==16) {   // dx: de patch en patch
-			int pi=PlaitsVoice::DxPatch(was/100.0f)+dir*(drawRep_<4?1:3) ;
-			if (pi<0) pi=0 ;
-			if (pi>95) pi=95 ;
-			nv=PlaitsVoice::DxValue(pi) ;
-		}
 		if (nv<0) nv=0 ;
 		if (nv>100) nv=100 ;
 		v->SetInt(nv) ;
@@ -4084,7 +4077,6 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		if (nm.empty()) nm=name ;
 		if (id==SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
 		else if (id==SIP_S_SMORPH && eng==11) snprintf(msg,sizeof(msg),"%s %s",nm.c_str(),PlaitsVoice::ChipShapeName(nv)) ;
-		else if (id==SIP_S_SHARM && eng==16) { int pi=PlaitsVoice::DxPatch(nv/100.0f) ; snprintf(msg,sizeof(msg),"%d %s",pi+1,PlaitsVoice::DxPatchName(pi)) ; }
 		else snprintf(msg,sizeof(msg),"%s %d",nm.c_str(),nv) ;
 		View::SetNotification(msg) ;
 		envAudition() ;
@@ -4098,14 +4090,16 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H) {
 	static PlaitsVoice *scope=0 ;
 	static std::vector<short> buf ;
-	static int key[4]={-1,-1,-1,-1} ;
+	static int key[5]={-1,-1,-1,-1,-1} ;
 	const int N=1200, SKIP=1500 ;
 	int eng=si->GetSimpler(SIP_S_SENG), hr=si->GetSimpler(SIP_S_SHARM), tb=si->GetSimpler(SIP_S_STIMB), mo=si->GetSimpler(SIP_S_SMORPH) ;
 	if (eng<0) eng=0 ;
 	if (eng>=PlaitsVoice::ENGINES) eng=PlaitsVoice::ENGINES-1 ;
-	if (key[0]!=eng || key[1]!=hr || key[2]!=tb || key[3]!=mo || buf.empty()) {
+	int pa=si->GetSimpler(SIP_S_SPATCH) ;
+	if (key[0]!=eng || key[1]!=hr || key[2]!=tb || key[3]!=mo || key[4]!=pa || buf.empty()) {
 		if (key[0]!=eng || !scope) { delete scope ; scope=new PlaitsVoice() ; }   // motor nuevo: desde limpio
-		key[0]=eng ; key[1]=hr ; key[2]=tb ; key[3]=mo ;
+		key[0]=eng ; key[1]=hr ; key[2]=tb ; key[3]=mo ; key[4]=pa ;
+		scope->SetDxPatch(pa) ;
 		buf.assign(SKIP+N,0) ;
 		scope->Trigger() ;
 		scope->SetGate(true) ;   // (el dx: con la nota apretada)
@@ -4138,6 +4132,10 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H) {
 	}
 	if (rx>=0) FillRect(rx,ry,rw,rh,fg) ;
 	DrawText(X+8,Y+H-40,PlaitsVoice::EngineName(eng),fg,2) ;   // (sin número: con otras letras se encimaba)
+	if (eng==16) {   // dx: el patch que tiene (se elige en el navegador)
+		int nx=X+8+(int)strlen(PlaitsVoice::EngineName(eng))*32+16 ;
+		DrawText(nx,Y+H-28,PlaitsVoice::DxPatchName(pa),Mix(bg,fg,65),1) ;
+	}
 	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,50),1) ;
 }
 

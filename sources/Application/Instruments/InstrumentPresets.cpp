@@ -72,6 +72,29 @@ static Path presetPath(const std::string &name) {
 	return resolved(p) ;
 }
 
+
+// trk2als: en orden alfabético como se lee (sin mayúsculas ni acentos: "Órganos"
+// va entre la N y la P, no al final)
+static std::string sortKey(const std::string &n) {
+	std::string k ;
+	for (size_t i=0;i<n.size();i++) {
+		unsigned char c=(unsigned char)n[i] ;
+		if (c==0xC3 && i+1<n.size()) {
+			unsigned char d=(unsigned char)n[i+1] ;
+			const char *from="\x81\x89\x8D\x93\x9A\x91\xA1\xA9\xAD\xB3\xBA\xB1\x9C\xBC" ;
+			const char *to="aeiounaeiounuu" ;
+			const char *f=strchr(from,(char)d) ;
+			if (f && d) { k+=to[f-from] ; if (d==0x91 || d==0xB1) k+='~' ; i++ ; continue ; }
+		}
+		k+=(char)((c>='A' && c<='Z')?c-'A'+'a':c) ;
+	}
+	return k ;
+}
+static bool byName(const std::string &a,const std::string &b) {
+	std::string ka=sortKey(a), kb=sortKey(b) ;
+	return ka!=kb?ka<kb:a<b ;
+}
+
 std::string &InstrumentPresets::LastFolder() {
 	static std::string last ;
 	return last ;
@@ -95,8 +118,8 @@ void InstrumentPresets::ListFolder(const std::string &folder, std::vector<std::s
 		else folders.push_back(n) ;
 	}
 	delete dir ;
-	std::sort(folders.begin(),folders.end()) ;
-	std::sort(presets.begin(),presets.end()) ;
+	std::sort(folders.begin(),folders.end(),byName) ;
+	std::sort(presets.begin(),presets.end(),byName) ;
 }
 
 std::vector<std::string> InstrumentPresets::List() {
@@ -116,7 +139,7 @@ std::vector<std::string> InstrumentPresets::List() {
 		}
 	}
 	delete dir ;
-	std::sort(names.begin(), names.end()) ;
+	std::sort(names.begin(), names.end(),byName) ;
 	return names ;
 }
 
@@ -405,8 +428,8 @@ void InstrumentPresets::ListLib(const std::string &folder, std::vector<std::stri
 		else if (((what & LIB_WAV) && isWav(n)) || ((what & LIB_SF2) && isSf2(n))) wavs.push_back(n) ;
 	}
 	delete dir ;
-	std::sort(folders.begin(), folders.end()) ;
-	std::sort(wavs.begin(), wavs.end()) ;
+	std::sort(folders.begin(), folders.end(),byName) ;
+	std::sort(wavs.begin(), wavs.end(),byName) ;
 }
 
 // se recuerda mientras el navegador está abierto: recorrer la tarjeta cada
@@ -488,7 +511,10 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 void InstrumentPresets::Capture(SampleInstrument *instr, Snapshot &out) {
 	out.params.clear() ;
 	int idx = instr->GetSampleIndex() ;
-	out.sample = idx >= 0 ? SamplePool::GetInstance()->GetNameList()[idx] : "" ;
+	// (un índice que ya no está en el pool, o sin nombre: como sin sample)
+	SamplePool *pool = SamplePool::GetInstance() ;
+	const char *sn = (idx >= 0 && idx < pool->GetNameListSize()) ? pool->GetNameList()[idx] : 0 ;
+	out.sample = sn ? sn : "" ;
 	IteratorPtr<Variable> it(instr->GetIterator()) ;
 	for (it->Begin(); !it->IsDone(); it->Next()) {
 		Variable &v = it->CurrentItem() ;
