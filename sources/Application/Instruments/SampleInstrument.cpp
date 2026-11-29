@@ -35,6 +35,7 @@ bool SampleInstrument::syncRequest_[SONG_CHANNEL_COUNT]= {false,false,false,fals
 unsigned long SampleInstrument::sliceClock_=0 ;
 
 #include "PlaitsVoice.h"
+#include "Application/Player/Player.h"
 // trk2als: las voces del sinte, una por voz de render (al primer uso)
 static PlaitsVoice *synthVoices[SI_VOICE_COUNT] ;
 
@@ -273,6 +274,19 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s color",SIP_S_SCOLOR,0)) ;
 	 Insert(new Variable("s patch",SIP_S_SPATCH,0)) ;   // dx: cuál de los 96
 	 Insert(new Variable("s desafina",SIP_S_SDET,0)) ;   // dx: dos voces separadas (0..50 ct)
+	 {   // trk2als: MOD (de fábrica: LFO 1 a la segunda macro, LFO 2 a la afinación,
+	     // ENV 2 al corte y la velocity al volumen, todos en 0)
+		 static const char *mn[MOD_SOURCES]={"m1","m2","m3","m4"} ;
+		 static const int dd[MOD_SOURCES]={MD_M2,MD_PITCH,MD_CUT,MD_VOL} ;
+		 static const int sh[MOD_SOURCES]={0,0,0,0}, rt[MOD_SOURCES]={3,3,9,9} ;
+		 for (int k=0;k<MOD_SOURCES;k++) {
+			 char n[24] ;
+			 snprintf(n,sizeof(n),"%s forma",mn[k]) ; Insert(new Variable(n,SIP_M_SHAPE(k),sh[k])) ;
+			 snprintf(n,sizeof(n),"%s ritmo",mn[k]) ; Insert(new Variable(n,SIP_M_RATE(k),rt[k])) ;
+			 snprintf(n,sizeof(n),"%s destino",mn[k]) ; Insert(new Variable(n,SIP_M_DEST(k),dd[k])) ;
+			 snprintf(n,sizeof(n),"%s cantidad",mn[k]) ; Insert(new Variable(n,SIP_M_AMT(k),0)) ;
+		 }
+	 }
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
 	 Insert(new Variable("audio clip",SIP_CLIP,0)) ;
 	 Insert(new Variable("s zones",SIP_S_ZONES,"")) ;
@@ -1492,7 +1506,11 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
 		// Filter attenuate
 		fixed fpattenuate=fp_mul(rp->attenuate_,volscale) ;
 
-	  int pan=fp2i(rp->pan_) ;
+	  // trk2als: MOD: el paneo que mueven las fuentes (solo el sinte)
+	  int modPanI=(rp->simpler_ && !zoned_ && GetSimpler(SIP_S_MODE)==SM_SYNTH)?int(rp->modPan_*127.0f):0 ;
+	  int pan=fp2i(rp->pan_)+modPanI ;
+	  if (pan<0) pan=0 ;
+	  if (pan>254) pan=254 ;
 		// trk2als: panlaw sube con el índice; pan 00 = izquierda, como en Live
 		fixed fixedpanl=panlaw[254-pan] ;
 		fixed fixedpanr=panlaw[pan] ;
@@ -1762,7 +1780,9 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
 
 						volfactor=fp_mul(rp->volume_,volscale) ;
 						fpattenuate=fp_mul(rp->attenuate_,volscale) ;
-						pan=fp2i(rp->pan_) ;
+						pan=fp2i(rp->pan_)+modPanI ;
+						if (pan<0) pan=0 ;
+						if (pan>254) pan=254 ;
 						// trk2als: panlaw sube con el índice; pan 00 = izquierda, como en Live
 						// (sin 'fixed': antes declaraba variables nuevas y el
 						// paneo no cambiaba a media nota)
@@ -1998,6 +2018,96 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
 };
 
 /************************************************************
+ trk2als: MOD del sinte. Una vez por bloque y por voz: cuánto mueven las
+ cuatro fuentes a su destino. Los LFO van con la canción (o, sin música, con
+ un reloj al tempo); el ENV 2 y la velocity, con cada nota
+ ************************************************************/
+
+static const char *modShapeNames[]={"seno","tri","sierra","cuadro","azar"} ;
+static const double modRateBeats[]={0.125,0.25,0.5,1,2,4,8,16} ;
+static const char *modRateNames[]={"1/32","1/16","1/8","1/4","1/2","1/1","2/1","4/1"} ;
+static const int modEnvMsT[]={0,5,10,20,30,50,75,100,150,200,300,500,750,1000,1500,2000,3000,5000} ;
+
+int SampleInstrument::ModShapes() { return int(sizeof(modShapeNames)/sizeof(modShapeNames[0])) ; }
+int SampleInstrument::ModRates() { return int(sizeof(modRateBeats)/sizeof(modRateBeats[0])) ; }
+int SampleInstrument::ModEnvSteps() { return int(sizeof(modEnvMsT)/sizeof(modEnvMsT[0])) ; }
+const char *SampleInstrument::ModShapeName(int i) { if (i<0) i=0 ; if (i>=ModShapes()) i=ModShapes()-1 ; return modShapeNames[i] ; }
+const char *SampleInstrument::ModRateName(int i) { if (i<0) i=0 ; if (i>=ModRates()) i=ModRates()-1 ; return modRateNames[i] ; }
+double SampleInstrument::ModRateBeats(int i) { if (i<0) i=0 ; if (i>=ModRates()) i=ModRates()-1 ; return modRateBeats[i] ; }
+int SampleInstrument::ModEnvMs(int i) { if (i<0) i=0 ; if (i>=ModEnvSteps()) i=ModEnvSteps()-1 ; return modEnvMsT[i] ; }
+
+float SampleInstrument::ModLfo(int shape,double ph,long cyc,int k) {
+	switch (shape) {
+		case 1: return float(ph<0.5?4*ph-1:3-4*ph) ;          // triángulo
+		case 2: return float(1-2*ph) ;                          // sierra (baja)
+		case 3: return ph<0.5?1.0f:-1.0f ;                      // cuadrada
+		case 4: {                                               // azar: un valor por ciclo
+			unsigned h=(unsigned)cyc*2654435761u ^ (unsigned)(k+1)*0x9E3779B9u ;
+			h^=h>>15 ; h*=0x2C1B3C6Du ; h^=h>>12 ;
+			return float(h&0xFFFF)/32767.5f-1.0f ;
+		}
+		default: return sinf(float(6.283185307*ph)) ;           // seno
+	}
+}
+
+float SampleInstrument::ModNow(int k) {
+	if (k<0 || k>1) return 0 ;
+	double per=ModRateBeats(GetSimpler(SIP_M_RATE(k))) ;
+	double b=Player::GetInstance()->SongBeats()/per ;
+	long cyc=long(floor(b)) ;
+	return ModLfo(GetSimpler(SIP_M_SHAPE(k)),b-floor(b),cyc,k) ;
+}
+
+void SampleInstrument::synthMods(renderParams *rp,int size) {
+	rp->modMacro_[0]=rp->modMacro_[1]=rp->modMacro_[2]=0 ;
+	rp->modNote_=rp->modCut_=rp->modRes_=rp->modPan_=0 ;
+	rp->modFilt_=false ;
+	float gain=1.0f ;
+	if (!(rp->modEnvMs_>=0 && rp->modEnvMs_<1e9f)) rp->modEnvMs_=0 ;
+	if (!(rp->modVel_>=0 && rp->modVel_<=1.01f)) rp->modVel_=100.0f/127.0f ;
+	double beats=-1 ;
+	for (int k=0;k<MOD_SOURCES;k++) {
+		int amtI=GetSimpler(SIP_M_AMT(k)), dest=GetSimpler(SIP_M_DEST(k)) ;
+		if (dest==MD_CUT || dest==MD_RES) { if (amtI) rp->modFilt_=true ; }
+		if (!amtI || dest<=MD_NONE || dest>=MD_COUNT) continue ;
+		float amt=amtI/100.0f ;
+		float v ;           // la fuente: LFO -1..1; ENV 2 y velocity 0..1
+		bool bip=(k<2) ;
+		if (k<2) {
+			if (beats<0) beats=Player::GetInstance()->SongBeats() ;
+			double b=beats/ModRateBeats(GetSimpler(SIP_M_RATE(k))) ;
+			v=ModLfo(GetSimpler(SIP_M_SHAPE(k)),b-floor(b),long(floor(b)),k) ;
+		} else if (k==2) {
+			float a=float(ModEnvMs(GetSimpler(SIP_M_SHAPE(k)))), d=float(ModEnvMs(GetSimpler(SIP_M_RATE(k)))) ;
+			float t=rp->modEnvMs_ ;
+			if (t<a) v=t/a ;
+			else if (d<=0) v=0 ;
+			else { float x=1.0f-(t-a)/d ; v=x>0?x*x:0 ; }
+		} else v=rp->modVel_ ;
+		float m=v*amt ;
+		switch (dest) {
+			case MD_M1: case MD_M2: case MD_M3: rp->modMacro_[dest-MD_M1]+=m ; break ;
+			case MD_PITCH: rp->modNote_+=(m<0?-m*m:m*m)*12.0f ; break ;   // fino abajo (vibrato), hasta una octava
+			case MD_CUT: rp->modCut_+=m*4.0f ; break ;                    // hasta 4 octavas
+			case MD_RES: rp->modRes_+=m ; break ;
+			case MD_PAN: rp->modPan_+=m ; break ;
+			case MD_VOL: {
+				float a=amt<0?-amt:amt ;
+				if (bip) gain*=1.0f-a*(1.0f-(amt<0?-v:v))*0.5f ;   // trémolo: de lleno a (1 - cuánto)
+				else if (amt>0) gain*=(1.0f-a)+a*v ;               // sube con la fuente
+				else gain*=1.0f-a*v ;                              // baja con la fuente
+				break ;
+			}
+		}
+	}
+	if (rp->modPan_>1) rp->modPan_=1 ;
+	if (rp->modPan_<-1) rp->modPan_=-1 ;
+	if (gain<0) gain=0 ;
+	rp->modGain_=gain ;
+	rp->modEnvMs_+=size/44.1f ;
+}
+
+/************************************************************
  trk2als: el sinte (Plaits, de Mutable Instruments)
  ************************************************************/
 
@@ -2014,8 +2124,24 @@ void SampleInstrument::renderSynth(int channel,renderParams *rp,int size,int ch)
 	v->SetDxDetune(GetSimpler(SIP_S_SDET)*0.5f) ;
 	if (ch<1) ch=1 ;
 	if ((int)warpOut_.size()<(size+2)*ch) warpOut_.resize((size+2)*ch) ;
-	v->Render(rp->synthNote_,GetSimpler(SIP_S_SENG),GetSimpler(SIP_S_SHARM)/100.0f,
-	          GetSimpler(SIP_S_STIMB)/100.0f,GetSimpler(SIP_S_SMORPH)/100.0f,&warpOut_[0],size,ch) ;
+	// trk2als: MOD: las macros y la nota, con lo que mueven las fuentes
+	float mac[3]={GetSimpler(SIP_S_SHARM)/100.0f+rp->modMacro_[0],GetSimpler(SIP_S_STIMB)/100.0f+rp->modMacro_[1],
+	              GetSimpler(SIP_S_SMORPH)/100.0f+rp->modMacro_[2]} ;
+	for (int k=0;k<3;k++) { if (mac[k]<0) mac[k]=0 ; if (mac[k]>1) mac[k]=1 ; }
+	v->Render(rp->synthNote_+rp->modNote_,GetSimpler(SIP_S_SENG),mac[0],mac[1],mac[2],&warpOut_[0],size,ch) ;
+	// el volumen que mueven (trémolo, velocity...): en rampa a lo largo del bloque
+	{
+		float g1=rp->modGain_ ;
+		if (!(g1>=0 && g1<=1.01f)) g1=1 ;
+		float g0=rp->modGainPrev_ ;
+		if (!(g0>=0 && g0<=1.01f)) g0=g1 ;
+		if (g0<0.9999f || g1<0.9999f)
+			for (int i=0;i<size;i++) {
+				float g=g0+(g1-g0)*float(i)/float(size) ;
+				warpOut_[i*ch]=short(float(warpOut_[i*ch])*g) ;
+			}
+		rp->modGainPrev_=g1 ;
+	}
 	// la nota nueva entra en 2 ms: los osciladores corren libres y con el
 	// ataque en 0 arrancaban a media onda (click)
 	if (fresh) {
@@ -2666,6 +2792,9 @@ bool SampleInstrument::startSimpler(renderParams *rp,int channel,unsigned char n
 		case SM_SYNTH:   // trk2als: el sinte: el "sample" lo va escribiendo él (nunca se acaba)
 			rp->synthNote_=float(note)+offset ;
 			rp->synthTrig_=true ;
+			rp->modEnvMs_=0 ;
+			rp->modVel_=100.0f/127.0f ;   // (si trae otra, llega con I_CMD_MVEL)
+			rp->modGainPrev_=-1 ;
 			offset=0 ;
 			first=a ;
 			rp->rendLoopStart_=a ;
@@ -2990,6 +3119,10 @@ void SampleInstrument::simplerBlock(renderParams *rp,int size) {
 		float sp=fp2fl(rp->speed_) ;
 		rp->toEnd_=(sp>0)?(rp->rendLoopEnd_-rp->position_)/sp:1e9f ;
 	}
+	// trk2als: MOD del sinte (antes del filtro, que lo usa)
+	bool synthMode=!zoned_ && GetSimpler(SIP_S_MODE)==SM_SYNTH ;
+	if (synthMode) synthMods(rp,size) ;
+	else { rp->modCut_=rp->modRes_=rp->modPan_=0 ; rp->modFilt_=false ; }
 	// solo lo que cambió en la pantalla, para no pisar los comandos de la phrase
 	int v ;
 	if ((v=GetSimpler(SIP_S_VOL))!=rp->sLive_[0]) {
@@ -3016,14 +3149,16 @@ void SampleInstrument::simplerBlock(renderParams *rp,int size) {
 		int type=GetSimpler(SIP_S_FTYPE) ;
 		float hz=float(GetSimpler(SIP_S_FHZ)) ;
 		int st=GetSimpler(SIP_S_FST) ;
-		float q=GetSimpler(SIP_S_FQ)/100.0f ;
+		float q=GetSimpler(SIP_S_FQ)/100.0f+rp->modRes_ ;
+		if (rp->modCut_!=0) hz*=powf(2.0f,rp->modCut_) ;   // MOD: el corte, en octavas
+		if (hz>22000) hz=22000 ;
 		if (q<0) q=0 ;
 		if (q>1) q=1 ;
 		// key tracking: 100 % = el corte sube un semitono por semitono (C3 = 0)
 		int key=GetSimpler(SIP_S_FKEY) ;
 		if (key!=0) hz*=powf(2.0f,(rp->midiNote_-60)*key/100.0f/12.0f) ;
 		// sin filtro si no cambia nada (pasabajos abierto, sin resonancia)
-		if (type==0 && hz>=19000 && q<=0 && st<=0 && key<=0) {
+		if (type==0 && hz>=19000 && q<=0 && st<=0 && key<=0 && !rp->modFilt_) {
 			rp->svfType_=-1 ;
 			filterEnvBlock(rp,size) ;   // la envolvente sigue corriendo
 		} else {
@@ -3530,6 +3665,7 @@ void SampleInstrument::ProcessCommand(int channel,FourCC cc,ushort value) {
 
 		case I_CMD_MVEL:   // trk2als: velocity de la nota (0-127 x2; 100 = sin cambio)
 			{
+				rp->modVel_=float(value&0xFF)/2.0f/127.0f ;   // (MOD: la fuente velocity)
 				float v=float(value&0xFF)/2.0f/100.0f ;
 				float vol=fp2fl(rp->baseVolume_)*v*v ;
 				if (vol>255.0f) vol=255.0f ;

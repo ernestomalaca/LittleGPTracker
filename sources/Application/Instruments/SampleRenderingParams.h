@@ -65,6 +65,15 @@ struct renderParams {
     bool gate_ ;             // false: la nota suena completa aunque se suelte
     float synthNote_ ;       // trk2als: sinte: la nota (con transposición y desafinación)
     bool synthTrig_ ;        // sinte: nota nueva, hay que dispararlo
+    float modEnvMs_ ;        // trk2als: MOD: ms desde que empezó la nota (ENV 2)
+    float modVel_ ;          // la velocity de la nota (0..1)
+    float modMacro_[3] ;     // lo que se les suma a las macros (0..1)
+    float modNote_ ;         // semitonos
+    float modCut_ ;          // octavas
+    float modRes_ ;          // resonancia (0..1)
+    float modPan_ ;          // -1..1
+    float modGain_, modGainPrev_ ; // volumen (0..1), con su rampa por bloque
+    bool modFilt_ ;          // algo mueve el corte o la resonancia: el filtro no se apaga
     unsigned long stopSlice_, stopMs_ ;   // trk2als: cuándo se soltó (la primera vez desde que empezó)
     int stopsSinceStart_ ;   // trk2als: cuántas veces se soltó la nota desde que empezó (glide: solo si seguía apretada)
     bool auditionTail_ ;     // trk2als: escucha del final (fade out): sin el fade in

@@ -1244,6 +1244,15 @@ void Player::moveToNextChain(int channel, int hop) {
     }
 }
 
+double Player::SongBeats() {
+    double sps = SyncMaster::GetInstance()->GetTickSampleCount();
+    if (sps <= 0) return 0;
+    double beat = 24.0 * sps;
+    if (!isRunning_) return g_renderedSamples / beat;
+    double into = (sliceBar_ % 24) * sps + (g_renderedSamples - sliceRendered_);
+    return double(sliceStep_ / 4) + into / beat;
+}
+
 long Player::NextBeat(double &delaySecs) {
     delaySecs = 0;
     if (!isRunning_) return -1;

@@ -312,6 +312,15 @@ bool InstrumentPresets::Load(SampleInstrument *instr, const std::string &name) {
 	instr->FindVariable(SIP_S_PADS)->SetString("") ;
 	instr->FindVariable(SIP_S_KITNAME)->SetString("") ;
 	instr->FindVariable(SIP_S_KIT)->SetInt(0) ;
+	// trk2als: MOD: lo que el preset no traiga queda de fábrica (si no, la
+	// modulación del sonido anterior seguía en el nuevo)
+	for (int k = 0; k < MOD_SOURCES; k++) {
+		instr->FindVariable(SIP_M_SHAPE(k))->Reset() ;
+		instr->FindVariable(SIP_M_RATE(k))->Reset() ;
+		instr->FindVariable(SIP_M_DEST(k))->Reset() ;
+		instr->FindVariable(SIP_M_AMT(k))->Reset() ;
+	}
+	instr->FindVariable(SIP_S_SDET)->Reset() ;
 	// luego todos los parámetros (los que este instrumento conozca)
 	bool newFilter = false ;
 	for (TiXmlElement *p = data->FirstChildElement("PARAM"); p; p = p->NextSiblingElement("PARAM")) {

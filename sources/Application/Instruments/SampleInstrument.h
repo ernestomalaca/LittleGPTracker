@@ -120,7 +120,17 @@ enum SampleInstrumentLoopMode {
 #define SIP_S_SMORPH MAKE_FOURCC('S', 'Y', 'M', 'O')
 #define SIP_S_SPATCH MAKE_FOURCC('S', 'Y', 'P', 'A')   // trk2als: dx: el patch (0..95); se elige en el navegador (Sintes / DX)
 #define SIP_S_SDET MAKE_FOURCC('S', 'Y', 'D', 'E')   // trk2als: dx: DESAFINA (0..100 = 0..50 ct, dos voces)
-#define SIP_S_SCOLOR MAKE_FOURCC('S', 'Y', 'C', 'O')   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
+#define SIP_S_SCOLOR MAKE_FOURCC('S', 'Y', 'C', 'O')
+// trk2als: MOD del sinte: cuatro fuentes (0 LFO 1, 1 LFO 2, 2 ENV 2, 3 velocity),
+// cada una con su forma, su ritmo, su destino y cuánto (-100..100). En el ENV 2
+// la forma es el ataque y el ritmo la caída; la velocity solo destino y cuánto
+#define SIP_M_SHAPE(k) MAKE_FOURCC('M', ('1'+(k)), 'F', 'O')
+#define SIP_M_RATE(k)  MAKE_FOURCC('M', ('1'+(k)), 'R', 'I')
+#define SIP_M_DEST(k)  MAKE_FOURCC('M', ('1'+(k)), 'D', 'E')
+#define SIP_M_AMT(k)   MAKE_FOURCC('M', ('1'+(k)), 'C', 'A')
+#define MOD_SOURCES 4
+// los destinos: 0 nada, 1..3 las macros, 4 afinación, 5 corte, 6 resonancia, 7 volumen, 8 paneo
+enum { MD_NONE=0, MD_M1, MD_M2, MD_M3, MD_PITCH, MD_CUT, MD_RES, MD_VOL, MD_PAN, MD_COUNT } ;   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
 #define SIP_S_POLY MAKE_FOURCC('S', 'P', 'L', 'Y') // voces: notas a la vez (1 = mono, con glide)
 #define SIP_S_SNAP MAKE_FOURCC('S', 'S', 'N', 'P') // snap: al cruce por cero más cercano
 #define SIP_S_SLICEBY MAKE_FOURCC('S', 'S', 'B', 'Y') // slice by: region / manual
@@ -343,6 +353,20 @@ private:
 	   // trk2als: warp complex; deja size cuadros estirados en warpOut_
 	   void renderComplex(int channel,renderParams *rp,int size) ;
 	   void renderSynth(int channel,renderParams *rp,int size,int ch) ;   // trk2als: el sinte, a warpOut_
+	   void synthMods(renderParams *rp,int size) ;   // trk2als: MOD: lo que mueven las fuentes en este bloque
+   public:
+	   // trk2als: MOD, para la pantalla: nombres y valores
+	   static const char *ModShapeName(int i) ;   // seno, tri, sierra, cuadro, azar
+	   static const char *ModRateName(int i) ;    // 1/32 .. 4 compases
+	   static int ModEnvMs(int i) ;               // ataque / caída del ENV 2
+	   static int ModShapes() ;
+	   static int ModRates() ;
+	   static int ModEnvSteps() ;
+	   static float ModLfo(int shape,double phase,long cycle,int k) ;   // -1..1
+	   static double ModRateBeats(int i) ;
+	   // la fuente k del instrumento, ahora (LFO: -1..1); para dibujar dónde va
+	   float ModNow(int k) ;
+   private:
 	   void readLoop(renderParams *rp,int n) ;
 	   public: void SetZones(const std::string &zones) ; bool IsZoned() { ensureZones() ; return zoned_ ; } int ZoneCount() { ensureZones() ; return (int)zones_.zones_.size() ; }
 	   void ensureZones() ;   // al día con 's zones' y el pool (al abrir un proyecto llegan después del sample)

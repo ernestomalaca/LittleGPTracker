@@ -157,6 +157,9 @@ public:
 	// arrancó). -1 si no suena. Para que lo que entra "en el siguiente tiempo"
 	// (la pre-escucha de un loop) caiga justo
 	long NextBeat(double &delaySecs) ;
+	// trk2als: en qué tiempo (negras) va la canción, con decimales; sin
+	// música, un reloj libre al tempo (para los LFO del sinte)
+	double SongBeats() ;
 
 	char *GetPlayedNote(int channel) ;
 	char *GetPlayedOctive(int channel) ;

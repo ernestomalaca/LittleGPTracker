@@ -133,7 +133,7 @@ private:
 	// ella (en los dibujos). Se apagan en el menú (ATAJOS=NO en config.xml)
 	const char *boxGesture(FourCC id) ;
 	int drawGesture(int xr,int cy,const char *g,GUIColor c,GUIColor bg) ;
-	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ ; }
+	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ || modEdit_ ; }
 	bool zoneEdit_ ;    // trk2als: multicapa (.sf2): parado en el mapa de zonas
 	int zoneSel_ ;      // la zona elegida
 	bool processZoneEdit(unsigned short mask,bool pressed) ;
@@ -154,6 +154,16 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	FourCC outBox_ ;
 	bool processOutEdit(unsigned short mask,bool pressed) ;
 	void drawSynthOut(SampleInstrument *si,int X,int Y,int W,int H) ;
+	// trk2als: MOD: una fuente a la vez (L / R la eligen); su forma, su ritmo,
+	// su destino y cuánto
+	bool modEdit_ ;
+	int modSrc_ ;          // 0 LFO 1, 1 LFO 2, 2 ENV 2, 3 velocity
+	FourCC modBox_ ;       // la caja que se movió al último
+	unsigned long modDrawAt_ ;
+	bool processModEdit(unsigned short mask,bool pressed) ;
+	void drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) ;
+	std::string modDestName(int dest) ;
+	const char *modTag(FourCC id,int &amt,int &src) ;   // el destino id lo mueve una fuente: su nombre
 	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H) ;
 	int drawColumn(int *pg,int *kd,int &cur) ;
 	void drawColumnHint(int X,int Y,int W,int H) ;
