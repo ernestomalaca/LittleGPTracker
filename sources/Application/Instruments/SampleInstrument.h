@@ -249,7 +249,10 @@ public:
        }
        void ClearAutomated(FourCC id) { autoOn_[simplerSlot(id)]=false ; }
        // trk2als: las palancas (ver Sticks.h)
-       struct StickMap { int axis ; FourCC id ; int lo, hi ; bool inv ; int min, max ; } ;   // (min / max: hasta dónde puede ir el parámetro)
+       // lo / hi: cuánto baja y cuánto sube alrededor de la caja ("orbitan": si la
+       // caja se mueve, el recorrido se va con ella); en la frecuencia, en
+       // semitonos. min / max: hasta dónde puede ir el parámetro
+       struct StickMap { int axis ; FourCC id ; int lo, hi ; bool inv ; int min, max ; } ;
        enum { STICK_MAPS=12, STICK_PER_AXIS=3 } ;   // (3 por eje: más ya no se distingue al oído)
        void StickSync() ;                          // (interfaz) relee los mapeos si cambiaron
        int StickMaps(const StickMap *&m) ;         // los vigentes
@@ -259,6 +262,8 @@ public:
        float StickSend(int which,float base,const float *s) ;   // (audio) el envío 0..1 de su pista
        int StickBase(FourCC id) ;                  // el valor sin palancas
        static int StickValue(const StickMap &m,int base,float sv) ;
+       static void StickRange(const StickMap &m,int base,int &lo,int &hi) ;   // los extremos, alrededor de base
+       static int StickOffset(const StickMap &m,int base,int abs) ;          // de un extremo a su distancia
        static bool StickIsLog(FourCC id) ;
        void StickFix(int p,int track) ;            // (interfaz) fija lo que suena en la palanca p
        void StickStay(int track,float dt) ;        // (interfaz) "se quedan": empujar mueve los valores
@@ -275,6 +280,10 @@ public:
        std::string stickSrc_ ;
        bool stickSynced_ ;
        float stickAcc_[STICK_MAPS] ;
+       bool stickLatch_[STICK_MAPS] ;      // (audio) empujando: el valor de la automatización al empezar
+       int stickLatchVal_[STICK_MAPS] ;
+       bool stayOn_[STICK_MAPS] ;          // ("se quedan") empujando: desde dónde
+       int stayBase_[STICK_MAPS] ;
        unsigned simplerSlot(FourCC id) {
            unsigned h=((unsigned)id*2654435761u)>>24 ;   // 256 casillas (con MOD, más de 100 parámetros)
            while (varCacheId_[h]!=id) {

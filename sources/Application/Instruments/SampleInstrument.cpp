@@ -110,7 +110,7 @@ SampleInstrument::SampleInstrument() {
 	 memset(stickOn_,0,sizeof(stickOn_)) ;
 	 memset(stickVal_,0,sizeof(stickVal_)) ;
 	 stickN_[0]=stickN_[1]=0 ; stickCur_=0 ; stickSynced_=false ;
-	 for (int i=0;i<STICK_MAPS;i++) stickAcc_[i]=0 ;
+	 for (int i=0;i<STICK_MAPS;i++) { stickAcc_[i]=0 ; stickLatch_[i]=false ; stickLatchVal_[i]=0 ; stayOn_[i]=false ; stayBase_[i]=0 ; }
 	 zoned_=false ;
 	 tonalIdx_=-2 ; tonal_=true ;   // trk2als
 	 zonesPoolSize_=-1 ;
@@ -2106,9 +2106,35 @@ bool SampleInstrument::IsSynthMode() { return !zoned_ && GetSimpler(SIP_S_MODE)=
 
 bool SampleInstrument::StickIsLog(FourCC id) { return id==(FourCC)SIP_S_FHZ ; }
 
+void SampleInstrument::StickRange(const StickMap &m,int base,int &lo,int &hi) {
+	if (StickIsLog(m.id)) {
+		float b=float(base<1?1:base) ;
+		lo=int(b*powf(2.0f,m.lo/12.0f)+0.5f) ;
+		hi=int(b*powf(2.0f,m.hi/12.0f)+0.5f) ;
+	} else { lo=base+m.lo ; hi=base+m.hi ; }
+	if (lo<m.min) lo=m.min ;
+	if (lo>m.max) lo=m.max ;
+	if (hi<m.min) hi=m.min ;
+	if (hi>m.max) hi=m.max ;
+}
+
+int SampleInstrument::StickOffset(const StickMap &m,int base,int abs) {
+	if (StickIsLog(m.id)) {
+		float b=float(base<1?1:base), a=float(abs<1?1:abs) ;
+		float st=12.0f*log2f(a/b) ;
+		return int(st<0?st-0.5f:st+0.5f) ;
+	}
+	return abs-base ;
+}
+
+// lo que suena con la palanca en sv: de la caja (al centro) al extremo de ese
+// lado, a lo largo de todo el recorrido (sin zonas muertas: si el extremo
+// choca con el tope, se llega al tope justo al final)
 int SampleInstrument::StickValue(const StickMap &m,int base,float sv) {
 	if (sv==0) return base ;
-	float to=float(sv>0?m.hi:m.lo), a=sv<0?-sv:sv ;
+	int lo,hi ;
+	StickRange(m,base,lo,hi) ;
+	float to=float(sv>0?hi:lo), a=sv<0?-sv:sv ;
 	if (a>1) a=1 ;
 	float b=float(base), e ;
 	if (StickIsLog(m.id) && to>0) {
@@ -2130,15 +2156,15 @@ static void stickFactory(SampleInstrument *si,std::vector<SampleInstrument::Stic
 	SampleInstrument::StickMap m ;
 	m.inv=false ;
 	m.min=0 ; m.max=100 ;
-	if (si->IsSynthMode()) {
-		m.axis=0 ; m.id=SIP_S_SHARM ; m.lo=0 ; m.hi=100 ; v.push_back(m) ;
+	if (si->IsSynthMode()) {   // (todo el recorrido: de la caja a los topes)
+		m.axis=0 ; m.id=SIP_S_SHARM ; m.lo=-100 ; m.hi=100 ; v.push_back(m) ;
 		m.axis=1 ; m.id=SIP_S_STIMB ; v.push_back(m) ;
 		m.axis=2 ; m.id=SIP_S_SMORPH ; v.push_back(m) ;
 	}
-	m.axis=3 ; m.id=SIP_S_FHZ ; m.lo=30 ; m.hi=22000 ; m.min=30 ; m.max=22000 ; v.push_back(m) ;
+	m.axis=3 ; m.id=SIP_S_FHZ ; m.lo=-120 ; m.hi=120 ; m.min=30 ; m.max=22000 ; v.push_back(m) ;   // (diez octavas: los topes)
 	m.min=0 ; m.max=100 ;
-	m.axis=1 ; m.id=SIP_P_SEND1 ; m.lo=0 ; m.hi=70 ; v.push_back(m) ;
-	m.axis=3 ; m.id=SIP_P_SEND0 ; m.lo=0 ; m.hi=70 ; v.push_back(m) ;
+	m.axis=1 ; m.id=SIP_P_SEND1 ; m.lo=-100 ; m.hi=70 ; v.push_back(m) ;
+	m.axis=3 ; m.id=SIP_P_SEND0 ; m.lo=-100 ; m.hi=70 ; v.push_back(m) ;
 }
 
 void SampleInstrument::StickSync() {
@@ -2156,8 +2182,8 @@ void SampleInstrument::StickSync() {
 	else {
 		const char *p=src ;
 		while (*p) {
-			int ax=0,lo=0,hi=0,inv=0,mn=0,mx=0 ; char id[5]={0,0,0,0,0} ;
-			int got=sscanf(p,"%d,%4c,%d,%d,%d,%d,%d",&ax,id,&lo,&hi,&inv,&mn,&mx) ;
+			int ax=0,lo=0,hi=0,inv=0,mn=0,mx=0,rel=0 ; char id[5]={0,0,0,0,0} ;
+			int got=sscanf(p,"%d,%4c,%d,%d,%d,%d,%d,%d",&ax,id,&lo,&hi,&inv,&mn,&mx,&rel) ;
 			FourCC fid=MAKE_FOURCC(id[0],id[1],id[2],id[3]) ;
 			// (el motor, el modo y las voces no van a una palanca: si venían, se quitan)
 			bool ok=(fid!=(FourCC)SIP_S_SENG && fid!=(FourCC)SIP_S_MODE && fid!=(FourCC)SIP_S_POLY) ;
@@ -2166,6 +2192,13 @@ void SampleInstrument::StickSync() {
 				m.axis=ax ; m.id=fid ; m.lo=lo ; m.hi=hi ; m.inv=inv!=0 ;
 				if (got<7 || mn>=mx) { mn=lo<hi?lo:hi ; mx=lo<hi?hi:lo ; }
 				m.min=mn ; m.max=mx ;
+				if (got<8 || !rel) {   // (de antes: extremos fijos; ahora, cuánto alrededor de la caja)
+					bool send=(fid==(FourCC)SIP_P_SEND0 || fid==(FourCC)SIP_P_SEND1) ;
+					Variable *bv=send?0:FindVariable(fid) ;
+					int base=bv?bv->GetInt():0 ;
+					m.lo=StickOffset(m,base,lo) ;
+					m.hi=StickOffset(m,base,hi) ;
+				}
 				v.push_back(m) ;
 			}
 			const char *q=strchr(p,';') ;
@@ -2191,10 +2224,10 @@ void SampleInstrument::StickSetMaps(const StickMap *m,int n) {
 	std::string out ;
 	if (n<=0) out="-" ;
 	for (int i=0;i<n;i++) {
-		char b[48] ;
+		char b[64] ;
 		FourCC id=m[i].id ;
-		snprintf(b,sizeof(b),"%d,%c%c%c%c,%d,%d,%d,%d,%d;",m[i].axis,char(id&0xFF),char((id>>8)&0xFF),char((id>>16)&0xFF),char((id>>24)&0xFF),
-		         m[i].lo,m[i].hi,m[i].inv?1:0,m[i].min,m[i].max) ;
+		snprintf(b,sizeof(b),"%d,%c%c%c%c,%d,%d,%d,%d,%d,1;",m[i].axis,char(id&0xFF),char((id>>8)&0xFF),char((id>>16)&0xFF),char((id>>24)&0xFF),
+		         m[i].lo,m[i].hi,m[i].inv?1:0,m[i].min,m[i].max) ;   // (el 1: distancias, no extremos)
 		out+=b ;
 	}
 	Variable *var=FindVariable(SIP_P_MAP) ;
@@ -2216,10 +2249,17 @@ void SampleInstrument::StickApply(const float *s) {
 		if (m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) continue ;
 		float sv=s[m[i].axis] ;
 		if (m[i].inv) sv=-sv ;
-		if (sv==0) continue ;
+		if (sv==0) { stickLatch_[i]=false ; continue ; }
 		unsigned h=simplerSlot(m[i].id) ;
 		if (!varCache_[h]) continue ;
-		int base=on[h]?val[h]:StickBase(m[i].id) ;   // (dos en el mismo parámetro: uno sobre otro)
+		// con automatización, el último que se mueve manda: la palanca toma lo
+		// que sonaba al empujarla y, mientras la empujas, la curva no cuenta
+		int base ;
+		if (on[h]) base=val[h] ;   // (dos en el mismo parámetro: uno sobre otro)
+		else if (autoOn_[h]) {
+			if (!stickLatch_[i]) { stickLatch_[i]=true ; stickLatchVal_[i]=autoVal_[h] ; }
+			base=stickLatchVal_[i] ;
+		} else base=varCache_[h]->GetInt() ;   // (sin automatización: la caja, aunque se mueva)
 		val[h]=StickValue(m[i],base,sv) ;
 		on[h]=true ;
 	}
@@ -2281,26 +2321,31 @@ void SampleInstrument::StickStay(int track,float dt) {
 	for (int i=0;i<n;i++) {
 		float sv=chanchoStick[m[i].axis] ;
 		if (m[i].inv) sv=-sv ;
-		if (sv==0) { stickAcc_[i]=0 ; continue ; }
+		if (sv==0) { stickAcc_[i]=0 ; stayOn_[i]=false ; continue ; }
 		bool send=(m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) ;
 		int w=(m[i].id==(FourCC)SIP_P_SEND1)?1:0 ;
 		if (send && (track<0 || track>=SONG_CHANNEL_COUNT)) continue ;
 		Variable *v=send?0:FindVariable(m[i].id) ;
 		if (!send && !v) continue ;
 		int was=send?mx->GetSend(w,track):v->GetInt() ;
-		int lo=m[i].lo<m[i].hi?m[i].lo:m[i].hi, hi=m[i].lo<m[i].hi?m[i].hi:m[i].lo ;
-		int to=sv>0?m[i].hi:m[i].lo ;
+		// el recorrido, alrededor de donde estaba la caja al empezar a empujar
+		if (!stayOn_[i]) { stayOn_[i]=true ; stayBase_[i]=was ; }
+		int lo,hi ;
+		StickRange(m[i],stayBase_[i],lo,hi) ;
+		int to=sv>0?hi:lo ;
 		float sp=sv*(sv<0?-sv:sv) ;
 		sp=sp<0?-sp:sp ;
+		int span=hi>lo?hi-lo:lo-hi ;
 		int now=was ;
-		if (StickIsLog(m[i].id) && lo>0) {
+		if (StickIsLog(m[i].id) && lo>0 && hi>0) {
 			float b=float(was<1?1:was) ;
-			stickAcc_[i]+=sp*log2f(float(hi)/float(lo))*dt*(to>=was?1.0f:-1.0f) ;
+			float oct=log2f(float(hi>lo?hi:lo)/float(hi>lo?lo:hi)) ;
+			stickAcc_[i]+=sp*oct*dt*(to>=was?1.0f:-1.0f) ;
 			float e=b*powf(2.0f,stickAcc_[i]) ;
 			now=int(e+0.5f) ;
 			if (now!=was) stickAcc_[i]=0 ;
 		} else {
-			stickAcc_[i]+=sp*float(hi-lo)*dt*(to>=was?1.0f:-1.0f) ;
+			stickAcc_[i]+=sp*float(span)*dt*(to>=was?1.0f:-1.0f) ;
 			int d=int(stickAcc_[i]) ;
 			stickAcc_[i]-=d ;
 			now=was+d ;

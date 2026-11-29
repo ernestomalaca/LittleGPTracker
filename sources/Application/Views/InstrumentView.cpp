@@ -514,7 +514,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
 	stickDrawAt_=0 ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
-	palEdit_=false ; palRow_=0 ; palBox_=0 ;
+	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -4751,7 +4751,9 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 		nmTxt[ax]=stickParamName(si,m.id) ;
 		if (count[ax]>1) { char t[8] ; snprintf(t,sizeof(t)," +%d",count[ax]-1) ; nmTxt[ax]+=t ; }
 		valTxt[ax]=stickParamValue(si,m.id,v) ;
-		float lo=float(m.lo), hi=float(m.hi), f ;
+		int rlo,rhi ;
+		SampleInstrument::StickRange(m,stickBaseNow(si,m),rlo,rhi) ;
+		float lo=float(rlo), hi=float(rhi), f ;
 		if (SampleInstrument::StickIsLog(m.id) && lo>0 && hi>0 && v>0) f=logf(v/lo)/logf(hi/lo) ;
 		else f=(hi!=lo)?(v-lo)/(hi-lo):0.5f ;
 		if (m.inv) f=1.0f-f ;
@@ -4870,6 +4872,18 @@ void InstrumentView::StickClick(int p,int track) {
 	DrawView() ;
 }
 
+// trk2als: dónde está la caja de un mapeo ahora (el centro de su órbita)
+int InstrumentView::stickBaseNow(SampleInstrument *si,const SampleInstrument::StickMap &m) {
+	if (m.id==(FourCC)SIP_P_SEND0 || m.id==(FourCC)SIP_P_SEND1) {
+		for (int k=0;k<SONG_CHANNEL_COUNT;k++)
+			if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_)
+				return Mixer::GetInstance()->GetSend(m.id==(FourCC)SIP_P_SEND1?1:0,k) ;
+		return 0 ;
+	}
+	Variable *v=si->FindVariable(m.id) ;
+	return v?v->GetInt():0 ;
+}
+
 // trk2als: PALANCAS: el renglón elegido a sus cajas (false si no hay mapeos)
 bool InstrumentView::palLoad(SampleInstrument *si) {
 	si->StickSync() ;
@@ -4879,10 +4893,13 @@ bool InstrumentView::palLoad(SampleInstrument *si) {
 	if (palRow_<0) palRow_=0 ;
 	if (palRow_>=n) palRow_=n-1 ;
 	const SampleInstrument::StickMap &m=mp[palRow_] ;
+	int lo,hi ;   // (se ven en valores reales: los extremos alrededor de la caja de ahora)
+	SampleInstrument::StickRange(m,stickBaseNow(si,m),lo,hi) ;
 	palVar_[0]->SetInt(m.axis,false) ;
-	palVar_[1]->SetInt(m.lo,false) ;
-	palVar_[2]->SetInt(m.hi,false) ;
+	palVar_[1]->SetInt(lo,false) ;
+	palVar_[2]->SetInt(hi,false) ;
 	palVar_[3]->SetInt(m.inv?1:0,false) ;
+	palShown_[0]=lo ; palShown_[1]=hi ;
 	return true ;
 }
 
@@ -4898,8 +4915,11 @@ void InstrumentView::PalWrite() {
 	for (int i=0;i<n;i++) all[i]=mp[i] ;
 	SampleInstrument::StickMap m=all[palRow_] ;
 	m.axis=palVar_[0]->GetInt()&3 ;
-	m.lo=palVar_[1]->GetInt() ;
-	m.hi=palVar_[2]->GetInt() ;
+	// desde / hasta se editan en valores reales; se guardan como distancia a
+	// la caja (solo el que se movió: el otro puede estar topado)
+	int base=stickBaseNow(si,m) ;
+	if (palVar_[1]->GetInt()!=palShown_[0]) { m.lo=SampleInstrument::StickOffset(m,base,palVar_[1]->GetInt()) ; palShown_[0]=palVar_[1]->GetInt() ; }
+	if (palVar_[2]->GetInt()!=palShown_[1]) { m.hi=SampleInstrument::StickOffset(m,base,palVar_[2]->GetInt()) ; palShown_[1]=palVar_[2]->GetInt() ; }
 	m.inv=palVar_[3]->GetInt()!=0 ;
 	if (m.axis!=all[palRow_].axis) {   // otro eje: si ya mueve 3, se queda en el suyo
 		int on=0 ;
@@ -5047,7 +5067,9 @@ void InstrumentView::drawStickList(SampleInstrument *si,int X,int Y,int W,int H)
 		else FillRect(cx-1,cy-7,3,14,c) ;
 		DrawText(X+42,y+2,m.axis<2?"izq":"der",c,1) ;
 		DrawText(X+104,y+2,stickParamName(si,m.id).c_str(),c,1) ;
-		std::string a=stickParamValue(si,m.id,m.lo), b=stickParamValue(si,m.id,m.hi) ;
+		int rlo,rhi ;
+		SampleInstrument::StickRange(m,stickBaseNow(si,m),rlo,rhi) ;
+		std::string a=stickParamValue(si,m.id,rlo), b=stickParamValue(si,m.id,rhi) ;
 		DrawText(X+300,y+2,a.c_str(),cd,1) ;
 		int ax=X+300+16*int(a.size())+10 ;
 		FillRect(ax,y+11,14,2,cd) ;
@@ -5130,8 +5152,10 @@ bool InstrumentView::StickAddMap(View &v,SampleInstrument *si,int axis,FourCC id
 		v.SetNotification("esa palanca ya mueve 3: quita uno en PALANCAS") ;
 		return false ;
 	}
-	all[0].axis=axis ; all[0].id=id ; all[0].lo=lo ; all[0].hi=hi ; all[0].inv=false ;
-	all[0].min=lo ; all[0].max=hi ;
+	all[0].axis=axis ; all[0].id=id ; all[0].inv=false ;
+	all[0].min=lo ; all[0].max=hi ;   // (lo / hi aquí: los topes del parámetro)
+	if (SampleInstrument::StickIsLog(id)) { all[0].lo=-120 ; all[0].hi=120 ; }   // (diez octavas: los topes)
+	else { all[0].lo=-(hi-lo) ; all[0].hi=hi-lo ; }   // de la caja a los topes, esté donde esté
 	si->StickSetMaps(all,k) ;
 	return true ;
 }

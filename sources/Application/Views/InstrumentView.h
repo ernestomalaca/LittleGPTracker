@@ -186,6 +186,8 @@ private:
 	FourCC palBox_ ;
 	Variable *palVar_[4] ;   // EJE · DESDE · HASTA · INVIERTE del renglón elegido
 	bool palLoad(SampleInstrument *si) ;
+	int palShown_[2] ;   // desde / hasta como se cargaron (para saber cuál se movió)
+	int stickBaseNow(SampleInstrument *si,const SampleInstrument::StickMap &m) ;
 	bool processPalEdit(unsigned short mask,bool pressed) ;
 	void drawStickList(SampleInstrument *si,int X,int Y,int W,int H) ;
 public:
