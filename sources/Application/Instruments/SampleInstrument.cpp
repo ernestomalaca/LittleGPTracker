@@ -270,6 +270,7 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s armonicos",SIP_S_SHARM,50)) ;
 	 Insert(new Variable("s timbre",SIP_S_STIMB,50)) ;
 	 Insert(new Variable("s morph",SIP_S_SMORPH,50)) ;
+	 Insert(new Variable("s color",SIP_S_SCOLOR,0)) ;
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
 	 Insert(new Variable("audio clip",SIP_CLIP,0)) ;
 	 Insert(new Variable("s zones",SIP_S_ZONES,"")) ;
@@ -2005,6 +2006,8 @@ void SampleInstrument::renderSynth(int channel,renderParams *rp,int size,int ch)
 	PlaitsVoice *v=voices[channel] ;
 	bool fresh=rp->synthTrig_ ;
 	if (rp->synthTrig_) { v->Trigger() ; rp->synthTrig_=false ; }
+	v->SetGate(rp->envStage_<3) ;   // (dx: sus operadores sostienen mientras la nota sigue)
+	v->SetColor(GetSimpler(SIP_S_SCOLOR)/100.0f,rp->envLevel_) ;
 	if (ch<1) ch=1 ;
 	if ((int)warpOut_.size()<(size+2)*ch) warpOut_.resize((size+2)*ch) ;
 	v->Render(rp->synthNote_,GetSimpler(SIP_S_SENG),GetSimpler(SIP_S_SHARM)/100.0f,

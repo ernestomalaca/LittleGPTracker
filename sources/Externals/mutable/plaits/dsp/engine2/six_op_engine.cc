@@ -119,7 +119,7 @@ void SixOpEngine::Render(
       p->sustain = i == 0 ? true : false;
       p->gate = false;
       p->note = parameters.note;
-      p->velocity = parameters.accent;
+      p->velocity = std::min(parameters.accent, 0.99f);   // trk2als: a 1.0 la tabla se salía
       p->brightness = parameters.timbre;
       p->envelope_control = t;
       voice_[i].set_modulations(voice_[0].lfo());
@@ -132,7 +132,7 @@ void SixOpEngine::Render(
     }
     Voice<6>::Parameters* p = voice_[active_voice_].mutable_parameters();
     p->note = parameters.note;
-    p->velocity = parameters.accent;
+    p->velocity = std::min(parameters.accent, 0.99f);   // trk2als: a 1.0 la tabla se salía
     p->envelope_control = parameters.morph;
     voice_[active_voice_].mutable_lfo()->Step(float(size));
     

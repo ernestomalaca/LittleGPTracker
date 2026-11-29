@@ -118,6 +118,7 @@ enum SampleInstrumentLoopMode {
 #define SIP_S_SHARM MAKE_FOURCC('S', 'Y', 'H', 'A')
 #define SIP_S_STIMB MAKE_FOURCC('S', 'Y', 'T', 'I')
 #define SIP_S_SMORPH MAKE_FOURCC('S', 'Y', 'M', 'O')
+#define SIP_S_SCOLOR MAKE_FOURCC('S', 'Y', 'C', 'O')   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
 #define SIP_S_POLY MAKE_FOURCC('S', 'P', 'L', 'Y') // voces: notas a la vez (1 = mono, con glide)
 #define SIP_S_SNAP MAKE_FOURCC('S', 'S', 'N', 'P') // snap: al cruce por cero más cercano
 #define SIP_S_SLICEBY MAKE_FOURCC('S', 'S', 'B', 'Y') // slice by: region / manual

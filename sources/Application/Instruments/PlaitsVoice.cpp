@@ -2,6 +2,7 @@
 #include <string.h>
 #include <math.h>
 #include "plaits/dsp/voice.h"
+#include "plaits/resources.h"
 
 class PlaitsVoiceImpl {
 public:
@@ -9,17 +10,23 @@ public:
 	char ram[16384] ;
 	int engine ;
 	int trig ;      // bloques que le quedan al pulso de disparo
+	bool gate ;     // la nota sigue apretada (dx: sus operadores sostienen)
+	float color ;   // COLOR: cuánto cierra el brillo la envolvente (0 nada)
+	float env ;     // la envolvente de volumen ahora (0..1)
+	float lp1, lp2, gSm ;   // el filtro del COLOR (dos polos) y su envolvente suavizada
 } ;
 
 static const char *names[PlaitsVoice::ENGINES]={
 	"analogo","filtro","fase","plegado","fm","formante","armonico","tabla",
-	"acordes","enjambre","cuerdas","chip","ruido","particulas","pulsada","campana"
+	"acordes","enjambre","cuerdas","chip","ruido","particulas","pulsada","campana",
+	"dx"
 } ;
 // el motor de Plaits de cada uno (fuera: 2..4 FM de 6 operadores, 5 terreno,
 // 15 voz, 21..23 bombo, tarola y hi-hat)
 static const int plaitsEngine[PlaitsVoice::ENGINES]={
 	8,0,1,9,10,11,12,13,
-	14,16,6,7,17,18,19,20
+	14,16,6,7,17,18,19,20,
+	2     // dx: los tres bancos de 32 (2, 3 y 4) según el patch
 } ;
 
 const char *PlaitsVoice::EngineName(int i) {
@@ -47,13 +54,14 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 	{"DISPERSA","DENSIDAD","FILTRO"},   // particulas
 	{"MATERIAL","BRILLO","DECAY"},      // pulsada
 	{"MATERIAL","BRILLO","DECAY"},      // campana
+	{"PATCH","BRILLO","TIEMPO"},        // dx: 96 patches de DX7, el nivel de sus moduladores, el tiempo de sus envolventes
 } ;
 
 // trk2als: los motores que se ofrecen, en el orden de L / R (la purga: fuera
 // filtro, plegado, acordes, enjambre, ruido, particulas y campana). El número
 // guardado en el proyecto sigue siendo el de siempre: un proyecto viejo con
 // un motor que se fue sigue sonando igual hasta que se cambie
-static const int offered[]={0,11,2,4,7,6,5,10,14} ;
+static const int offered[]={0,11,2,4,16,7,6,5,10,14} ;
 static const int offeredN=int(sizeof(offered)/sizeof(offered[0])) ;
 
 // chip: FORMA en cuatro escalones (como lo hace el motor)
@@ -114,15 +122,59 @@ float PlaitsVoice::AnalogTimbre(float t) {
 	return 0.5f+sqrtf(u)*0.25f ;       // (Plaits: sync = (p-0.5)^2 * 192 st)
 }
 
+// dx: los 96 patches (tres bancos de 32 del DX7, como vienen en Plaits): su
+// nombre está en el propio patch (10 letras al final de cada uno)
+int PlaitsVoice::DxPatch(float harmonics) {
+	int i=int(harmonics*96.0f) ;
+	if (i<0) i=0 ;
+	if (i>95) i=95 ;
+	return i ;
+}
+
+int PlaitsVoice::DxValue(int idx) {   // el valor de ARMONIA (0..100) que cae justo en ese patch
+	if (idx<0) idx=0 ;
+	if (idx>95) idx=95 ;
+	return int(ceilf(idx*100.0f/96.0f+1e-4f)) ;
+}
+
+const char *PlaitsVoice::DxPatchName(int idx) {
+	static char name[12] ;
+	if (idx<0) idx=0 ;
+	if (idx>95) idx=95 ;
+	const uint8_t *bank=plaits::fm_patches_table[idx/32] ;
+	const uint8_t *v=bank+(idx%32)*128+118 ;
+	int n=0 ;
+	for (int i=0;i<10;i++) {
+		char c=char(v[i]&0x7F) ;
+		if (c<32 || c>126) c=' ' ;
+		name[n++]=(c>='A' && c<='Z')?char(c-'A'+'a'):c ;
+	}
+	while (n>0 && name[n-1]==' ') n-- ;
+	name[n]=0 ;
+	// (sin los adornos del principio, como el "*" de algunos)
+	int k=0 ;
+	while (name[k] && !((name[k]>='a' && name[k]<='z') || (name[k]>='0' && name[k]<='9'))) k++ ;
+	return name+k ;
+}
+
 PlaitsVoice::PlaitsVoice() {
 	impl_=new PlaitsVoiceImpl ;
 	stmlib::BufferAllocator alloc(impl_->ram,sizeof(impl_->ram)) ;
 	impl_->voice.Init(&alloc) ;
 	impl_->engine=-1 ;
 	impl_->trig=0 ;
+	impl_->gate=false ;
+	impl_->color=0 ; impl_->env=1 ;
+	impl_->lp1=impl_->lp2=0 ; impl_->gSm=1 ;
 }
 
 PlaitsVoice::~PlaitsVoice() { delete impl_ ; }
+
+void PlaitsVoice::SetGate(bool g) { impl_->gate=g ; }
+void PlaitsVoice::SetColor(float color,float env) {
+	impl_->color=color<0?0:(color>1?1:color) ;
+	impl_->env=env ;
+}
 
 void PlaitsVoice::Trigger() { impl_->trig=-1 ; }   // (-1: primero un bloque en bajo, para que vea el flanco)
 
@@ -137,11 +189,17 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 		timbre=AnalogTimbre(timbre) ;
 	}
 	if (engine==14) harmonics*=0.5f ;   // pulsada: MATERIAL solo hasta la mitad (arriba era inservible)
+	int pe=plaitsEngine[engine] ;
+	if (engine==16) {   // dx: el patch dice el banco y el lugar en él
+		int idx=DxPatch(harmonics) ;
+		pe=2+idx/32 ;
+		harmonics=(float(idx%32)+0.5f)/32.0f/1.02f ;   // (Plaits lo escala por 1.02)
+	}
 	p.note=note ;
 	p.harmonics=harmonics ;
 	p.timbre=timbre ;
 	p.morph=morph ;
-	p.engine=plaitsEngine[engine] ;
+	p.engine=pe ;
 	p.decay=0.5f ;
 	p.lpg_colour=0.5f ;
 	plaits::Modulations m ;
@@ -150,13 +208,35 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 	m.level_patched=true ;     // el volumen lo pone la envolvente de Chancho
 	m.level=1.0f ;
 	plaits::Voice::Frame fr[plaits::kMaxBlockSize] ;
+	// COLOR (como el low pass gate de Plaits): la envolvente de volumen
+	// también cierra el brillo, con un pasabajos de dos polos que va de 20 kHz
+	// (envolvente arriba) a ~100 Hz (abajo); COLOR dice cuánto
+	const float sr=44100.0f ;
+	bool colored=impl_->color>0.001f ;
 	while (frames>0) {
 		int n=frames>12?12:frames ;
 		if (impl_->trig<0) { m.trigger=0.0f ; impl_->trig=40 ; }
 		else if (impl_->trig>0) { m.trigger=1.0f ; impl_->trig-- ; }
-		else m.trigger=0.0f ;
+		else m.trigger=(engine==16 && impl_->gate)?1.0f:0.0f ;   // dx: sostiene mientras la nota sigue
 		impl_->voice.Render(p,m,fr,n) ;
-		for (int i=0;i<n;i++) { *out=fr[i].out ; out+=stride ; }
+		if (colored) {
+			impl_->gSm+=(impl_->env-impl_->gSm)*0.25f ;
+			float g=impl_->gSm<0?0:(impl_->gSm>1?1:impl_->gSm) ;
+			float fEnv=100.0f*powf(200.0f,g) ;                          // 100 Hz .. 20 kHz
+			float fc=powf(20000.0f,1.0f-impl_->color)*powf(fEnv,impl_->color) ;
+			float a=1.0f-expf(-6.2831853f*fc/sr) ;
+			for (int i=0;i<n;i++) {
+				impl_->lp1+=a*(float(fr[i].out)-impl_->lp1) ;
+				impl_->lp2+=a*(impl_->lp1-impl_->lp2) ;
+				float y=impl_->lp2 ;
+				if (y>32767) y=32767 ;
+				if (y<-32768) y=-32768 ;
+				*out=short(y) ; out+=stride ;
+			}
+		} else {
+			for (int i=0;i<n;i++) { *out=fr[i].out ; out+=stride ; }
+			impl_->lp1=impl_->lp2=0 ;
+		}
 		frames-=n ;
 	}
 }

@@ -10,12 +10,15 @@ class PlaitsVoice {
 public:
 	PlaitsVoice() ;
 	~PlaitsVoice() ;
-	void Trigger() ;      // nota nueva: los motores de golpe (cuerda, campana, tambores) se excitan
+	void Trigger() ;
+	void SetGate(bool g) ;    // la nota sigue apretada (el dx sostiene sus operadores)
+	// COLOR 0..1 y la envolvente de volumen de ahora (0..1): cierra el brillo con ella
+	void SetColor(float color,float env) ;      // nota nueva: los motores de golpe (cuerda, campana, tambores) se excitan
 	// nota: en semitonos MIDI (60 = C3 de Chancho), con decimales. Macros 0..1.
 	// Deja 'frames' samples mono de 16 bits en out (uno cada 'stride')
 	void Render(float note,int engine,float harmonics,float timbre,float morph,
 	            short *out,int frames,int stride) ;
-	enum { ENGINES=16 } ;
+	enum { ENGINES=17 } ;
 	static const char *EngineName(int i) ;
 	// el nombre de la macro 0 (ARMONIA), 1 (TIMBRE) o 2 (MORPH) en ese motor
 	static const char *MacroName(int engine,int which) ;
@@ -26,6 +29,10 @@ public:
 	// analogo: ARMONIA es la desafinación entre los dos osciladores (0..50 ct)
 	static float AnalogHarmonics(float harmonics) ;
 	static float AnalogTimbre(float timbre) ;   // sin el sync de 4 octavas
+	// dx: el patch (0..95) que toca la ARMONIA y su nombre
+	static int DxPatch(float harmonics) ;
+	static int DxValue(int idx) ;
+	static const char *DxPatchName(int idx) ;
 private:
 	PlaitsVoiceImpl *impl_ ;
 } ;

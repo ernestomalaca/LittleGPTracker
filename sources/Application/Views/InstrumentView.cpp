@@ -141,6 +141,27 @@ private:
 
 bool InstrumentView::freshSynth_=false ;
 
+// trk2als: ARMONIA del sinte: en el dx va de patch en patch (← →) o de 8 en 8 (↑ ↓)
+class UIHarmField : public UIIntVarField {
+public:
+	UIHarmField(GUIPoint &p, Variable &v, I_Instrument *inst) :
+		UIIntVarField(p,v,"ARMONIA: %d",0,100,1,10), inst_(inst) {}
+	virtual void ProcessArrow(unsigned short mask) {
+		Variable *e=inst_->FindVariable(SIP_S_SENG) ;
+		if (!e || e->GetInt()!=16) { UIIntVarField::ProcessArrow(mask) ; return ; }
+		int pi=PlaitsVoice::DxPatch(src_.GetInt()/100.0f) ;
+		if (mask==EPBM_RIGHT) pi++ ;
+		else if (mask==EPBM_LEFT) pi-- ;
+		else if (mask==EPBM_UP) pi+=8 ;
+		else if (mask==EPBM_DOWN) pi-=8 ;
+		if (pi<0) pi=0 ;
+		if (pi>95) pi=95 ;
+		src_.SetInt(PlaitsVoice::DxValue(pi)) ;
+	}
+private:
+	I_Instrument *inst_ ;
+} ;
+
 // trk2als: MOTOR del sinte: las flechas recorren solo los que se ofrecen
 class UIMotorField : public UIIntVarField {
 public:
@@ -771,7 +792,7 @@ void InstrumentView::fillSampleParameters() {
 				v=instrument->FindVariable(SIP_S_SENG) ;
 				ADD(new UIMotorField(GAT(0),*v)) ;
 				v=instrument->FindVariable(SIP_S_SHARM) ;
-				ADD(new UIIntVarField(GAT(1),*v,"ARMONIA: %d",0,100,1,10)) ;
+				ADD(new UIHarmField(GAT(1),*v,instrument)) ;
 				v=instrument->FindVariable(SIP_S_STIMB) ;
 				ADD(new UIIntVarField(GAT(2),*v,"TIMBRE: %d",0,100,1,10)) ;
 				v=instrument->FindVariable(SIP_S_SMORPH) ;
@@ -784,6 +805,8 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIIntVarField(GAT(6),*v,"SUSTAIN: %ddB",-60,0,1,6)) ;
 				v=instrument->FindVariable(SIP_S_REL) ;
 				ADD(new UIIntVarField(GAT(7),*v,"RELEASE: %dms",0,10000,10,100)) ;
+				v=instrument->FindVariable(SIP_S_SCOLOR) ;   // la envolvente también cierra el brillo
+				ADD(new UIIntVarField(GAT(8),*v,"COLOR: %d%%",0,100,1,10)) ;
 				// (lo de salida, MODO y guardar: en MÁS)
 			} else if (!strcmp(pn,"MÁS") && !sfMode_ && mode==SM_SYNTH) {
 				// el sinte, MÁS: arriba lo que se mueve en su dibujo (cómo sale);
@@ -829,7 +852,7 @@ void InstrumentView::fillSampleParameters() {
 					int rg=(mode==SM_CLASSIC || mode==SM_ONESHOT || mode==SM_SYNTH)?8:4 ;
 					if (mode==SM_SYNTH) {   // el sinte: sus tres macros (no hay región)
 						v=instrument->FindVariable(SIP_S_SHARM) ;
-						ADD(new UIIntVarField(GAT(rg),*v,"ARMONIA: %d",0,100,1,10)) ;
+						ADD(new UIHarmField(GAT(rg),*v,instrument)) ;
 						v=instrument->FindVariable(SIP_S_STIMB) ;
 						ADD(new UIIntVarField(GAT(rg+1),*v,"TIMBRE: %d",0,100,1,10)) ;
 						v=instrument->FindVariable(SIP_S_SMORPH) ;
@@ -1938,7 +1961,7 @@ int InstrumentView::shownRow() {
 		IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
 		for (it->Begin();!it->IsDone();it->Next()) {
 			UIField &f=it->CurrentItem() ;
-			if (!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==envID(0)) return gridSlot(f)/4 ;
+			if (!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==envID(envSel_==4?4:0)) return gridSlot(f)/4 ;
 		}
 		return 0 ;
 	}
@@ -2123,6 +2146,10 @@ void InstrumentView::drawGrid() {
 					value=b ;
 				}
 				if (id==SIP_S_SMORPH && eng==11) value=PlaitsVoice::ChipShapeName(iv) ;   // chip: la forma por su nombre
+				if (id==SIP_S_SHARM && eng==16) {   // dx: el patch por su nombre (lo que quepa)
+					value=PlaitsVoice::DxPatchName(PlaitsVoice::DxPatch(iv/100.0f)) ;
+					if (value.size()>8) value=value.substr(0,8) ;
+				}
 			} else if (id==SIP_S_FHZ) {
 				name="FREQ" ;
 				if (iv>=10000) snprintf(b,sizeof(b),"%dkHz",(iv+500)/1000) ;
@@ -2170,7 +2197,7 @@ void InstrumentView::drawGrid() {
 			else if (filtEdit_) off=!(bid==SIP_S_FTYPE || bid==SIP_S_FHZ || bid==SIP_S_FQ) ;
 			else if (synthEdit_) off=!(bid==SIP_S_SENG || bid==SIP_S_SHARM || bid==SIP_S_STIMB || bid==SIP_S_SMORPH) ;
 			else if (outEdit_) off=!(bid==SIP_S_VOL || bid==SIP_S_PAN || bid==SIP_S_TRANSP || bid==SIP_S_POLY) ;
-			else off=!(bid==envID(0) || bid==envID(1) || bid==envID(2) || bid==envID(3)) ;
+			else off=!(bid==envID(0) || bid==envID(1) || bid==envID(2) || bid==envID(3) || (bid==SIP_S_SCOLOR && envID(4)==SIP_S_SCOLOR)) ;
 			if (off) { ink=Mix(bg,fg,45) ; soft=Mix(bg,fg,32) ; }   // se leen, pero en gris (como las del kit)
 		}
 		// kit, pestaña PAD sin desbloquear (Select): se leen, pero en gris
@@ -2278,6 +2305,7 @@ const char *InstrumentView::boxGesture(FourCC id) {
 		return 0 ;
 	}
 	if (envEdit_) {   // L / R eligen la parte; <> su tiempo; A + ↑ ↓ el sustain
+		if (id==SIP_S_SCOLOR && envID(4)==SIP_S_SCOLOR) return (envSel_==4)?"<>":"LR" ;
 		if (id!=envID(0) && id!=envID(1) && id!=envID(2) && id!=envID(3)) return 0 ;
 		if (id==envID(2)) return (envSel_==2)?"A^v":"LR" ;   // (A + ↑ ↓ solo con el sustain elegido)
 		return (id==envID(envSel_))?"<>":"LR" ;
@@ -3125,6 +3153,7 @@ FourCC InstrumentView::envID(int part) {
 	static const FourCC amp[4]={SIP_S_ATK,SIP_S_DEC,SIP_S_SUS,SIP_S_REL} ;
 	static const FourCC flt[4]={SIP_S_FATK,SIP_S_FDEC,SIP_S_FSUS,SIP_S_FREL} ;
 	if (part<0) part=0 ;
+	if (part==4 && !envFilter_ && isSynth()) return SIP_S_SCOLOR ;   // el sinte: COLOR, la quinta parte
 	if (part>3) part=3 ;
 	return envFilter_?flt[part]:amp[part] ;
 }
@@ -3359,7 +3388,8 @@ bool InstrumentView::processEnvEdit(unsigned short mask,bool pressed) {
 		if (pageTap_ && mask==0) {
 			envSel_+=pageTap_ ;
 			if (envSel_<0) envSel_=0 ;
-			if (envSel_>3) envSel_=3 ;
+			int last=(!envFilter_ && isSynth())?4:3 ;   // (el sinte: después del release, COLOR)
+			if (envSel_>last) envSel_=last ;
 			pageTap_=0 ;
 			envAudition() ;
 		}
@@ -3374,7 +3404,19 @@ bool InstrumentView::processEnvEdit(unsigned short mask,bool pressed) {
 	// de la parte elegida); A + arriba / abajo le da forma (el sustain)
 	if (mask==EPBM_LEFT || mask==EPBM_RIGHT || ((mask&EPBM_A) && !(mask&EPBM_B))) {
 		bool changed=false ;
-		if ((mask&(EPBM_LEFT|EPBM_RIGHT)) && envSel_!=2) {   // el tiempo de esa parte
+		if ((mask&(EPBM_LEFT|EPBM_RIGHT)) && envSel_==4) {   // COLOR: cuánto cierra el brillo
+			Variable *v=si->FindVariable(SIP_S_SCOLOR) ;
+			int cur=v->GetInt() ;
+			int nv=cur+((mask&EPBM_RIGHT)?1:-1)*((mask&EPBM_A)?1:(drawRep_<4?2:6)) ;
+			if (nv<0) nv=0 ;
+			if (nv>100) nv=100 ;
+			v->SetInt(nv) ;
+			drawCapture(SIP_S_SCOLOR,cur) ;
+			char msg[32] ;
+			snprintf(msg,sizeof(msg),"color %d%%",nv) ;
+			View::SetNotification(msg) ;
+			changed=true ;
+		} else if ((mask&(EPBM_LEFT|EPBM_RIGHT)) && envSel_!=2) {   // el tiempo de esa parte
 			Variable *v=si->FindVariable(envID(envSel_)) ;
 			int cur=v->GetInt() ;
 			// las flechas solas: rápido; con A: fino
@@ -4024,6 +4066,12 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		Variable *v=si->FindVariable(id) ;
 		int was=v->GetInt() ;
 		int nv=was+dir*(drawRep_<4?2:6) ;   // fino, y al mantener acelera
+		if (id==SIP_S_SHARM && si->GetSimpler(SIP_S_SENG)==16) {   // dx: de patch en patch
+			int pi=PlaitsVoice::DxPatch(was/100.0f)+dir*(drawRep_<4?1:3) ;
+			if (pi<0) pi=0 ;
+			if (pi>95) pi=95 ;
+			nv=PlaitsVoice::DxValue(pi) ;
+		}
 		if (nv<0) nv=0 ;
 		if (nv>100) nv=100 ;
 		v->SetInt(nv) ;
@@ -4036,6 +4084,7 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		if (nm.empty()) nm=name ;
 		if (id==SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
 		else if (id==SIP_S_SMORPH && eng==11) snprintf(msg,sizeof(msg),"%s %s",nm.c_str(),PlaitsVoice::ChipShapeName(nv)) ;
+		else if (id==SIP_S_SHARM && eng==16) { int pi=PlaitsVoice::DxPatch(nv/100.0f) ; snprintf(msg,sizeof(msg),"%d %s",pi+1,PlaitsVoice::DxPatchName(pi)) ; }
 		else snprintf(msg,sizeof(msg),"%s %d",nm.c_str(),nv) ;
 		View::SetNotification(msg) ;
 		envAudition() ;
@@ -4059,6 +4108,7 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H) {
 		key[0]=eng ; key[1]=hr ; key[2]=tb ; key[3]=mo ;
 		buf.assign(SKIP+N,0) ;
 		scope->Trigger() ;
+		scope->SetGate(true) ;   // (el dx: con la nota apretada)
 		scope->Render(36.0f,eng,hr/100.0f,tb/100.0f,mo/100.0f,&buf[0],SKIP+N,1) ;
 	}
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
@@ -4139,6 +4189,13 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 		if (nx<0 || nx>=W) continue ;
 		FillRect(X+nx-10,ys[nx]-10,20,20,cc,10) ;
 		FillRect(X+nx-5,ys[nx]-5,10,10,bg,5) ;
+	}
+	if (!filt) {   // COLOR: abajo a la izquierda (encendido si es la parte elegida)
+		char ct[24] ;
+		snprintf(ct,sizeof(ct),"color %d%%",si->GetSimpler(SIP_S_SCOLOR)) ;
+		bool sel=(fid==SIP_S_SCOLOR) ;
+		if (sel) FillRect(X+4,Y+H-30,16*int(strlen(ct))+8,26,fg,8) ;
+		DrawText(X+8,Y+H-26,ct,sel?ColorOf(CD_BACKGROUND):(si->GetSimpler(SIP_S_SCOLOR)?fg:dim),1) ;
 	}
 	// arriba, la escala; abajo, en la del filtro, de dónde a dónde se mueve el corte
 	char t[48] ;
@@ -5367,6 +5424,7 @@ bool InstrumentView::automatable(FourCC id) {
 		case SIP_S_ATK: case SIP_S_DEC: case SIP_S_SUS: case SIP_S_REL:
 		case SIP_S_VOL: case SIP_S_PAN:
 		case SIP_S_SHARM: case SIP_S_STIMB: case SIP_S_SMORPH:   // trk2als: las macros del sinte
+		case SIP_S_SCOLOR:
 			return true ;
 		default:
 			return false ;
