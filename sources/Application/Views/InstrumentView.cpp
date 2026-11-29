@@ -3346,7 +3346,7 @@ void InstrumentView::AnimationUpdate() {
 			bool shown=gridMode_ ;   // (los recuadros de SINTE, o las cajas que mueve, en cualquier página)
 			unsigned long t=System::GetInstance()->GetClock() ;
 			if (!shown) { for (int k=0;k<4;k++) stickShown_[k]=now[k] ; }
-			else if (t-stickDrawAt_>=40) {
+			else if (t-stickDrawAt_>=66) {   // (unas 15 veces por segundo: cada repintada entera le quita aire al audio)
 				stickDrawAt_=t ;
 				for (int k=0;k<4;k++) stickShown_[k]=now[k] ;
 				DrawView() ;
@@ -4710,15 +4710,24 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 // la onda que sale del sinte con sus macros como están (un do grave, unos
 // ciclos), y el nombre del motor en grande. Se vuelve a calcular solo al
 // cambiar algo
+// el valor de la caja (sin palancas ni automatización)
+static int boxValue(SampleInstrument *si,FourCC id) {
+	Variable *v=si->FindVariable(id) ;
+	return v?v->GetInt():0 ;
+}
+
 void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool pads) {
 	static PlaitsVoice *scope=0 ;
 	static std::vector<short> buf ;
 	static int key[5]={-1,-1,-1,-1,-1} ;
 	const int N=1200, SKIP=1500 ;
-	int eng=si->GetSimpler(SIP_S_SENG), hr=si->GetSimpler(SIP_S_SHARM), tb=si->GetSimpler(SIP_S_STIMB), mo=si->GetSimpler(SIP_S_SMORPH) ;
+	// (con lo que dicen las cajas, sin las palancas: si no, mientras se empuja
+	// cambia en cada cuadro y la onda se volvía a calcular 25 veces por
+	// segundo, un render entero del sinte que se comía al audio)
+	int eng=boxValue(si,SIP_S_SENG), hr=boxValue(si,SIP_S_SHARM), tb=boxValue(si,SIP_S_STIMB), mo=boxValue(si,SIP_S_SMORPH) ;
 	if (eng<0) eng=0 ;
 	if (eng>=PlaitsVoice::ENGINES) eng=PlaitsVoice::ENGINES-1 ;
-	int pa=si->GetSimpler(SIP_S_SPATCH) ;
+	int pa=boxValue(si,SIP_S_SPATCH) ;
 	if (key[0]!=eng || key[1]!=hr || key[2]!=tb || key[3]!=mo || key[4]!=pa || buf.empty()) {
 		if (key[0]!=eng || !scope) { delete scope ; scope=new PlaitsVoice() ; }   // motor nuevo: desde limpio
 		key[0]=eng ; key[1]=hr ; key[2]=tb ; key[3]=mo ; key[4]=pa ;

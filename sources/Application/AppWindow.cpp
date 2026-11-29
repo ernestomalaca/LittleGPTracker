@@ -20,6 +20,7 @@
 #include "Views/UIController.h"
 #include <string.h>
 #include <strings.h>
+#include <math.h>
 #include <stdlib.h>
 #if defined(__unix__) || defined(__APPLE__)
 #include <utime.h>
@@ -117,6 +118,8 @@ void AppWindow::stickTick() {
     chanchoStickTarget = si ? (void *)si : 0;
     stickTrack_ = ch;
     unsigned long now = System::GetInstance()->GetClock();
+    static int wobble = getenv("TRK_STICKWOBBLE") ? 1 : 0;   // (prueba sin consola: la palanca izquierda se mueve sola)
+    if (wobble) chanchoStick[1] = 0.8f * sinf(now / 300.0f);
     float dt = (now - last) / 1000.0f;
     last = now;
     if (dt > 0.1f) dt = 0.1f;
