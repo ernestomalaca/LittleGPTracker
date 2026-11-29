@@ -5204,11 +5204,12 @@ void InstrumentView::drawStickMapDialog() {
 		if (cnt>2) { char t[24] ; snprintf(t,sizeof(t),"%d mas",cnt) ; have=t ; }
 		if (!have.empty()) line=have+" + "+mapName_ ;
 	}
-	DrawStickDialog(*this,mapState_,mapAxis_,mapName_.c_str(),line.c_str()) ;
+	std::string warn=(mapState_==2)?StickAlready((SampleInstrument *)current_,mapAxis_,mapId_):"" ;
+	DrawStickDialog(*this,mapState_,mapAxis_,mapName_.c_str(),line.c_str(),warn.c_str()) ;
 }
 
 // la ventanita de mapear (también la usa la mixer, para los envíos)
-void InstrumentView::DrawStickDialog(View &v,int state,int axis,const char *name,const char *line) {
+void InstrumentView::DrawStickDialog(View &v,int state,int axis,const char *name,const char *line,const char *warn) {
 	GUIColor bg=v.ColorOf(CD_BACKGROUND), fg=v.ColorOf(CD_NORMAL) ;
 	GUIColor dim=Mix(bg,fg,50), faint=Mix(bg,fg,25) ;
 	const int x0=110, y0=80, x1=530, y1=300 ;
@@ -5236,10 +5237,23 @@ void InstrumentView::DrawStickDialog(View &v,int state,int axis,const char *name
 	if (state==1) {
 		v.DrawText(x0+24,y0+50,"mueve la palanca",fg,1) ;
 		v.DrawText(x0+24,y0+186,"B cancela",dim,1) ;
+	} else if (warn && *warn) {   // ya estaba en otra palanca: ¿se cambia?
+		v.DrawText(x0+24,y0+50,warn,fg,1) ;
+		v.DrawText(x0+24,y0+186,"A lo cambia   B lo deja",fg,1) ;
 	} else {
 		v.DrawText(x0+24,y0+50,line,fg,1) ;
 		v.DrawText(x0+24,y0+186,"A listo   B deshace",fg,1) ;
 	}
+}
+
+// si ese parámetro ya va en otra palanca (u otra dirección): "ya está en izq Y"
+std::string InstrumentView::StickAlready(SampleInstrument *si,int axis,FourCC id) {
+	static const char *an[4]={"izq X","izq Y","der X","der Y"} ;
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	for (int i=0;i<n;i++)
+		if (mp[i].id==id && mp[i].axis!=axis) return std::string("ya está en ")+an[mp[i].axis&3] ;
+	return "" ;
 }
 
 // el eje que se movió (el que más, pasada la mitad de lo que da), o -1
@@ -5256,8 +5270,9 @@ bool InstrumentView::StickAddMap(View &v,SampleInstrument *si,int axis,FourCC id
 	int n=si->StickMaps(mp) ;
 	SampleInstrument::StickMap all[SampleInstrument::STICK_MAPS] ;
 	int k=1, onAxis=0 ;   // (el nuevo, hasta arriba)
+	const SampleInstrument::StickMap *was=0 ;
 	for (int i=0;i<n;i++) {
-		if (mp[i].axis==axis && mp[i].id==id) continue ;   // (el mismo, otra vez: se rehace)
+		if (mp[i].id==id) { if (mp[i].axis!=axis && !was) was=&mp[i] ; continue ; }   // (ya estaba: se rehace / se cambia de palanca)
 		if (k<SampleInstrument::STICK_MAPS) all[k++]=mp[i] ;
 		if (mp[i].axis==axis) onAxis++ ;
 	}
@@ -5269,6 +5284,7 @@ bool InstrumentView::StickAddMap(View &v,SampleInstrument *si,int axis,FourCC id
 	all[0].min=lo ; all[0].max=hi ;   // (lo / hi aquí: los topes del parámetro)
 	if (SampleInstrument::StickIsLog(id)) { all[0].lo=-120 ; all[0].hi=120 ; }   // (diez octavas: los topes)
 	else { all[0].lo=-(hi-lo) ; all[0].hi=hi-lo ; }   // de la caja a los topes, esté donde esté
+	if (was) { all[0]=*was ; all[0].axis=axis ; }   // (cambia de palanca: con su rango y si iba invertido)
 	si->StickSetMaps(all,k) ;
 	return true ;
 }

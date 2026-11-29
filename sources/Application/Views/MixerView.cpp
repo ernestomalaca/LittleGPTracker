@@ -498,7 +498,9 @@ void MixerView::DrawView() {
         if (mapState_) {   // trk2als: mapear el envío
             std::string name, line;
             stickMapLine(name, line);
-            InstrumentView::DrawStickDialog(*this, mapState_, mapAxis_, name.c_str(), line.c_str());
+            SampleInstrument *si = stickTarget();
+            std::string warn = (si && mapState_ == 2) ? InstrumentView::StickAlready(si, mapAxis_, fxRow_ == 0 ? SIP_P_SEND0 : SIP_P_SEND1) : "";
+            InstrumentView::DrawStickDialog(*this, mapState_, mapAxis_, name.c_str(), line.c_str(), warn.c_str());
         }
         return;
     }
