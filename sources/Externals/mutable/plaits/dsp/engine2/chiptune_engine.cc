@@ -38,6 +38,7 @@ using namespace stmlib;
 
 void ChiptuneEngine::Init(BufferAllocator* allocator) {
   bass_.Init();
+  for (int i = 0; i < 2; ++i) { pulse_[i].Init(); tri_[i].Init(); }
   for (int i = 0; i < kChordNumNotes; ++i) {
     voice_[i].Init();
   }
@@ -79,8 +80,18 @@ void ChiptuneEngine::Render(
   (void)clocked ;
   if (parameters.trigger & TRIGGER_RISING_EDGE) envelope_state_ = 1.0f;
   const float detune = SemitonesToRatio(parameters.harmonics * 0.5f);
-  voice_[0].Render(f0, shape, out, size);
-  voice_[1].Render(f0 * detune, shape, aux, size);
+  // FORMA en cuatro escalones, como el NES: pulso 12.5 %, 25 %, cuadrado y
+  // triángulo (el de 4 bits)
+  int zone = int(shape * 4.0f);
+  if (zone > 3) zone = 3;
+  static const float duty[3] = { 0.125f, 0.25f, 0.5f };
+  if (zone < 3) {
+    pulse_[0].Render(f0, duty[zone], 1.0f, out, size);
+    pulse_[1].Render(f0 * detune, duty[zone], 1.0f, aux, size);
+  } else {
+    tri_[0].Render(f0, out, size);
+    tri_[1].Render(f0 * detune, aux, size);
+  }
   const float crush = parameters.timbre;
   const int hold = 1 + int(crush * crush * 15.0f);
   const float levels = crush < 0.02f ? 0.0f : SemitonesToRatio((1.0f - crush) * 96.0f) * 4.0f;

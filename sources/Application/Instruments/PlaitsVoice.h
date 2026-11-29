@@ -21,6 +21,7 @@ public:
 	static const char *MacroName(int engine,int which) ;
 	// los que se ofrecen (L / R los recorren en su orden)
 	static bool Offered(int engine) ;
+	static const char *ChipShapeName(int v) ;   // chip: "12%", "25%", "50%", "tri"
 	static int NextEngine(int engine,int dir) ;
 	// analogo: ARMONIA es la desafinación entre los dos osciladores (0..50 ct)
 	static float AnalogHarmonics(float harmonics) ;

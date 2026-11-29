@@ -2122,6 +2122,7 @@ void InstrumentView::drawGrid() {
 					snprintf(b,sizeof(b),"%dct",(iv+1)/2) ;
 					value=b ;
 				}
+				if (id==SIP_S_SMORPH && eng==11) value=PlaitsVoice::ChipShapeName(iv) ;   // chip: la forma por su nombre
 			} else if (id==SIP_S_FHZ) {
 				name="FREQ" ;
 				if (iv>=10000) snprintf(b,sizeof(b),"%dkHz",(iv+500)/1000) ;
@@ -4034,6 +4035,7 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		for (size_t q=0;q<nm.size();q++) if (nm[q]>='A' && nm[q]<='Z') nm[q]=nm[q]-'A'+'a' ;
 		if (nm.empty()) nm=name ;
 		if (id==SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
+		else if (id==SIP_S_SMORPH && eng==11) snprintf(msg,sizeof(msg),"%s %s",nm.c_str(),PlaitsVoice::ChipShapeName(nv)) ;
 		else snprintf(msg,sizeof(msg),"%s %d",nm.c_str(),nv) ;
 		View::SetNotification(msg) ;
 		envAudition() ;

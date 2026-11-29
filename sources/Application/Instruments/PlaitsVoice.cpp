@@ -56,6 +56,15 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 static const int offered[]={0,11,2,4,7,6,5,10,14} ;
 static const int offeredN=int(sizeof(offered)/sizeof(offered[0])) ;
 
+// chip: FORMA en cuatro escalones (como lo hace el motor)
+const char *PlaitsVoice::ChipShapeName(int v) {
+	static const char *n[4]={"12%","25%","50%","tri"} ;
+	int z=int(v/100.0f*0.995f*4.0f) ;
+	if (z<0) z=0 ;
+	if (z>3) z=3 ;
+	return n[z] ;
+}
+
 bool PlaitsVoice::Offered(int engine) {
 	for (int i=0;i<offeredN;i++) if (offered[i]==engine) return true ;
 	return false ;

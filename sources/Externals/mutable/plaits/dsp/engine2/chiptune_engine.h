@@ -34,6 +34,7 @@
 #include "plaits/dsp/engine2/arpeggiator.h"
 #include "plaits/dsp/oscillator/nes_triangle_oscillator.h"
 #include "plaits/dsp/oscillator/super_square_oscillator.h"
+#include "plaits/dsp/oscillator/variable_shape_oscillator.h"
 
 namespace plaits {
 
@@ -62,6 +63,9 @@ class ChiptuneEngine : public Engine {
  private:
   SuperSquareOscillator voice_[kChordNumVoices];
   NESTriangleOscillator<> bass_;
+  // trk2als: las formas de las consolas: pulso 12.5 / 25 / 50 % y triángulo
+  VariableShapeOscillator pulse_[2];
+  NESTriangleOscillator<> tri_[2];
   
   ChordBank chords_;
   Arpeggiator arpeggiator_;
