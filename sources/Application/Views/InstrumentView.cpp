@@ -175,6 +175,18 @@ public:
 	I_Instrument *inst_ ;
 } ;
 
+// trk2als: un campo que elige de una lista de arriba abajo (DESTINO):
+// ↑ sube en la lista, igual que en el dibujo
+class UIListField : public UIIntVarField {
+public:
+	UIListField(GUIPoint &p, Variable &v, const char *fmt, int lo, int hi) : UIIntVarField(p,v,fmt,lo,hi,1,1) {}
+	virtual void ProcessArrow(unsigned short mask) {
+		if (mask==EPBM_UP) mask=EPBM_DOWN ;
+		else if (mask==EPBM_DOWN) mask=EPBM_UP ;
+		UIIntVarField::ProcessArrow(mask) ;
+	}
+} ;
+
 // trk2als: el MODO del Sampler. A + ← → cambia de modo; en slice, A + ↑ ↓
 // elige cómo se rebana ahí mismo: 2, 4, 8 o a mano (lo último hacia arriba)
 class UIModeField : public UIIntVarField {
@@ -858,7 +870,7 @@ void InstrumentView::fillSampleParameters() {
 				v=instrument->FindVariable(SIP_M_DEST(k)) ;
 				if (v->GetInt()<1) v->SetInt(1,false) ;
 				int dk=v->GetInt() ;
-				ADD(new UIIntVarField(GAT(2),*v,"DESTINO: %d",1,MD_COUNT-1,1,1)) ;
+				ADD(new UIListField(GAT(2),*v,"DESTINO: %d",1,MD_COUNT-1)) ;
 				v=instrument->FindVariable(SIP_M_DAMT(k,dk)) ;   // la celda del destino que se ve
 				ADD(new UIIntVarField(GAT(3),*v,"CANTIDAD: %d",-100,100,1,10)) ;
 			} else if (!strcmp(pn,"MÁS") && !sfMode_ && mode==SM_SYNTH) {
