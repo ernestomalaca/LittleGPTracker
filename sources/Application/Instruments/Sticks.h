@@ -25,5 +25,7 @@ extern volatile int chanchoStickEpoch ;
 // suavizadas, una vez por bloque (las lee el audio: envíos y parámetros)
 extern volatile float chanchoStickSm[4] ;
 void chanchoStickAudioTick() ;   // (el mezclador, una vez por bloque)
+// mientras se elige a qué palanca va un parámetro, no mueven nada
+extern volatile bool chanchoStickPaused ;
 
 #endif

@@ -483,6 +483,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	modEdit_=false ; modSrc_=0 ; modBox_=0 ; modDrawAt_=0 ;
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
 	stickDrawAt_=0 ;
+	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	envFilter_=false ;
 	audAt_=0 ;
 	envSel_=0 ;
@@ -1447,6 +1448,30 @@ void InstrumentView::warpToNext(int offset) {
 static FourCC focusID(FieldView &fv) ;
 
 void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
+	// trk2als: mapear a una palanca: B deshace; A deja el mapeo
+	if (mapState_) {
+		if (!pressed) return ;
+		if (mask&EPBM_B) {
+			mapState_=0 ; chanchoStickPaused=false ;
+			DrawView() ;
+		} else if (mask==EPBM_A && mapState_==2 && current_ && current_->GetType()==IT_SAMPLE) {
+			SampleInstrument *si=(SampleInstrument *)current_ ;
+			si->StickSync() ;
+			const SampleInstrument::StickMap *mp ;
+			int n=si->StickMaps(mp) ;
+			SampleInstrument::StickMap all[SampleInstrument::STICK_MAPS] ;
+			int k=0 ;
+			for (int i=0;i<n;i++) if (!(mp[i].axis==mapAxis_ && mp[i].id==mapId_)) all[k++]=mp[i] ;   // (el mismo, otra vez: se rehace)
+			if (k<SampleInstrument::STICK_MAPS) {
+				all[k].axis=mapAxis_ ; all[k].id=mapId_ ; all[k].lo=mapLo_ ; all[k].hi=mapHi_ ; all[k].inv=false ;
+				k++ ;
+			}
+			si->StickSetMaps(all,k) ;
+			mapState_=0 ; chanchoStickPaused=false ;
+			DrawView() ;
+		}
+		return ;
+	}
 	// trk2als: Select tocado solo (sin nada más): de las cajas al dibujo y de
 	// regreso, como notas <-> curva en el clip
 	if (pressed) selTap_=(mask==EPBM_SELECT) ;
@@ -2021,6 +2046,7 @@ void InstrumentView::DrawView() {
         int H=(oneRow()?282:186)+8 ;
         (void)X ; (void)Y ; (void)W ; (void)H ;   // (los puntitos: ahora lo dice la fila de pestañas)
     }
+    if (mapState_) drawStickMapDialog() ;   // trk2als: mapear a una palanca
 } ;
 
 /************************************************************
@@ -3201,6 +3227,13 @@ void InstrumentView::AnimationUpdate() {
 	if (envOffAt_ && System::GetInstance()->GetClock()>=envOffAt_) envNoteOff() ;
 	if (!current_ || current_->GetType()!=IT_SAMPLE || HasModal()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
+	// trk2als: mapeando: la palanca que se mueva (la que más) y hacia dónde
+	if (mapState_) {
+		int best=-1 ; float bv=0.6f*chanchoStickSens ;   // (la sensibilidad ya viene aplicada)
+		for (int k=0;k<4;k++) { float a=chanchoStick[k]<0?-chanchoStick[k]:chanchoStick[k] ; if (a>bv) { bv=a ; best=k ; } }
+		if (best>=0 && (best!=mapAxis_ || mapState_!=2)) { mapAxis_=best ; mapState_=2 ; DrawView() ; }
+		return ;
+	}
 	// trk2als: las palancas: su dibujo en SINTE (unas 25 veces por segundo, no más)
 	if (isSynth() && chanchoStickTarget==(void *)(SampleInstrument *)current_) {
 		int now[4] ; bool moved=false ;
@@ -4714,9 +4747,93 @@ void InstrumentView::StickClick(int p,int track) {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	bool pads=isSynth() && gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
+	if (mapState_) return ;
 	if (pads && chanchoStickMode==0 && (chanchoStick[2*p]!=0 || chanchoStick[2*p+1]!=0)) {
 		si->StickFix(p,track) ;
 		DrawView() ;
+		return ;
+	}
+	// sin empujar: la caja donde estás (la iluminada: en el dibujo no es el
+	// foco de siempre), a la palanca que muevas
+	FourCC here=0 ;
+	if (drawEditing()) {
+		if (fadeEdit_) here=fadeSel_?SIP_S_FOUT:SIP_S_FIN ;
+		else if (envEdit_) here=envID(envSel_) ;
+		else if (filtEdit_) here=filtBox_ ;
+		else if (synthEdit_) here=synthBox_ ;
+		else if (outEdit_) here=outBox_ ;
+		else if (modEdit_) here=modBox_ ;
+	}
+	UIField *f=0 ;
+	if (here) {
+		IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+		for (it->Begin();!it->IsDone();it->Next()) {
+			UIField &g=it->CurrentItem() ;
+			if (!g.IsStatic() && ((UIIntVarField &)g).GetVariableID()==here) { f=&g ; break ; }
+		}
+	}
+	if (!f) f=GetFocus() ;
+	if (!f || f->IsStatic()) return ;
+	UIIntVarField &vf=(UIIntVarField &)*f ;
+	FourCC id=vf.GetVariableID() ;
+	if (modSrcOf(id)>=0) return ;   // (lo de MOD no: es otra fuente)
+	if (!si->FindVariable(id) || vf.Min()>=vf.Max()) return ;
+	mapId_=id ;
+	mapName_=stickParamName(si,id) ;
+	mapLo_=vf.Min() ; mapHi_=vf.Max() ;
+	if (id==(FourCC)SIP_S_FHZ && mapLo_<30) mapLo_=30 ;
+	mapAxis_=-1 ;
+	mapState_=1 ;
+	chanchoStickPaused=true ;
+	DrawView() ;
+}
+
+// las flechitas de un eje: ◀▶ o ▲▼
+void InstrumentView::stickArrows(int x,int y,bool horiz,GUIColor c) {
+	for (int i=0;i<9;i++) {
+		if (horiz) { FillRect(x+i,y-i,1,2*i+1,c) ; FillRect(x+28-i,y-i,1,2*i+1,c) ; }
+		else { FillRect(x-i,y+i,2*i+1,1,c) ; FillRect(x-i,y+28-i,2*i+1,1,c) ; }
+	}
+}
+
+void InstrumentView::drawStickMapDialog() {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor dim=Mix(bg,fg,50), faint=Mix(bg,fg,25) ;
+	const int x0=110, y0=80, x1=530, y1=300 ;
+	FillRect(x0+4,y0+4,x1-x0,y1-y0,Mix(bg,fg,40),10) ;
+	FillRect(x0,y0,x1-x0,y1-y0,bg,10) ;
+	FrameRect(x0,y0,x1-x0,y1-y0,fg,10,2) ;
+	DrawText(x0+24,y0+18,"palanca para",dim,1) ;
+	DrawText(x0+24+16*13,y0+14,mapName_.c_str(),fg,1) ;
+	const int cy=y0+112 ;
+	const int cx[2]={x0+130,x0+290} ;
+	const char *side[2]={"izq","der"} ;
+	for (int p=0;p<2;p++) {
+		bool sel=(mapState_==2 && mapAxis_/2==p) ;
+		GUIColor c=sel?fg:(mapState_==2?faint:dim) ;
+		FrameRect(cx[p]-30,cy-30,60,60,c,30,sel?3:2) ;
+		if (sel) {
+			bool horiz=(mapAxis_%2==0) ;
+			if (horiz) stickArrows(cx[p]-14,cy,true,fg) ;
+			else stickArrows(cx[p],cy-14,false,fg) ;
+		} else FillRect(cx[p]-8,cy-8,16,16,c,8) ;
+		DrawText(cx[p]-24,cy+38,side[p],c,1) ;
+	}
+	if (mapState_==1) {
+		DrawText(x0+24,y0+50,"mueve la palanca",fg,1) ;
+		DrawText(x0+24,y0+186,"B cancela",dim,1) ;
+	} else {
+		// lo que ese eje ya mueve, y el nuevo
+		SampleInstrument *si=(SampleInstrument *)current_ ;
+		const SampleInstrument::StickMap *mp ;
+		int n=si->StickMaps(mp) ;
+		std::string have ;
+		int cnt=0 ;
+		for (int i=0;i<n;i++) if (mp[i].axis==mapAxis_ && mp[i].id!=mapId_) { if (cnt++) have+=" " ; have+=stickParamName(si,mp[i].id) ; }
+		if (cnt>2) { char t[24] ; snprintf(t,sizeof(t),"%d mas",cnt) ; have=t ; }
+		std::string line=have.empty()?mapName_:have+" + "+mapName_ ;
+		DrawText(x0+24,y0+50,line.c_str(),fg,1) ;
+		DrawText(x0+24,y0+186,"A listo   B deshace",fg,1) ;
 	}
 }
 

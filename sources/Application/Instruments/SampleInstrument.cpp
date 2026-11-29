@@ -2100,6 +2100,7 @@ int chanchoStickSensPct() {
  ************************************************************/
 
 volatile float chanchoStickSm[4]={0,0,0,0} ;
+volatile bool chanchoStickPaused=false ;
 
 bool SampleInstrument::IsSynthMode() { return !zoned_ && GetSimpler(SIP_S_MODE)==SM_SYNTH ; }
 
@@ -2313,7 +2314,7 @@ void chanchoStickAudioTick() {
 	epoch=chanchoStickEpoch ;
 	float s[4] ;
 	for (int k=0;k<4;k++) {
-		float t=(chanchoStickMode==0)?chanchoStick[k]:0.0f ;
+		float t=(chanchoStickMode==0 && !chanchoStickPaused)?chanchoStick[k]:0.0f ;
 		float m=chanchoStickSm[k] ;
 		if (snap || !(m>=-1.01f && m<=1.01f)) m=t ;
 		m+=(t-m)*0.35f ;

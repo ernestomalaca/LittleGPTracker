@@ -322,6 +322,7 @@ bool InstrumentPresets::Load(SampleInstrument *instr, const std::string &name) {
 		for (int d = 1; d < MD_COUNT; d++) instr->FindVariable(SIP_M_DAMT(k, d))->Reset() ;
 	}
 	instr->FindVariable(SIP_S_SDET)->Reset() ;
+	instr->FindVariable(SIP_P_MAP)->SetString("") ;   // trk2als: palancas: las de fábrica si el preset no trae
 	// luego todos los parámetros (los que este instrumento conozca)
 	bool newFilter = false ;
 	for (TiXmlElement *p = data->FirstChildElement("PARAM"); p; p = p->NextSiblingElement("PARAM")) {

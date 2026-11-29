@@ -173,7 +173,13 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	std::string stickParamValue(SampleInstrument *si,FourCC id,int v) ;
 public:
 	void StickClick(int p,int track) ;   // trk2als: el clic de una palanca (lo manda AppWindow)
-private:          // "se quedan": lo que falta para el siguiente paso
+private:
+	// trk2als: el diálogo de mapear: 0 nada, 1 esperando la palanca, 2 confirmar
+	int mapState_, mapAxis_, mapLo_, mapHi_ ;
+	FourCC mapId_ ;
+	std::string mapName_ ;
+	void drawStickMapDialog() ;
+	void stickArrows(int x,int y,bool horiz,GUIColor c) ;          // "se quedan": lo que falta para el siguiente paso
 	int drawColumn(int *pg,int *kd,int &cur) ;
 	void drawColumnHint(int X,int Y,int W,int H) ;
 	void drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) ;
