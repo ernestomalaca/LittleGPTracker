@@ -2129,12 +2129,14 @@ int SampleInstrument::StickBase(FourCC id) {
 static void stickFactory(SampleInstrument *si,std::vector<SampleInstrument::StickMap> &v) {
 	SampleInstrument::StickMap m ;
 	m.inv=false ;
+	m.min=0 ; m.max=100 ;
 	if (si->IsSynthMode()) {
 		m.axis=0 ; m.id=SIP_S_SHARM ; m.lo=0 ; m.hi=100 ; v.push_back(m) ;
 		m.axis=1 ; m.id=SIP_S_STIMB ; v.push_back(m) ;
 		m.axis=2 ; m.id=SIP_S_SMORPH ; v.push_back(m) ;
 	}
-	m.axis=3 ; m.id=SIP_S_FHZ ; m.lo=30 ; m.hi=22000 ; v.push_back(m) ;
+	m.axis=3 ; m.id=SIP_S_FHZ ; m.lo=30 ; m.hi=22000 ; m.min=30 ; m.max=22000 ; v.push_back(m) ;
+	m.min=0 ; m.max=100 ;
 	m.axis=1 ; m.id=SIP_P_SEND1 ; m.lo=0 ; m.hi=70 ; v.push_back(m) ;
 	m.axis=3 ; m.id=SIP_P_SEND0 ; m.lo=0 ; m.hi=70 ; v.push_back(m) ;
 }
@@ -2154,10 +2156,13 @@ void SampleInstrument::StickSync() {
 	else {
 		const char *p=src ;
 		while (*p) {
-			int ax=0,lo=0,hi=0,inv=0 ; char id[5]={0,0,0,0,0} ;
-			if (sscanf(p,"%d,%4c,%d,%d,%d",&ax,id,&lo,&hi,&inv)==5 && ax>=0 && ax<4) {
+			int ax=0,lo=0,hi=0,inv=0,mn=0,mx=0 ; char id[5]={0,0,0,0,0} ;
+			int got=sscanf(p,"%d,%4c,%d,%d,%d,%d,%d",&ax,id,&lo,&hi,&inv,&mn,&mx) ;
+			if (got>=5 && ax>=0 && ax<4) {
 				StickMap m ;
 				m.axis=ax ; m.id=MAKE_FOURCC(id[0],id[1],id[2],id[3]) ; m.lo=lo ; m.hi=hi ; m.inv=inv!=0 ;
+				if (got<7 || mn>=mx) { mn=lo<hi?lo:hi ; mx=lo<hi?hi:lo ; }
+				m.min=mn ; m.max=mx ;
 				v.push_back(m) ;
 			}
 			const char *q=strchr(p,';') ;
@@ -2185,8 +2190,8 @@ void SampleInstrument::StickSetMaps(const StickMap *m,int n) {
 	for (int i=0;i<n;i++) {
 		char b[48] ;
 		FourCC id=m[i].id ;
-		snprintf(b,sizeof(b),"%d,%c%c%c%c,%d,%d,%d;",m[i].axis,char(id&0xFF),char((id>>8)&0xFF),char((id>>16)&0xFF),char((id>>24)&0xFF),
-		         m[i].lo,m[i].hi,m[i].inv?1:0) ;
+		snprintf(b,sizeof(b),"%d,%c%c%c%c,%d,%d,%d,%d,%d;",m[i].axis,char(id&0xFF),char((id>>8)&0xFF),char((id>>16)&0xFF),char((id>>24)&0xFF),
+		         m[i].lo,m[i].hi,m[i].inv?1:0,m[i].min,m[i].max) ;
 		out+=b ;
 	}
 	Variable *var=FindVariable(SIP_P_MAP) ;

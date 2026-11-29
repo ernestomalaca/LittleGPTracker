@@ -133,7 +133,7 @@ private:
 	// ella (en los dibujos). Se apagan en el menú (ATAJOS=NO en config.xml)
 	const char *boxGesture(FourCC id) ;
 	int drawGesture(int xr,int cy,const char *g,GUIColor c,GUIColor bg) ;
-	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ || modEdit_ ; }
+	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ || modEdit_ || palEdit_ ; }
 	bool zoneEdit_ ;    // trk2als: multicapa (.sf2): parado en el mapa de zonas
 	int zoneSel_ ;      // la zona elegida
 	bool processZoneEdit(unsigned short mask,bool pressed) ;
@@ -175,6 +175,17 @@ public:
 	void StickClick(int p,int track) ;   // trk2als: el clic de una palanca (lo manda AppWindow)
 private:
 	// trk2als: el diálogo de mapear: 0 nada, 1 esperando la palanca, 2 confirmar
+	// trk2als: PALANCAS: la lista de mapeos (L / R el renglón en su dibujo)
+	bool palEdit_ ;
+	int palRow_ ;
+	FourCC palBox_ ;
+	Variable *palVar_[4] ;   // EJE · DESDE · HASTA · INVIERTE del renglón elegido
+	bool palLoad(SampleInstrument *si) ;
+	bool processPalEdit(unsigned short mask,bool pressed) ;
+	void drawStickList(SampleInstrument *si,int X,int Y,int W,int H) ;
+public:
+	void PalWrite() ;   // (las cajas de PALANCAS escriben en el mapeo)
+private:
 	int mapState_, mapAxis_, mapLo_, mapHi_ ;
 	FourCC mapId_ ;
 	std::string mapName_ ;

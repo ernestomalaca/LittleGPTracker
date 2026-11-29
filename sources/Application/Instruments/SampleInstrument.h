@@ -249,7 +249,7 @@ public:
        }
        void ClearAutomated(FourCC id) { autoOn_[simplerSlot(id)]=false ; }
        // trk2als: las palancas (ver Sticks.h)
-       struct StickMap { int axis ; FourCC id ; int lo, hi ; bool inv ; } ;
+       struct StickMap { int axis ; FourCC id ; int lo, hi ; bool inv ; int min, max ; } ;   // (min / max: hasta dónde puede ir el parámetro)
        enum { STICK_MAPS=12 } ;
        void StickSync() ;                          // (interfaz) relee los mapeos si cambiaron
        int StickMaps(const StickMap *&m) ;         // los vigentes

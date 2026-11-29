@@ -178,6 +178,36 @@ public:
 	I_Instrument *inst_ ;
 } ;
 
+// trk2als: PALANCAS: las cajas del renglón elegido (no son del instrumento)
+#define PAL_EJE MAKE_FOURCC('Q','P','E','J')
+#define PAL_LO  MAKE_FOURCC('Q','P','L','O')
+#define PAL_HI  MAKE_FOURCC('Q','P','H','I')
+#define PAL_INV MAKE_FOURCC('Q','P','I','N')
+class UIPalField : public UIIntVarField {
+public:
+	UIPalField(GUIPoint &p,Variable &v,const char *fmt,int lo,int hi,InstrumentView *iv,bool lg=false)
+	  : UIIntVarField(p,v,fmt,lo,hi,1,1), iv_(iv), log_(lg) {
+		int r=hi-lo ;
+		xOffset_=r>=200?r/100:1 ;
+		yOffset_=r>=20?r/10:1 ;
+	}
+	virtual void ProcessArrow(unsigned short mask) {
+		if (log_ && (mask==EPBM_LEFT || mask==EPBM_RIGHT || mask==EPBM_UP || mask==EPBM_DOWN)) {
+			int was=src_.GetInt() ;
+			float f=(mask==EPBM_RIGHT)?1.0595f:(mask==EPBM_LEFT)?0.9439f:(mask==EPBM_UP)?2.0f:0.5f ;
+			int n=int(was*f+0.5f) ;
+			if (n==was) n+=(mask==EPBM_RIGHT || mask==EPBM_UP)?1:-1 ;
+			if (n<min_) n=min_ ;
+			if (n>max_) n=max_ ;
+			src_.SetInt(n) ;
+		} else UIIntVarField::ProcessArrow(mask) ;
+		if (iv_) iv_->PalWrite() ;
+	}
+private:
+	InstrumentView *iv_ ;
+	bool log_ ;
+} ;
+
 // trk2als: un campo que elige de una lista de arriba abajo (DESTINO):
 // ↑ sube en la lista, igual que en el dibujo
 class UIListField : public UIIntVarField {
@@ -484,6 +514,11 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
 	stickDrawAt_=0 ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
+	palEdit_=false ; palRow_=0 ; palBox_=0 ;
+	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
+	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
+	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
+	palVar_[3]=new Variable("p invierte",PAL_INV,0) ;
 	envFilter_=false ;
 	audAt_=0 ;
 	envSel_=0 ;
@@ -797,6 +832,7 @@ void InstrumentView::fillSampleParameters() {
 			else pageName_[pageCount_++]="SAMPLER" ;
 			pageName_[pageCount_++]="FILTRO" ;
 			if (!sfMode_ && mode==SM_SYNTH) pageName_[pageCount_++]="MOD" ;   // trk2als: el sinte: sus modulaciones
+			if (!sfMode_ && mode==SM_SYNTH) pageName_[pageCount_++]="PALANCAS" ;   // trk2als: lo que mueven las palancas
 			if (sfMode_) pageName_[pageCount_++]="SAMPLER" ;
 			else pageName_[pageCount_++]="MÁS" ;
 			int &pg=page_[1] ;
@@ -879,6 +915,18 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIListField(GAT(2),*v,"DESTINO: %d",1,MD_COUNT-1)) ;
 				v=instrument->FindVariable(SIP_M_DAMT(k,dk)) ;   // la celda del destino que se ve
 				ADD(new UIIntVarField(GAT(3),*v,"CANTIDAD: %d",-100,100,1,10)) ;
+			} else if (!strcmp(pn,"PALANCAS") && !sfMode_ && mode==SM_SYNTH) {
+				// trk2als: el renglón elegido: EJE · DESDE · HASTA · INVIERTE
+				if (palLoad(instrument)) {
+					const SampleInstrument::StickMap *mp ;
+					instrument->StickMaps(mp) ;
+					const SampleInstrument::StickMap &m=mp[palRow_] ;
+					bool lg=SampleInstrument::StickIsLog(m.id) ;
+					ADD(new UIPalField(GAT(0),*palVar_[0],"EJE: %d",0,3,this)) ;
+					ADD(new UIPalField(GAT(1),*palVar_[1],"DESDE: %d",m.min,m.max,this,lg)) ;
+					ADD(new UIPalField(GAT(2),*palVar_[2],"HASTA: %d",m.min,m.max,this,lg)) ;
+					ADD(new UIPalField(GAT(3),*palVar_[3],"INVIERTE: %d",0,1,this)) ;
+				}
 			} else if (!strcmp(pn,"MÁS") && !sfMode_ && mode==SM_SYNTH) {
 				// el sinte, MÁS: arriba lo que se mueve en su dibujo (cómo sale);
 				// abajito guardar
@@ -1464,6 +1512,7 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 			for (int i=0;i<n;i++) if (!(mp[i].axis==mapAxis_ && mp[i].id==mapId_)) all[k++]=mp[i] ;   // (el mismo, otra vez: se rehace)
 			if (k<SampleInstrument::STICK_MAPS) {
 				all[k].axis=mapAxis_ ; all[k].id=mapId_ ; all[k].lo=mapLo_ ; all[k].hi=mapHi_ ; all[k].inv=false ;
+				all[k].min=mapLo_ ; all[k].max=mapHi_ ;
 				k++ ;
 			}
 			si->StickSetMaps(all,k) ;
@@ -1568,6 +1617,7 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	if (synthEdit_ && processSynthEdit(mask,pressed)) return ;
 	if (outEdit_ && processOutEdit(mask,pressed)) return ;
 	if (modEdit_ && processModEdit(mask,pressed)) return ;
+	if (palEdit_ && processPalEdit(mask,pressed)) return ;
 	if (envEdit_ && processEnvEdit(mask,pressed)) return ;
 	// A + gatillo L: la curva de este parámetro en el clip (si no se
 	// automatiza, o no hay clip, no pasa nada)
@@ -2189,6 +2239,7 @@ void InstrumentView::drawGrid() {
 			else if (colKd[k]==3) nm[k]="ENV VOLUMEN" ;
 			else if (colKd[k]==4) nm[k]="MÁS" ;
 			else if (colKd[k]==5) nm[k]="MOD" ;
+			else if (colKd[k]==6) nm[k]="PALANCAS" ;
 			else if (colKd[k]==1) nm[k]="FILTRO" ;
 			else if (!strcmp(pn,"FILTRO")) nm[k]="ENV FILTRO" ;
 			else if (sfMode_ && !strcmp(pn,"SAMPLER")) nm[k]="ZONAS" ;
@@ -2280,7 +2331,15 @@ void InstrumentView::drawGrid() {
 			FourCC id=vf.GetVariableID() ;
 			int iv=vf.GetVariable().GetInt() ;
 			char b[24] ;
-			if ((id==SIP_S_SHARM || id==SIP_S_STIMB || id==SIP_S_SMORPH) && isSynth()) {
+			if (id==(FourCC)PAL_EJE || id==(FourCC)PAL_LO || id==(FourCC)PAL_HI || id==(FourCC)PAL_INV) {
+				// trk2als: PALANCAS: en su idioma
+				static const char *an[4]={"izq X","izq Y","der X","der Y"} ;
+				const SampleInstrument::StickMap *mp ;
+				int nm=((SampleInstrument *)current_)->StickMaps(mp) ;
+				if (id==(FourCC)PAL_EJE) value=an[iv&3] ;
+				else if (id==(FourCC)PAL_INV) value=iv?"sí":"no" ;
+				else if (palRow_>=0 && palRow_<nm) value=stickParamValue((SampleInstrument *)current_,mp[palRow_].id,iv) ;
+			} else if ((id==SIP_S_SHARM || id==SIP_S_STIMB || id==SIP_S_SMORPH) && isSynth()) {
 				// el sinte: cada motor nombra sus macros a su manera
 				int eng=current_->FindVariable(SIP_S_SENG)->GetInt() ;
 				name=PlaitsVoice::MacroName(eng,id==SIP_S_SHARM?0:id==SIP_S_STIMB?1:2) ;
@@ -2339,6 +2398,7 @@ void InstrumentView::drawGrid() {
 		if (synthEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==synthBox_ ;
 		if (outEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==outBox_ ;
 		if (modEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==modBox_ ;
+		if (palEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==palBox_ ;
 		bool here=drawEditing()?flagBox:(&f==focus) ;
 		bool moving=here && aHeld && !f.IsStatic() ;
 		GUIColor box=moving?fg:card, ink=moving?bg:fg, soft=Mix(box,ink,55) ;
@@ -2352,6 +2412,7 @@ void InstrumentView::drawGrid() {
 			else if (synthEdit_) off=!(bid==SIP_S_SENG || bid==SIP_S_SHARM || bid==SIP_S_STIMB || bid==SIP_S_SMORPH || bid==SIP_S_SDET) ;
 			else if (outEdit_) off=!(bid==SIP_S_VOL || bid==SIP_S_PAN || bid==SIP_S_TRANSP || bid==SIP_S_POLY) ;
 			else if (modEdit_) off=false ;   // (las cuatro de la fuente se mueven ahí)
+			else if (palEdit_) off=false ;   // (las cuatro del renglón se mueven ahí)
 			else off=!(bid==envID(0) || bid==envID(1) || bid==envID(2) || bid==envID(3) || (bid==SIP_S_SCOLOR && envID(4)==SIP_S_SCOLOR)) ;
 			if (off) { ink=Mix(bg,fg,45) ; soft=Mix(bg,fg,32) ; }   // se leen, pero en gris (como las del kit)
 		}
@@ -2478,6 +2539,13 @@ const char *InstrumentView::boxGesture(FourCC id) {
 		if (id==SIP_S_POLY) return "LR" ;
 		return 0 ;
 	}
+	if (palEdit_) {   // PALANCAS: ← → hasta, A + ← → desde, A + ↑ ↓ el eje, X + ← → invierte
+		if (id==(FourCC)PAL_HI) return "<>" ;
+		if (id==(FourCC)PAL_LO) return "A<>" ;
+		if (id==(FourCC)PAL_EJE) return "A^v" ;
+		if (id==(FourCC)PAL_INV) return "X<>" ;
+		return 0 ;
+	}
 	if (modEdit_) {   // MOD: X la forma, A + ← → el ritmo, A + ↑ ↓ el destino, ← → cuánto
 		int k=modSrc_ ;
 		if (id==(FourCC)SIP_M_SHAPE(k)) return "X<>" ;
@@ -2599,6 +2667,8 @@ void InstrumentView::drawWaveform() {
 			gh="<>:de zona en zona (suena);A:tocarla otra vez;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (synthEdit_) {
 			gh="L/R:otro motor;<>:timbre;A+<>:morph;A+^v:armonia;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
+		} else if (palEdit_) {
+			gh="L/R:otro renglón;<>:hasta;A+<>:desde;A+^v:otra palanca o eje;X+<>:invierte;B+A:quita el mapeo;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (modEdit_) {
 			gh="L/R:otra fuente;<>:cantidad;A+<>:ritmo;A+^v:destino;B+A:quitar ese destino;X+<>:forma;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (outEdit_) {
@@ -2672,6 +2742,10 @@ void InstrumentView::drawWaveformBody() {
 	}
 	if (isSynth() && gridMode_ && outEdit_) {
 		drawSynthOut(si,X,Y,W,H) ;
+		return ;
+	}
+	if (isSynth() && gridMode_ && !strcmp(pageName_[page_[1]],"PALANCAS")) {   // trk2als: PALANCAS
+		drawStickList(si,X,Y,W,H) ;
 		return ;
 	}
 	if (isSynth() && gridMode_ && !strcmp(pageName_[page_[1]],"MOD")) {   // trk2als: MOD
@@ -3731,7 +3805,7 @@ bool InstrumentView::processFadeEdit(unsigned short mask,bool pressed) {
 void InstrumentView::OnFocus() {
 	fadeEdit_=false ;
 	envNoteOff() ;
-	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ;
+	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ;
 	bool fromCurve=(viewData_->curveFocus_!=0) ;
 	if (viewData_->curveFocus_) {   // vuelve de su curva: el foco en ese parámetro
 		lastFocusID_=viewData_->curveFocus_ ;
@@ -3945,7 +4019,7 @@ void InstrumentView::enterWaveEdit(bool play) {
 void InstrumentView::toggleDraw() {
 	if (waveEdit_) { exitWaveEdit() ; return ; }
 	if (fadeEdit_) { fadeEdit_=false ; return ; }
-	if (envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ || modEdit_) { envNoteOff() ; envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; return ; }
+	if (envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ || modEdit_ || palEdit_) { envNoteOff() ; envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ; return ; }
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	if (kitMode_ && gridMode_) {   // kit, pestaña PAD: las cajas del pad <-> los pads
@@ -3973,6 +4047,11 @@ void InstrumentView::toggleDraw() {
 	}
 	if (!strcmp(pageName_[page_[1]],"MÁS") && isSynth()) {   // el sinte: cómo sale
 		outEdit_=true ;
+		return ;
+	}
+	if (!strcmp(pageName_[page_[1]],"PALANCAS") && isSynth()) {   // el sinte: sus palancas
+		palEdit_=true ;
+		if (!palBox_) palBox_=PAL_HI ;
 		return ;
 	}
 	if (!strcmp(pageName_[page_[1]],"MOD") && isSynth()) {   // el sinte: sus modulaciones
@@ -4016,6 +4095,9 @@ int InstrumentView::drawColumn(int *pg,int *kd,int &cur) {
 		} else if (!strcmp(pn,"MOD") && isSynth()) {   // el sinte: sus modulaciones
 			if (here && modEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=5 ;
+		} else if (!strcmp(pn,"PALANCAS") && isSynth()) {   // el sinte: lo que mueven las palancas
+			if (here && palEdit_) cur=n ;
+			pg[n]=i ; kd[n++]=6 ;
 		} else if (!strcmp(pn,"MÁS") && isSynth()) {   // el sinte: cómo sale (al final)
 			if (here && outEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=4 ;
@@ -4064,7 +4146,7 @@ void InstrumentView::hopDrawing(int dir) {
 	int t=cur+dir ;
 	if (waveEdit_) exitWaveEdit() ;
 	envNoteOff() ;
-	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ;
+	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ;
 	fadeEdit_=false ;
 	if (page_[1]!=pg[t]) {
 		page_[1]=pg[t] ;
@@ -4073,6 +4155,7 @@ void InstrumentView::hopDrawing(int dir) {
 	}
 	if (kd[t]==3) { envEdit_=true ; envFilter_=false ; envSel_=0 ; }
 	else if (kd[t]==4) outEdit_=true ;
+	else if (kd[t]==6) { palEdit_=true ; if (!palBox_) palBox_=PAL_HI ; }
 	else if (kd[t]==5) { modEdit_=true ; if (!modBox_) modBox_=SIP_M_DAMT(modSrc_,((SampleInstrument *)current_)->GetSimpler(SIP_M_DEST(modSrc_))) ; }
 	else if (!strcmp(pageName_[pg[t]],"FILTRO")) {
 		if (kd[t]==1) { filtEdit_=true ; filtBox_=SIP_S_FHZ ; }
@@ -4786,6 +4869,171 @@ void InstrumentView::StickClick(int p,int track) {
 	mapState_=1 ;
 	chanchoStickPaused=true ;
 	DrawView() ;
+}
+
+// trk2als: PALANCAS: el renglón elegido a sus cajas (false si no hay mapeos)
+bool InstrumentView::palLoad(SampleInstrument *si) {
+	si->StickSync() ;
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	if (n<=0) { palRow_=-1 ; return false ; }
+	if (palRow_<0) palRow_=0 ;
+	if (palRow_>=n) palRow_=n-1 ;
+	const SampleInstrument::StickMap &m=mp[palRow_] ;
+	palVar_[0]->SetInt(m.axis,false) ;
+	palVar_[1]->SetInt(m.lo,false) ;
+	palVar_[2]->SetInt(m.hi,false) ;
+	palVar_[3]->SetInt(m.inv?1:0,false) ;
+	return true ;
+}
+
+// las cajas del renglón, de vuelta al mapeo
+void InstrumentView::PalWrite() {
+	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	si->StickSync() ;
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	if (palRow_<0 || palRow_>=n) return ;
+	SampleInstrument::StickMap all[SampleInstrument::STICK_MAPS] ;
+	for (int i=0;i<n;i++) all[i]=mp[i] ;
+	SampleInstrument::StickMap &m=all[palRow_] ;
+	m.axis=palVar_[0]->GetInt()&3 ;
+	m.lo=palVar_[1]->GetInt() ;
+	m.hi=palVar_[2]->GetInt() ;
+	m.inv=palVar_[3]->GetInt()!=0 ;
+	si->StickSetMaps(all,n) ;
+	isDirty_=true ;
+}
+
+// en su dibujo: L / R el renglón; ← → hasta; A + ← → desde; A + ↑ ↓ el eje;
+// X + ← → invierte; B + A quita el mapeo
+bool InstrumentView::processPalEdit(unsigned short mask,bool pressed) {
+	if (!isSynth() || !gridMode_) { palEdit_=false ; return false ; }
+	const unsigned short arrows=EPBM_UP|EPBM_DOWN|EPBM_LEFT|EPBM_RIGHT ;
+	if ((mask&(EPBM_SELECT|EPBM_R)) && (mask&arrows) && !(mask&EPBM_B)) { palEdit_=false ; return false ; }
+	if (mask&EPBM_SELECT) return false ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	si->StickSync() ;
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	char msg[64] ;
+	if (!pressed) {
+		if (pageTap_ && mask==0) {   // L o R solos: el renglón de arriba / abajo
+			int t=palRow_+pageTap_ ;
+			if (t>=n) t=n-1 ;
+			if (t<0) t=0 ;
+			if (n>0 && t!=palRow_) {
+				palRow_=t ;
+				onInstrumentChange() ;
+				View::SetNotification(stickParamName(si,mp[t].id).c_str()) ;
+			}
+			pageTap_=0 ;
+		}
+		isDirty_=true ;
+		return true ;
+	}
+	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
+	isDirty_=true ;
+	if (mask==EPBM_UP || mask==EPBM_DOWN) { hopDrawing(mask==EPBM_DOWN?1:-1) ; return true ; }
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; return true ; }
+	if (n<=0 || palRow_<0 || palRow_>=n) return true ;
+	if (mask==(EPBM_B|EPBM_A)) {   // B + A: quita este mapeo
+		std::string nm=stickParamName(si,mp[palRow_].id) ;
+		SampleInstrument::StickMap all[SampleInstrument::STICK_MAPS] ;
+		int k=0 ;
+		for (int i=0;i<n;i++) if (i!=palRow_) all[k++]=mp[i] ;
+		si->StickSetMaps(all,k) ;
+		if (palRow_>=k) palRow_=k-1 ;
+		onInstrumentChange() ;
+		snprintf(msg,sizeof(msg),"%s: sin palanca",nm.c_str()) ;
+		View::SetNotification(msg) ;
+		return true ;
+	}
+	FourCC id=0 ;
+	unsigned short arrow=0 ;
+	if (mask==EPBM_LEFT || mask==EPBM_RIGHT) { id=PAL_HI ; arrow=(drawRep_>=4)?((mask==EPBM_RIGHT)?EPBM_UP:EPBM_DOWN):mask ; }
+	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT))) {
+		id=PAL_LO ;
+		bool r=(mask&EPBM_RIGHT)!=0 ;
+		arrow=(drawRep_>=4)?(r?EPBM_UP:EPBM_DOWN):(r?EPBM_RIGHT:EPBM_LEFT) ;
+	} else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_UP|EPBM_DOWN))) {
+		if (drawRep_>0 && drawRep_%3) return true ;
+		int a=(palVar_[0]->GetInt()+((mask&EPBM_UP)?3:1))&3 ;
+		palVar_[0]->SetInt(a) ;
+		PalWrite() ;
+		palBox_=PAL_EJE ;
+		static const char *an[4]={"izq X","izq Y","der X","der Y"} ;
+		View::SetNotification(an[a]) ;
+		return true ;
+	} else if ((mask&EPBM_X) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT))) {
+		if (drawRep_>0) return true ;
+		palVar_[3]->SetInt(palVar_[3]->GetInt()?0:1) ;
+		PalWrite() ;
+		palBox_=PAL_INV ;
+		View::SetNotification(palVar_[3]->GetInt()?"invertida":"sin invertir") ;
+		return true ;
+	}
+	if (!id) return true ;
+	// por su caja: mismos pasos (y en octavas la frecuencia)
+	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		UIField &f=it->CurrentItem() ;
+		if (!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==id) { ((UIIntVarField &)f).ProcessArrow(arrow) ; break ; }
+	}
+	palBox_=id ;
+	snprintf(msg,sizeof(msg),"%s %s",id==(FourCC)PAL_HI?"hasta":"desde",
+	         stickParamValue(si,mp[palRow_].id,palVar_[id==(FourCC)PAL_HI?2:1]->GetInt()).c_str()) ;
+	View::SetNotification(msg) ;
+	return true ;
+}
+
+// la lista: un renglón por mapeo, en el orden en que se hicieron
+void InstrumentView::drawStickList(SampleInstrument *si,int X,int Y,int W,int H) {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor dim=Mix(bg,fg,50) ;
+	si->StickSync() ;
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	DrawText(X+8,Y+6,"PALANCAS",dim,1) ;
+	if (n<=0) {
+		DrawText(X+8,Y+60,"sin mapeos",fg,1) ;
+		DrawText(X+8,Y+92,"clic de una palanca sobre una caja",dim,1) ;
+		return ;
+	}
+	int track=-1 ;
+	for (int k=0;k<SONG_CHANNEL_COUNT;k++)
+		if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_) { track=k ; break ; }
+	(void)track ;
+	const int RH=38, top=Y+38 ;
+	int vis=(H-40)/RH ;
+	int sel=(palRow_<0)?0:(palRow_>=n?n-1:palRow_) ;
+	int first=sel-vis/2 ;
+	if (first>n-vis) first=n-vis ;
+	if (first<0) first=0 ;
+	for (int i=first;i<n && i<first+vis;i++) {
+		int y=top+(i-first)*RH ;
+		bool on=(i==sel) && palEdit_ ;
+		bool cur=(i==sel) ;
+		GUIColor c=on?bg:fg, cd=on?Mix(fg,bg,55):dim ;
+		if (on) FillRect(X,y-6,W,RH-4,fg,6) ;
+		else if (cur) FrameRect(X,y-6,W,RH-4,fg,6,2) ;
+		const SampleInstrument::StickMap &m=mp[i] ;
+		// la palanquita con su eje
+		int cx=X+22, cy=y+12 ;
+		FrameRect(cx-12,cy-12,24,24,c,12,2) ;
+		if (m.axis%2==0) FillRect(cx-7,cy-1,14,3,c) ;
+		else FillRect(cx-1,cy-7,3,14,c) ;
+		DrawText(X+42,y+2,m.axis<2?"izq":"der",c,1) ;
+		DrawText(X+104,y+2,stickParamName(si,m.id).c_str(),c,1) ;
+		std::string a=stickParamValue(si,m.id,m.lo), b=stickParamValue(si,m.id,m.hi) ;
+		DrawText(X+300,y+2,a.c_str(),cd,1) ;
+		int ax=X+300+16*int(a.size())+10 ;
+		FillRect(ax,y+11,14,2,cd) ;
+		for (int r=0;r<4;r++) FillRect(ax+14+r,y+8+r,1,8-2*r,cd) ;
+		DrawText(ax+28,y+2,b.c_str(),c,1) ;
+		if (m.inv) DrawText(X+W-64,y+2,"inv",c,1) ;
+	}
 }
 
 // las flechitas de un eje: ◀▶ o ▲▼
