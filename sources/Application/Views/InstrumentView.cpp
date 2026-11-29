@@ -139,26 +139,6 @@ private:
 	Variable &count_ ;
 } ;
 
-// trk2als: ARMONIA del sinte. En analogo va por pasos musicales (-5..+5:
-// unísono, coro, quinta, octava...): cada flecha brinca un paso
-class UIHarmField : public UIIntVarField {
-public:
-	UIHarmField(GUIPoint &p, Variable &v, I_Instrument *inst) :
-		UIIntVarField(p,v,"ARMONIA: %d",0,100,1,10), inst_(inst) {}
-	virtual void ProcessArrow(unsigned short mask) {
-		Variable *e=inst_->FindVariable(SIP_S_SENG) ;
-		if (!e || e->GetInt()!=0) { UIIntVarField::ProcessArrow(mask) ; return ; }
-		int k=PlaitsVoice::AnalogStep(src_.GetInt()/100.0f) ;
-		if (mask==EPBM_RIGHT || mask==EPBM_UP) k++ ;
-		else if (mask==EPBM_LEFT || mask==EPBM_DOWN) k-- ;
-		if (k<-5) k=-5 ;
-		if (k>5) k=5 ;
-		src_.SetInt(50+10*k) ;
-	}
-private:
-	I_Instrument *inst_ ;
-} ;
-
 // trk2als: el MODO del Sampler. A + ← → cambia de modo; en slice, A + ↑ ↓
 // elige cómo se rebana ahí mismo: 2, 4, 8 o a mano (lo último hacia arriba)
 class UIModeField : public UIIntVarField {
@@ -449,7 +429,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	envEdit_=false ; filtEdit_=false ;
 	synthEdit_=false ; synthBox_=SIP_S_STIMB ;
 	envFilter_=false ;
-	audAt_=0 ; harmAt_=0 ;
+	audAt_=0 ;
 	envSel_=0 ;
 	envOffAt_=0 ;
 	envCh_=0 ;
@@ -778,7 +758,7 @@ void InstrumentView::fillSampleParameters() {
 				v=instrument->FindVariable(SIP_S_SENG) ;
 				ADD(new UIIntVarField(GAT(0),*v,"MOTOR: %d",0,PlaitsVoice::ENGINES-1,1,4)) ;
 				v=instrument->FindVariable(SIP_S_SHARM) ;
-				ADD(new UIHarmField(GAT(1),*v,instrument)) ;
+				ADD(new UIIntVarField(GAT(1),*v,"ARMONIA: %d",0,100,1,10)) ;
 				v=instrument->FindVariable(SIP_S_STIMB) ;
 				ADD(new UIIntVarField(GAT(2),*v,"TIMBRE: %d",0,100,1,10)) ;
 				v=instrument->FindVariable(SIP_S_SMORPH) ;
@@ -829,7 +809,7 @@ void InstrumentView::fillSampleParameters() {
 					int rg=(mode==SM_CLASSIC || mode==SM_ONESHOT || mode==SM_SYNTH)?8:4 ;
 					if (mode==SM_SYNTH) {   // el sinte: sus tres macros (no hay región)
 						v=instrument->FindVariable(SIP_S_SHARM) ;
-						ADD(new UIHarmField(GAT(rg),*v,instrument)) ;
+						ADD(new UIIntVarField(GAT(rg),*v,"ARMONIA: %d",0,100,1,10)) ;
 						v=instrument->FindVariable(SIP_S_STIMB) ;
 						ADD(new UIIntVarField(GAT(rg+1),*v,"TIMBRE: %d",0,100,1,10)) ;
 						v=instrument->FindVariable(SIP_S_SMORPH) ;
@@ -1885,6 +1865,11 @@ void InstrumentView::DrawView() {
         }
     }
     drawWaveform() ; // trk2als
+    if (gridMode_ && drawEditing() && !kitMode_ && !audioMode_ && current_ && current_->GetType()==IT_SAMPLE) {
+        const int X=8, Y=44, W=WF_BARS*8+16 ;
+        int H=(oneRow()?282:186)+8 ;
+        drawColumnHint(X,Y,W,H) ;
+    }
 } ;
 
 /************************************************************
@@ -2067,9 +2052,14 @@ void InstrumentView::drawGrid() {
 			FourCC id=vf.GetVariableID() ;
 			int iv=vf.GetVariable().GetInt() ;
 			char b[24] ;
-			if (id==SIP_S_SHARM && current_->FindVariable(SIP_S_SENG)->GetInt()==0) {
-				snprintf(b,sizeof(b),"%+d",PlaitsVoice::AnalogStep(iv/100.0f)) ;   // analogo: por pasos
-				value=b ;
+			if ((id==SIP_S_SHARM || id==SIP_S_STIMB || id==SIP_S_SMORPH) && isSynth()) {
+				// el sinte: cada motor nombra sus macros a su manera
+				int eng=current_->FindVariable(SIP_S_SENG)->GetInt() ;
+				name=PlaitsVoice::MacroName(eng,id==SIP_S_SHARM?0:id==SIP_S_STIMB?1:2) ;
+				if (id==SIP_S_SHARM && eng==0) {   // analogo: en cents
+					snprintf(b,sizeof(b),"%dct",(iv+1)/2) ;
+					value=b ;
+				}
 			} else if (id==SIP_S_FHZ) {
 				name="FREQ" ;
 				if (iv>=10000) snprintf(b,sizeof(b),"%dkHz",(iv+500)/1000) ;
@@ -2188,8 +2178,10 @@ void InstrumentView::drawGrid() {
 	}
 	(void)used ;
 	// hay otra fila abajito (o arriba): dos rayitas, encendida la que se ve
-	if (row>=0 && rows[0] && rows[1]) {
-		int ix=drawEditing()?640-10-14:640-10-16*3-26 ;
+	// (dibujando no: ahí ↑ ↓ cambian de dibujo, y eso lo dicen los puntitos
+	// del panel; las rayitas hacían creer que movían de fila)
+	if (row>=0 && rows[0] && rows[1] && !drawEditing()) {
+		int ix=640-10-16*3-26 ;
 		int nr=rows[2]?3:2 ;
 		for (int r=0;r<nr;r++)
 			FillRect(ix,GRID_TABS_Y+(nr==3?4:7)+r*(nr==3?8:9),14,5,(r==row)?fg:Mix(bg,fg,30),2) ;
@@ -3633,10 +3625,13 @@ void InstrumentView::toggleDraw() {
 // trk2als: dentro de un dibujo, ↑ / ↓ pasan al dibujo de la otra pestaña sin
 // salir de la edición (de la onda / la envolvente de volumen a la del filtro
 // y de regreso): se termina una y se sigue con la otra
-void InstrumentView::hopDrawing(int dir) {
-	// la columna: la onda (SAMPLER), el volumen (AMP, multicapa), el filtro y
-	// la envolvente del filtro (los dos en FILTRO)
-	int pg[10], kd[10], n=0, cur=-1 ;   // kd: 0 onda / envolvente de la página, 1 la curva del filtro
+// la columna de dibujos (↑ ↓ pasa de uno a otro): la onda (SAMPLER), el
+// volumen (AMP, multicapa), el filtro y la envolvente del filtro (los dos en
+// FILTRO); en el sinte, su onda y su volumen. Devuelve cuántos hay y en cur
+// cuál se está editando (-1: ninguno)
+int InstrumentView::drawColumn(int *pg,int *kd,int &cur) {
+	int n=0 ;
+	cur=-1 ;   // kd: 0 onda / envolvente de la página, 1 la curva del filtro, 2 el sinte, 3 su volumen
 	for (int i=0;i<pageCount_ && n<8;i++) {
 		const char *pn=pageName_[i] ;
 		bool here=(i==page_[1]) ;
@@ -3655,6 +3650,37 @@ void InstrumentView::hopDrawing(int dir) {
 			pg[n]=i ; kd[n++]=0 ;
 		}
 	}
+	return n ;
+}
+
+// trk2als: dibujando, a la derecha del panel: un puntito por dibujo de la
+// columna (el de ahora, lleno) y flechitas arriba / abajo si hay más: así se
+// ve que ↑ ↓ lleva al siguiente
+void InstrumentView::drawColumnHint(int X,int Y,int W,int H) {
+	int pg[10], kd[10], cur ;
+	int n=drawColumn(pg,kd,cur) ;
+	if (n<2 || cur<0) return ;
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor dim=Mix(bg,fg,40) ;
+	const int D=10, GAP=8 ;
+	int colH=n*D+(n-1)*GAP ;
+	int cx=X+W-D-2 ;                 // pegado al borde derecho del panel
+	int y0=Y+(H-colH)/2 ;
+	FillRect(cx-6,y0-24,D+12,colH+48,Mix(bg,fg,9),8) ;   // un fondito: legible sobre la curva
+	for (int k=0;k<n;k++) {
+		int y=y0+k*(D+GAP) ;
+		if (k==cur) FillRect(cx,y,D,D,fg,5) ;
+		else { FillRect(cx,y,D,D,dim,5) ; FillRect(cx+2,y+2,D-4,D-4,Mix(bg,fg,9),3) ; }
+	}
+	// ▲ si hay uno arriba, ▼ si hay uno abajo
+	int ax=cx+D/2 ;
+	if (cur>0) for (int r=0;r<6;r++) FillRect(ax-r,y0-16+r,2*r+1,1,fg) ;
+	if (cur<n-1) for (int r=0;r<6;r++) FillRect(ax-r,y0+colH+15-r,2*r+1,1,fg) ;
+}
+
+void InstrumentView::hopDrawing(int dir) {
+	int pg[10], kd[10], cur ;
+	int n=drawColumn(pg,kd,cur) ;
 	if (cur<0 || cur+dir<0 || cur+dir>=n) return ;
 	int t=cur+dir ;
 	if (waveEdit_) exitWaveEdit() ;
@@ -3814,26 +3840,18 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		Variable *v=si->FindVariable(id) ;
 		int was=v->GetInt() ;
 		int nv=was+dir*(drawRep_<4?2:6) ;   // fino, y al mantener acelera
-		// analogo: ARMONIA brinca por pasos musicales (al mantener, uno cada
-		// tantito: si no, se iba de un extremo al otro)
-		bool steps=(id==SIP_S_SHARM && si->GetSimpler(SIP_S_SENG)==0) ;
-		int k=0 ;
-		if (steps) {
-			unsigned long now=System::GetInstance()->GetClock() ;
-			if (drawRep_>0 && now-harmAt_<120) return true ;   // (por tiempo: si la pantalla va lenta, igual avanza)
-			harmAt_=now ;
-			k=PlaitsVoice::AnalogStep(was/100.0f)+dir ;
-			if (k<-5) k=-5 ;
-			if (k>5) k=5 ;
-			nv=50+10*k ;
-		}
 		if (nv<0) nv=0 ;
 		if (nv>100) nv=100 ;
 		v->SetInt(nv) ;
 		drawCapture(id,was) ;
 		synthBox_=id ;
-		if (steps) snprintf(msg,sizeof(msg),"%s %+d %s",name,k,PlaitsVoice::AnalogStepName(k)) ;
-		else snprintf(msg,sizeof(msg),"%s %d",name,nv) ;
+		// el aviso con el nombre que la macro tiene en este motor
+		int eng=si->GetSimpler(SIP_S_SENG) ;
+		std::string nm=PlaitsVoice::MacroName(eng,id==SIP_S_SHARM?0:id==SIP_S_STIMB?1:2) ;
+		for (size_t q=0;q<nm.size();q++) if (nm[q]>='A' && nm[q]<='Z') nm[q]=nm[q]-'A'+'a' ;
+		if (nm.empty()) nm=name ;
+		if (id==SIP_S_SHARM && eng==0) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
+		else snprintf(msg,sizeof(msg),"%s %d",nm.c_str(),nv) ;
 		View::SetNotification(msg) ;
 		envAudition() ;
 	}
@@ -3908,7 +3926,7 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	int top=Y+8, hh=H-18 ;
 	int xa=int(atk/msPerPx), xd=xa+int(dec/msPerPx) ;
 	int xr=int(rel/msPerPx) ;
-	int xo=W-8-xr ;                 // aquí se suelta la nota
+	int xo=W-40-xr ;                // aquí se suelta la nota (a la derecha quedan los puntitos de ↑ ↓)
 	if (xo<xd+16) xo=xd+16 ;
 	std::vector<int> ys ;
 	for (int x=0;x<W;x++) {
@@ -3941,7 +3959,7 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	char t[48] ;
 	if (span>=1000) snprintf(t,sizeof(t),"%d s",span/1000) ;
 	else snprintf(t,sizeof(t),"%d ms",span) ;
-	DrawText(X+W-16-16*int(strlen(t)),Y+14,t,dim,1) ;
+	DrawText(X+W-44-16*int(strlen(t)),Y+14,t,dim,1) ;
 	if (filt) {
 		int hz=si->GetSimpler(SIP_S_FHZ), amt=si->GetSimpler(SIP_S_FST) ;
 		int to=int(hz*powf(2.0f,amt/12.0f)) ;

@@ -120,9 +120,8 @@ private:
 	bool envEdit_ ;
 	bool envFilter_ ;         // la del filtro (si no, la de volumen)
 	int envSel_ ;             // 0 attack, 1 decay, 2 sustain, 3 release
-	unsigned long envOffAt_ ;
+	unsigned long envOffAt_ ; // cuándo se suelta la nota de la escucha (0: no suena)
 	unsigned long audAt_ ;    // la última escucha (las repeticiones de una tecla no la reinician)
-	unsigned long harmAt_ ;   // el último paso de ARMONIA en analogo (al mantener) // cuándo se suelta la nota de la escucha (0: no suena)
 	int envCh_ ;
 	int envNote_ ;            // C3; en slice, C1 (la primera rebanada)
 	FourCC envID(int part) ;
@@ -149,6 +148,8 @@ private:
 	bool isSynth() ;
 	bool processSynthEdit(unsigned short mask,bool pressed) ;
 	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H) ;
+	int drawColumn(int *pg,int *kd,int &cur) ;
+	void drawColumnHint(int X,int Y,int W,int H) ;
 	void drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) ;
 	void drawFilterCurve(SampleInstrument *si,int X,int Y,int W,int H,GUIColor c) ;
 	// deshacer / rehacer en la onda (Select + L / R): inicio, fin y marcas

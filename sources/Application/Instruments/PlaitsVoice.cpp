@@ -28,32 +28,48 @@ const char *PlaitsVoice::EngineName(int i) {
 	return names[i] ;
 }
 
-// analogo: ARMONIA va en 11 pasos (-5..+5): el segundo oscilador al unísono,
-// en coro, a la quinta, a la octava, a la octava y quinta o a dos octavas
-// (abajo, lo mismo hacia abajo). En Plaits es un barrido de ±24 semitonos
-// donde casi todo cae entre intervalos
-int PlaitsVoice::AnalogStep(float harmonics) {
-	float x=(harmonics*100.0f-50.0f)/10.0f ;
-	int k=int(x<0?x-0.5f:x+0.5f) ;
-	if (k<-5) k=-5 ;
-	if (k>5) k=5 ;
-	return k ;
+// el nombre de cada macro según el motor (lo que hace en Plaits), en vez de
+// ARMONIA / TIMBRE / MORPH para todos. Ocho letras a lo más (caben en la caja)
+static const char *macroNames[PlaitsVoice::ENGINES][3]={
+	{"DESAFINA","PULSO","FORMA"},       // analogo
+	{"RESO","CORTE","FORMA"},           // filtro
+	{"RAZON","DISTORS","ASIMETR"},      // fase
+	{"FORMA","PLIEGUE","ASIMETR"},      // plegado
+	{"RAZON","INDICE","FEEDBACK"},      // fm
+	{"RAZON","FORMANTE","ANCHO"},       // formante
+	{"PICOS","CENTRO","FORMA"},         // armonico
+	{"BANCO","FILA","COLUMNA"},         // tabla
+	{"ACORDE","INVERS","ONDA"},         // acordes
+	{"DISPERSA","DENSIDAD","GRANO"},    // enjambre
+	{"ACORDE","CORO","ONDA"},           // cuerdas
+	{"ACORDE","ARPEGIO","PULSO"},       // chip
+	{"FILTRO","RELOJ","RESO"},          // ruido
+	{"DISPERSA","DENSIDAD","FILTRO"},   // particulas
+	{"MATERIAL","BRILLO","DECAY"},      // pulsada
+	{"MATERIAL","BRILLO","DECAY"},      // campana
+} ;
+
+const char *PlaitsVoice::MacroName(int engine,int which) {
+	if (engine<0 || engine>=ENGINES || which<0 || which>2) return "" ;
+	return macroNames[engine][which] ;
 }
 
-const char *PlaitsVoice::AnalogStepName(int k) {
-	static const char *n[6]={"unisono","coro","quinta","octava","oct+5a","2 oct"} ;
-	if (k<0) k=-k ;
-	if (k>5) k=5 ;
-	return n[k] ;
-}
+static float squash(float x) { return x*x*(3.0f-2.0f*x) ; }
 
+// analogo: ARMONIA (DESAFINA) es cuánto se separan los dos osciladores, de 0
+// a 50 cents (la caja va de 0 a 100: medio cent por paso). En Plaits la
+// perilla barre ±24 semitonos por quintas y octavas: casi todo inservible
 float PlaitsVoice::AnalogHarmonics(float harmonics) {
-	int k=AnalogStep(harmonics) ;
-	int a=k<0?-k:k ;
-	// la tabla de Plaits es 0, 7, 12, 19, 24 semitonos: el paso i cae justo
-	// en su intervalo; el coro, un poquito por encima del unísono (~0.1 st)
-	float d=(a==0)?0.0f:(a==1)?0.157f/3.9999f:(a==5)?1.0f:(float(a-1)+1e-4f)/3.9999f ;
-	if (k<0) d=-d ;
+	if (harmonics<0) harmonics=0 ;
+	if (harmonics>1) harmonics=1 ;
+	float st=harmonics*0.5f ;              // semitonos
+	// Plaits: st = 7 * squash(squash(f)) en el primer tramo: se despeja f
+	float target=st/7.0f, lo=0, hi=1 ;
+	for (int i=0;i<24;i++) {
+		float m=(lo+hi)*0.5f ;
+		if (squash(squash(m))<target) lo=m ; else hi=m ;
+	}
+	float d=((lo+hi)*0.5f)/3.9999f ;
 	return (d+1.025f)/2.05f ;
 }
 

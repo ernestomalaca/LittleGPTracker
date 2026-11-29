@@ -17,9 +17,9 @@ public:
 	            short *out,int frames,int stride) ;
 	enum { ENGINES=16 } ;
 	static const char *EngineName(int i) ;
-	// analogo: ARMONIA en pasos musicales (-5..+5) y el nombre de cada uno
-	static int AnalogStep(float harmonics) ;
-	static const char *AnalogStepName(int k) ;
+	// el nombre de la macro 0 (ARMONIA), 1 (TIMBRE) o 2 (MORPH) en ese motor
+	static const char *MacroName(int engine,int which) ;
+	// analogo: ARMONIA es la desafinación entre los dos osciladores (0..50 ct)
 	static float AnalogHarmonics(float harmonics) ;
 	static float AnalogTimbre(float timbre) ;   // sin el sync de 4 octavas
 private:
