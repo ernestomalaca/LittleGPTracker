@@ -4164,103 +4164,120 @@ bool InstrumentView::processModEdit(unsigned short mask,bool pressed) {
 	return true ;
 }
 
-// trk2als: MOD: arriba las cuatro fuentes (la elegida encendida; un puntito en
-// las que mueven algo); en medio su forma (el LFO dos vueltas, con los
-// tiempos y el punto donde va; el ENV 2 su subida y su caída; la velocity
-// de suave a fuerte), más alta entre más mueve; abajo su nombre y a dónde va
+// trk2als: MOD: arriba las cuatro fuentes, una por renglón (su forma en
+// chiquito, a dónde va, cuánto con su barrita desde el centro y su ritmo; la
+// elegida encendida, las que están en 0 en gris); abajo la forma de la elegida
+// (el LFO dos vueltas con los tiempos y el punto donde va; el ENV 2 su subida
+// y su caída; la velocity de suave a fuerte), más alta entre más mueve
+static float modShapeAt(SampleInstrument *si,int k,float t) {   // t 0..1 en el dibujito: -1..1
+	if (k<2) {
+		double ph=2.0*t ;
+		return SampleInstrument::ModLfo(si->GetSimpler(SIP_M_SHAPE(k)),ph-floor(ph),long(floor(ph))+7,k) ;
+	}
+	if (k==2) {
+		float a=float(SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_SHAPE(k)))) ;
+		float d=float(SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_RATE(k)))) ;
+		float tot=(a+d)*1.15f ;
+		if (tot<50) tot=50 ;
+		float tm=t*tot, e ;
+		if (tm<a) e=tm/(a>0?a:1) ;
+		else if (d<=0) e=0 ;
+		else { float q=1.0f-(tm-a)/d ; e=q>0?q*q:0 ; }
+		return e*2-1 ;
+	}
+	return t*2-1 ;
+}
+
 void InstrumentView::drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) {
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
-	GUIColor dim=Mix(bg,fg,45), faint=Mix(bg,fg,20) ;
+	GUIColor dim=Mix(bg,fg,45), faint=Mix(bg,fg,20), panel=Mix(bg,fg,9) ;
 	static const char *srcN[MOD_SOURCES]={"LFO 1","LFO 2","ENV 2","VEL"} ;
-	static const char *bigN[MOD_SOURCES]={"lfo 1","lfo 2","env 2","velocity"} ;
 	int k=modSrc_ ;
-	// las fuentes
-	int tx=X+8 ;
+	const int RH=34 ;
 	for (int q=0;q<MOD_SOURCES;q++) {
-		int nl=int(strlen(srcN[q])) ;
-		bool on=si->GetSimpler(SIP_M_AMT(q))!=0 ;
-		DrawText(tx,Y+8,srcN[q],q==k?fg:dim,1) ;
-		if (on) FillRect(tx+16*nl+4,Y+12,6,6,q==k?fg:dim,3) ;
-		tx+=16*nl+30 ;
+		int y=Y+6+q*RH ;
+		int amt=si->GetSimpler(SIP_M_AMT(q)), dest=si->GetSimpler(SIP_M_DEST(q)) ;
+		bool on=amt!=0 && dest!=MD_NONE ;
+		GUIColor ink=on?fg:dim ;
+		if (q==k) { FillRect(X,y-3,W,RH-4,fg,8) ; ink=panel ; }
+		DrawText(X+10,y+4,srcN[q],ink,1) ;
+		// su forma, en chiquito
+		int px=X+106, pw=40, ph=16, py0=y+4 ;
+		int pyl=-1 ;
+		for (int x=0;x<=pw;x+=2) {
+			int yy=py0+ph/2-int(modShapeAt(si,q,float(x)/pw)*(amt<0?-1:1)*ph/2) ;
+			int a0=pyl<0?yy:(yy<pyl?yy:pyl), a1=pyl<0?yy:(yy>pyl?yy:pyl) ;
+			FillRect(px+x,a0,2,a1-a0+2,ink) ;
+			pyl=yy ;
+		}
+		std::string dn=on?modDestName(dest):std::string("--") ;
+		if (TextLen(dn)>9) dn=dn.substr(0,9) ;
+		DrawText(X+160,y+4,dn.c_str(),ink,1) ;
+		char b[16] ;
+		snprintf(b,sizeof(b),amt?"%+d":"0",amt) ;
+		DrawText(X+320,y+4,b,ink,1) ;
+		// cuánto: desde el centro
+		int bx=X+390, bw=140, cy=y+11 ;
+		FillRect(bx,cy-1,bw,3,q==k?Mix(fg,bg,40):faint,1) ;
+		FillRect(bx+bw/2,cy-6,1,13,ink) ;
+		int len=bw/2*(amt<0?-amt:amt)/100 ;
+		if (len>0) FillRect(amt<0?bx+bw/2-len:bx+bw/2,cy-3,len,7,ink,2) ;
+		if (q<2) DrawText(X+W-8-8*int(strlen(SampleInstrument::ModRateName(si->GetSimpler(SIP_M_RATE(q))))),y+7,
+		                  SampleInstrument::ModRateName(si->GetSimpler(SIP_M_RATE(q))),ink,0) ;
 	}
+	int sepY=Y+6+MOD_SOURCES*RH+2 ;
+	FillRect(X+4,sepY,W-8,1,faint) ;
+	// abajo: la elegida
 	int amt=si->GetSimpler(SIP_M_AMT(k)) ;
 	float depth=(amt<0?-amt:amt)/100.0f ;
 	if (depth<0.12f) depth=0.12f ;   // (en 0 se ve chiquita, no desaparece)
 	GUIColor ink=amt?fg:dim ;
-	int gx=X+8, gw=W-16, gTop=Y+40, gBot=Y+H-70 ;
+	int gx=X+8, gw=W-70, gTop=sepY+10, gBot=Y+H-10 ;
 	int mid=(gTop+gBot)/2, half=(gBot-gTop)/2 ;
 	if (k<2) {
-		int rate=si->GetSimpler(SIP_M_RATE(k)), shape=si->GetSimpler(SIP_M_SHAPE(k)) ;
+		int rate=si->GetSimpler(SIP_M_RATE(k)) ;
 		double per=SampleInstrument::ModRateBeats(rate) ;
-		// los tiempos (o compases) en la ventana de dos vueltas
 		double span=2*per, step=span>8?4:1 ;
 		for (double b=step;b<span-1e-6;b+=step) {
 			int x=gx+int(gw*b/span) ;
 			for (int y=gTop;y<gBot;y+=8) FillRect(x,y,1,3,faint) ;
 		}
 		FillRect(gx,mid,gw,1,faint) ;
-		DrawText(X+W-8-16*int(strlen(SampleInstrument::ModRateName(rate))),Y+8,SampleInstrument::ModRateName(rate),dim,1) ;
-		int py=mid ;
-		for (int x=0;x<gw;x+=3) {
-			double ph=2.0*x/gw ;
-			long cyc=long(floor(ph)) ;
-			float v=SampleInstrument::ModLfo(shape,ph-floor(ph),cyc+7,k)*(amt<0?-1:1) ;
-			int y=mid-int(v*half*depth) ;
-			int y0=y<py?y:py, y1=y>py?y:py ;
-			if (x==0) { y0=y1=y ; }
-			FillRect(gx+x,y0-1,3,y1-y0+3,ink) ;
-			py=y ;
+		DrawText(X+W-8-16*int(strlen(SampleInstrument::ModRateName(rate))),gTop,SampleInstrument::ModRateName(rate),dim,1) ;
+	} else FillRect(gx,amt<0?gTop+4:gBot-4,gw,1,faint) ;
+	int pyl=-1 ;
+	for (int x=0;x<gw;x+=3) {
+		float v=modShapeAt(si,k,float(x)/gw)*(amt<0?-1:1) ;
+		int y ;
+		if (k<2) y=mid-int(v*half*depth) ;
+		else {   // de un lado: 0 abajo (o arriba si es negativa)
+			float e=(v*(amt<0?-1:1)+1)/2 ;
+			int h=int((gBot-gTop-8)*depth*e) ;
+			y=amt<0?gTop+4+h:gBot-4-h ;
 		}
-		// dónde va (con la música, o el reloj libre)
+		int a0=pyl<0?y:(y<pyl?y:pyl), a1=pyl<0?y:(y>pyl?y:pyl) ;
+		FillRect(gx+x,a0-1,3,a1-a0+3,ink) ;
+		pyl=y ;
+	}
+	if (k<2) {   // dónde va (con la música, o el reloj libre)
+		double per=SampleInstrument::ModRateBeats(si->GetSimpler(SIP_M_RATE(k))) ;
 		double b=Player::GetInstance()->SongBeats()/per ;
 		double ph=fmod(b,2.0) ;
 		if (ph<0) ph+=2 ;
-		float v=SampleInstrument::ModLfo(shape,ph-floor(ph),long(floor(ph))+7,k)*(amt<0?-1:1) ;
+		float v=SampleInstrument::ModLfo(si->GetSimpler(SIP_M_SHAPE(k)),ph-floor(ph),long(floor(ph))+7,k)*(amt<0?-1:1) ;
 		int dx=gx+int(gw*ph/2.0), dy=mid-int(v*half*depth) ;
 		FillRect(dx-9,dy-9,19,19,fg,9) ;
-		FillRect(dx-4,dy-4,9,9,Mix(bg,fg,9),4) ;
+		FillRect(dx-4,dy-4,9,9,panel,4) ;
 	} else if (k==2) {
-		int a=SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_SHAPE(k))) ;
-		int d=SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_RATE(k))) ;
-		float tot=float(a+d) ;
-		if (tot<50) tot=50 ;
-		tot*=1.15f ;
-		int base=amt<0?gTop+8:gBot-8 ;
-		int h=int((gBot-gTop-16)*depth) ;
-		FillRect(gx,base,gw,1,faint) ;
-		int py=base ;
-		for (int x=0;x<gw;x+=3) {
-			float t=tot*x/gw, e ;
-			if (t<a) e=t/(a>0?a:1) ;
-			else if (d<=0) e=0 ;
-			else { float q=1.0f-(t-a)/d ; e=q>0?q*q:0 ; }
-			int y=base-(amt<0?-1:1)*int(e*h) ;
-			int y0=y<py?y:py, y1=y>py?y:py ;
-			FillRect(gx+x,y0-1,3,y1-y0+3,ink) ;
-			py=y ;
-		}
 		char b[24] ;
-		snprintf(b,sizeof(b),"%d + %d ms",a,d) ;
-		DrawText(X+W-8-16*int(strlen(b)),Y+8,b,dim,1) ;
-	} else {   // velocity: de suave (izq) a fuerte (der)
-		int base=amt<0?gTop+8:gBot-8 ;
-		int h=int((gBot-gTop-16)*depth) ;
-		FillRect(gx,base,gw,1,faint) ;
-		for (int x=0;x<gw;x+=3) {
-			int y=base-(amt<0?-1:1)*int(h*float(x)/gw) ;
-			FillRect(gx+x,y-1,3,3,ink) ;
-		}
-		DrawText(gx,gBot+4,"suave",dim,1) ;
-		DrawText(gx+gw-16*6,gBot+4,"fuerte",dim,1) ;
+		snprintf(b,sizeof(b),"%d+%dms",SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_SHAPE(k))),
+		         SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_RATE(k)))) ;
+		DrawText(X+W-8-8*int(strlen(b)),gTop,b,dim,0) ;
+	} else {
+		DrawText(gx,gBot-14,"suave",dim,0) ;
+		DrawText(gx+gw-48,gBot-14,"fuerte",dim,0) ;
 	}
-	// abajo: la fuente en grande y a dónde va
-	DrawText(X+8,Y+H-40,bigN[k],fg,2) ;
-	int dest=si->GetSimpler(SIP_M_DEST(k)) ;
-	char line[48] ;
-	if (dest==MD_NONE || amt==0) snprintf(line,sizeof(line),"%s",dest==MD_NONE?"sin destino":"en 0") ;
-	else snprintf(line,sizeof(line),"-> %s %+d",modDestName(dest).c_str(),amt) ;
-	DrawText(X+8+32*int(strlen(bigN[k]))+20,Y+H-28,line,dim,1) ;
-	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,50),1) ;
+	DrawText(X+W-8-16*3,Y+H-26,"L R",Mix(bg,fg,50),1) ;
 }
 
 // trk2als: el sinte, MÁS (cómo sale): las flechas el volumen, A + ← → el
