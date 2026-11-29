@@ -29,6 +29,7 @@
 #include "plaits/dsp/engine2/chiptune_engine.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace plaits {
 
@@ -48,6 +49,8 @@ void ChiptuneEngine::Init(BufferAllocator* allocator) {
   arpeggiator_pattern_selector_.Init(12, 0.075f, false);
   
   envelope_shape_ = NO_ENVELOPE;
+  crush_count_ = 0;
+  crush_held_ = 0.0f;
   envelope_state_ = 0.0f;
   aux_envelope_amount_ = 0.0f;
 }
@@ -69,42 +72,25 @@ void ChiptuneEngine::Render(
   
   *already_enveloped = clocked;
   
-  if (clocked) {
-    if (parameters.trigger & TRIGGER_RISING_EDGE) {
-      chords_.set_chord(parameters.harmonics);
-      chords_.Sort();
-
-      int pattern = arpeggiator_pattern_selector_.Process(parameters.timbre);
-      arpeggiator_.set_mode(ArpeggiatorMode(pattern / 3));
-      arpeggiator_.set_range(1 << (pattern % 3));
-      arpeggiator_.Clock(chords_.num_notes());
-      envelope_state_ = 1.0f;
-    }
-    const float octave = float(1 << arpeggiator_.octave());
-    const float note_f0 = f0 * chords_.sorted_ratio(
-        arpeggiator_.note()) * octave;
-    root_transposition = octave;
-    voice_[0].Render(note_f0, shape, out, size);
-  } else {
-    float ratios[kChordNumVoices];
-    float amplitudes[kChordNumVoices];
-
-    chords_.set_chord(parameters.harmonics);
-    chords_.ComputeChordInversion(parameters.timbre, ratios, amplitudes);
-    for (int j = 1; j < kChordNumVoices; j += 2) {
-      amplitudes[j] = -amplitudes[j];
-    }
-  
-    fill(&out[0], &out[size], 0.0f);
-    for (int voice = 0; voice < kChordNumVoices; ++voice) {
-      const float voice_f0 = f0 * ratios[voice];
-      voice_[voice].Render(voice_f0, shape, aux, size);
-      for (size_t j = 0; j < size; ++j) {
-        out[j] += aux[j] * amplitudes[voice];
-      }
-    }
+  // trk2als (Chancho): sin acordes ni arpegio. Dos voces cuadradas
+  // desafinadas entre sí (HARMONICS: 0 a 50 cents), la forma con MORPH y el
+  // "crujido" de las consolas viejas con TIMBRE (menos resolución y menos
+  // muestras: de limpio a 8 bits)
+  (void)clocked ;
+  if (parameters.trigger & TRIGGER_RISING_EDGE) envelope_state_ = 1.0f;
+  const float detune = SemitonesToRatio(parameters.harmonics * 0.5f);
+  voice_[0].Render(f0, shape, out, size);
+  voice_[1].Render(f0 * detune, shape, aux, size);
+  const float crush = parameters.timbre;
+  const int hold = 1 + int(crush * crush * 15.0f);
+  const float levels = crush < 0.02f ? 0.0f : SemitonesToRatio((1.0f - crush) * 96.0f) * 4.0f;
+  for (size_t i = 0; i < size; ++i) {
+    float s = parameters.harmonics > 0.0f ? (out[i] + aux[i]) * 0.5f : out[i];
+    if (levels > 0.0f) s = floorf(s * levels + 0.5f) / levels;
+    if (++crush_count_ >= hold) { crush_count_ = 0; crush_held_ = s; }
+    out[i] = hold > 1 ? crush_held_ : s;
   }
-  
+
   // Render bass note.
   bass_.Render(f0 * 0.5f * root_transposition, aux, size);
   

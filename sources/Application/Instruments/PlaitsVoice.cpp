@@ -41,13 +41,33 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 	{"BANCO","FILA","COLUMNA"},         // tabla
 	{"ACORDE","INVERS","ONDA"},         // acordes
 	{"DISPERSA","DENSIDAD","GRANO"},    // enjambre
-	{"ACORDE","CORO","ONDA"},           // cuerdas
-	{"ACORDE","ARPEGIO","PULSO"},       // chip
+	{"DESAFINA","CORO","ONDA"},         // cuerdas (sin acordes: voces desafinadas)
+	{"DESAFINA","BITS","FORMA"},        // chip (sin arpegio: dos voces y crujido)
 	{"FILTRO","RELOJ","RESO"},          // ruido
 	{"DISPERSA","DENSIDAD","FILTRO"},   // particulas
 	{"MATERIAL","BRILLO","DECAY"},      // pulsada
 	{"MATERIAL","BRILLO","DECAY"},      // campana
 } ;
+
+// trk2als: los motores que se ofrecen, en el orden de L / R (la purga: fuera
+// filtro, plegado, acordes, enjambre, ruido, particulas y campana). El número
+// guardado en el proyecto sigue siendo el de siempre: un proyecto viejo con
+// un motor que se fue sigue sonando igual hasta que se cambie
+static const int offered[]={0,11,2,4,7,6,5,10,14} ;
+static const int offeredN=int(sizeof(offered)/sizeof(offered[0])) ;
+
+bool PlaitsVoice::Offered(int engine) {
+	for (int i=0;i<offeredN;i++) if (offered[i]==engine) return true ;
+	return false ;
+}
+
+int PlaitsVoice::NextEngine(int engine,int dir) {
+	int at=-1 ;
+	for (int i=0;i<offeredN;i++) if (offered[i]==engine) at=i ;
+	if (at<0) return offered[0] ;   // uno que ya no se ofrece: al primero
+	at=(at+dir+offeredN)%offeredN ;
+	return offered[at] ;
+}
 
 const char *PlaitsVoice::MacroName(int engine,int which) {
 	if (engine<0 || engine>=ENGINES || which<0 || which>2) return "" ;
@@ -107,6 +127,7 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 		harmonics=AnalogHarmonics(harmonics) ;
 		timbre=AnalogTimbre(timbre) ;
 	}
+	if (engine==14) harmonics*=0.5f ;   // pulsada: MATERIAL solo hasta la mitad (arriba era inservible)
 	p.note=note ;
 	p.harmonics=harmonics ;
 	p.timbre=timbre ;

@@ -91,7 +91,6 @@ void StringMachineEngine::Render(
   ONE_POLE(morph_lp_, parameters.morph, 0.1f);
   ONE_POLE(timbre_lp_, parameters.timbre, 0.1f);
 
-  chords_.set_chord(parameters.harmonics);
 
   float harmonics[kChordNumHarmonics * 2 + 2];
   float registration = max(morph_lp_, 0.0f);
@@ -102,8 +101,11 @@ void StringMachineEngine::Render(
   fill(&out[0], &out[size], 0.0f);
   fill(&aux[0], &aux[size], 0.0f);
   const float f0 = NoteToFrequency(parameters.note) * 0.998f;
+  // trk2als (Chancho): sin acordes: las cuatro voces al unísono, desafinadas
+  // entre sí con HARMONICS (de 0 a 50 cents de extremo a extremo)
+  static const float spread[kChordNumNotes] = { 0.0f, 1.0f, -1.0f, 0.5f };
   for (int note = 0; note < kChordNumNotes; ++note) {
-    const float note_f0 = f0 * chords_.ratio(note);
+    const float note_f0 = f0 * SemitonesToRatio(parameters.harmonics * 0.25f * spread[note]);
     float divide_down_gain = 4.0f - note_f0 * 32.0f;
     CONSTRAIN(divide_down_gain, 0.0f, 1.0f);
     divide_down_voice_[note].Render(

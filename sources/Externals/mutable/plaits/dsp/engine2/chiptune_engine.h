@@ -70,6 +70,8 @@ class ChiptuneEngine : public Engine {
   float envelope_shape_;
   float envelope_state_;
   float aux_envelope_amount_;
+  int crush_count_;     // trk2als: el crujido (muestras retenidas)
+  float crush_held_;
   
   DISALLOW_COPY_AND_ASSIGN(ChiptuneEngine);
 };

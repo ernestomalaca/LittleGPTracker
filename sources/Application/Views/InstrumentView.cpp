@@ -141,6 +141,16 @@ private:
 
 bool InstrumentView::freshSynth_=false ;
 
+// trk2als: MOTOR del sinte: las flechas recorren solo los que se ofrecen
+class UIMotorField : public UIIntVarField {
+public:
+	UIMotorField(GUIPoint &p, Variable &v) : UIIntVarField(p,v,"MOTOR: %d",0,PlaitsVoice::ENGINES-1,1,1) {}
+	virtual void ProcessArrow(unsigned short mask) {
+		int dir=(mask==EPBM_RIGHT || mask==EPBM_UP)?1:(mask==EPBM_LEFT || mask==EPBM_DOWN)?-1:0 ;
+		if (dir) src_.SetInt(PlaitsVoice::NextEngine(src_.GetInt(),dir)) ;
+	}
+} ;
+
 // trk2als: el MODO del Sampler. A + ← → cambia de modo; en slice, A + ↑ ↓
 // elige cómo se rebana ahí mismo: 2, 4, 8 o a mano (lo último hacia arriba)
 class UIModeField : public UIIntVarField {
@@ -759,7 +769,7 @@ void InstrumentView::fillSampleParameters() {
 				// trk2als: el sinte: arriba lo que le da el sonido (MOTOR y sus
 				// tres macros); luego su envolvente; y al fondo lo general
 				v=instrument->FindVariable(SIP_S_SENG) ;
-				ADD(new UIIntVarField(GAT(0),*v,"MOTOR: %d",0,PlaitsVoice::ENGINES-1,1,4)) ;
+				ADD(new UIMotorField(GAT(0),*v)) ;
 				v=instrument->FindVariable(SIP_S_SHARM) ;
 				ADD(new UIIntVarField(GAT(1),*v,"ARMONIA: %d",0,100,1,10)) ;
 				v=instrument->FindVariable(SIP_S_STIMB) ;
@@ -798,7 +808,7 @@ void InstrumentView::fillSampleParameters() {
 					                    *instrument->FindVariable(SIP_S_SLICES),instrument)) ;
 					if (mode==SM_SYNTH) {   // trk2als: el sinte (provisional): su motor
 						v=instrument->FindVariable(SIP_S_SENG) ;
-						ADD(new UIIntVarField(GAT(1),*v,"MOTOR: %d",0,PlaitsVoice::ENGINES-1,1,4)) ;
+						ADD(new UIMotorField(GAT(1),*v)) ;
 					} else if (mode==SM_CLASSIC) {   // classic no tiene trigger: ahí va su loop
 						v=instrument->FindVariable(SIP_S_LOOP) ;
 						ADD(new UIIntVarField(GAT(1),*v,"LOOP: %s",0,1,1,1)) ;
@@ -2108,7 +2118,7 @@ void InstrumentView::drawGrid() {
 				// el sinte: cada motor nombra sus macros a su manera
 				int eng=current_->FindVariable(SIP_S_SENG)->GetInt() ;
 				name=PlaitsVoice::MacroName(eng,id==SIP_S_SHARM?0:id==SIP_S_STIMB?1:2) ;
-				if (id==SIP_S_SHARM && eng==0) {   // analogo: en cents
+				if (id==SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) {   // analogo, cuerdas, chip: desafinación en cents
 					snprintf(b,sizeof(b),"%dct",(iv+1)/2) ;
 					value=b ;
 				}
@@ -3989,9 +3999,7 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		if (pageTap_ && mask==0) {   // L o R solos (tocar y soltar): el motor anterior / siguiente
 			Variable *v=si->FindVariable(SIP_S_SENG) ;
 			int was=v->GetInt() ;
-			int t=was+pageTap_ ;
-			if (t<0) t=PlaitsVoice::ENGINES-1 ;
-			if (t>=PlaitsVoice::ENGINES) t=0 ;
+			int t=PlaitsVoice::NextEngine(was,pageTap_) ;   // (solo los que se ofrecen)
 			v->SetInt(t) ;
 			drawCapture(SIP_S_SENG,was) ;
 			if (capping_) capEnd() ;
@@ -4025,7 +4033,7 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		std::string nm=PlaitsVoice::MacroName(eng,id==SIP_S_SHARM?0:id==SIP_S_STIMB?1:2) ;
 		for (size_t q=0;q<nm.size();q++) if (nm[q]>='A' && nm[q]<='Z') nm[q]=nm[q]-'A'+'a' ;
 		if (nm.empty()) nm=name ;
-		if (id==SIP_S_SHARM && eng==0) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
+		if (id==SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
 		else snprintf(msg,sizeof(msg),"%s %d",nm.c_str(),nv) ;
 		View::SetNotification(msg) ;
 		envAudition() ;
