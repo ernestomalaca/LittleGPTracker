@@ -13,4 +13,6 @@ void AudioWatchMixDone() ;      // terminó el bloque
 void AudioWatchReset() ;
 // lo más que pasó sin que la salida pidiera / sin que se mezclara / esperando el candado (ms)
 void AudioWatchTake(unsigned &outGap, unsigned &mixGap, unsigned &lockWait) ;
+// lo mismo pero desde la última vez que se pidió (para la línea [AUDIO] de cada segundo)
+void AudioWatchSecond(unsigned &outGap, unsigned &mixGap, unsigned &lockWait) ;
 #endif

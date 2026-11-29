@@ -9,6 +9,7 @@
 #include "System/Console/Trace.h"
 #include "System/System/System.h"
 #include <math.h>
+#include "Application/Mixer/AudioWatch.h"
 #include <stdio.h>
 #undef fopen   // (el stub de TinyXML los redefine)
 #undef fclose
@@ -129,9 +130,16 @@ void AudioOutDriver::Trigger() {
             // audio lo puede detener lo que tarde la tarjeta; la línea queda
             // lista y la escribe la pantalla, AudioLogFlush)
             if (logIt && !g_audioLogReady) {
-                snprintf(g_audioLogLine, sizeof(g_audioLogLine), "carga pico %d%% media %.1f%% cpu %.1f%% warp rt %d pre %d", g_loadPeak,
+                // huecos (ms): entre pedidos de la salida (normal ~6), entre
+                // bloques mezclados, y lo más que el mezclador esperó el candado
+                unsigned gOut, gMix, gLock;
+                AudioWatchSecond(gOut, gMix, gLock);
+                static int lastUnder = 0;   // bloques que la salida tocó en silencio (no había mezcla)
+                int under = AudioDriver::underruns_ - lastUnder;
+                lastUnder = AudioDriver::underruns_;
+                snprintf(g_audioLogLine, sizeof(g_audioLogLine), "carga pico %d%% media %.1f%% cpu %.1f%% warp rt %d pre %d | salida %u mezcla %u candado %u ms | vacios %d", g_loadPeak,
                          g_span > 0 ? g_busy / g_span * 100 : 0, g_span > 0 ? g_busyCpu / g_span * 100 : 0,
-                         g_warpRealtimeBlocks, g_warpCacheBlocks);
+                         g_warpRealtimeBlocks, g_warpCacheBlocks, gOut, gMix, gLock, under);
                 __sync_synchronize();
                 g_audioLogReady = 1;
             }

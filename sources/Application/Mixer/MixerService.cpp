@@ -262,8 +262,16 @@ void MixerService::Reacquire(int n) {
 static volatile Uint32 awLastOut = 0, awLastMix = 0, awWaitSince = 0 ;
 static volatile Uint32 awOutGap = 0, awMixGap = 0, awLockWait = 0 ;
 
+// (y por segundo, para la línea [AUDIO] del registro)
+static volatile Uint32 secOutGap = 0, secMixGap = 0, secLockWait = 0 ;
+void AudioWatchSecond(unsigned &outGap, unsigned &mixGap, unsigned &lockWait) {
+	outGap = secOutGap ; mixGap = secMixGap ; lockWait = secLockWait ;
+	secOutGap = secMixGap = secLockWait = 0 ;
+}
+
 void AudioWatchOut() {
 	Uint32 now = SDL_GetTicks() ;
+	if (awLastOut && now - awLastOut > secOutGap) secOutGap = now - awLastOut ;
 	if (awLastOut && now - awLastOut > awOutGap) awOutGap = now - awLastOut ;
 	awLastOut = now ;
 }
@@ -271,11 +279,13 @@ void AudioWatchWaitBegin() { awWaitSince = SDL_GetTicks() ; }
 void AudioWatchWaitEnd() {
 	Uint32 w = SDL_GetTicks() - awWaitSince ;
 	if (w > awLockWait) awLockWait = w ;
+	if (w > secLockWait) secLockWait = w ;
 	awWaitSince = 0 ;
 }
 void AudioWatchMixDone() {
 	Uint32 now = SDL_GetTicks() ;
 	if (awLastMix && now - awLastMix > awMixGap) awMixGap = now - awLastMix ;
+	if (awLastMix && now - awLastMix > secMixGap) secMixGap = now - awLastMix ;
 	awLastMix = now ;
 }
 void AudioWatchReset() { awOutGap = awMixGap = awLockWait = 0 ; }
