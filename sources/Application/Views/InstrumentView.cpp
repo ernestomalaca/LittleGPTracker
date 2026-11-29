@@ -7335,7 +7335,7 @@ void InstrumentView::drawAutoMarks() {
 		DrawText(640-56,4,"REC",GUIColor(0xD0,0x30,0x30),0) ;
 	}
 	if (gridMode_ && current_ && current_->GetType()==IT_SAMPLE && chanchoStickTarget==(void *)(SampleInstrument *)current_) {
-		// trk2als: lo que mueve una palanca: un aro donde va el punto de la automatización
+		// trk2als: lo que mueve una palanca: un cuadrito donde va el punto de la automatización
 		SampleInstrument *si=(SampleInstrument *)current_ ;
 		IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
 		for (it->Begin();!it->IsDone();it->Next()) {
@@ -7346,7 +7346,7 @@ void InstrumentView::drawAutoMarks() {
 			if (shownRow()>=0 && gridSlot(f)/4!=shownRow()) continue ;
 			int bx,by,bw,bh ;
 			gridBox(gridSlot(f),bx,by,bw,bh) ;
-			FrameRect(bx+bw-20,by+8,12,12,hi,6,2) ;
+			FillRect(bx+bw-19,by+9,10,10,hi) ;   // (el cuadrito: el mismo que en los recuadros de las palancas)
 		}
 	}
 	int clip=autoClip(autoChannel()) ;
