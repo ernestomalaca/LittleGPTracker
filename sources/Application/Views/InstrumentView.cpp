@@ -2019,21 +2019,31 @@ void InstrumentView::drawGrid() {
 		}
 		// solo el de ahora, en su globo; a su lado ▲ y ▼ (encendidas si hay
 		// a dónde ir), como un menú que corre hacia arriba y hacia abajo
+		// (las flechas a la izquierda, siempre en el mismo lugar: si iban
+		// después del globo, se movían con lo largo del nombre)
 		GUIColor off=Mix(bg,fg,18) ;
-		int x=10 ;
-		int w=16*int(nm[colCur].size())+24 ;
-		FillRect(x,GRID_TABS_Y,w,28,fg,14) ;
-		DrawText(x+12,GRID_TABS_Y+6,nm[colCur].c_str(),bg,1) ;
-		for (int q=0;q<8;q++) { int tw=2*q+2 ; FillRect(x+w/2-tw/2,GRID_TABS_Y-8+q,tw,1,fg) ; }   // la puntita: hacia el dibujo
-		int ax=x+w+16 ;
+		int ax=18 ;
 		GUIColor cu=(colCur>0)?fg:off, cd=(colCur<colN-1)?fg:off ;
 		for (int q=0;q<9;q++) { int tw=2*q+1 ; FillRect(ax-tw/2,GRID_TABS_Y+1+q,tw,1,cu) ; }        // ▲
 		for (int q=0;q<9;q++) { int tw=2*q+1 ; FillRect(ax-tw/2,GRID_TABS_Y+26-q,tw,1,cd) ; }       // ▼
+		int x=36 ;
+		int nl=0 ;
+		for (const char *q=nm[colCur].c_str();*q;q++) if ((*q&0xC0)!=0x80) nl++ ;
+		int w=16*nl+24 ;
+		FillRect(x,GRID_TABS_Y,w,28,fg,14) ;
+		DrawText(x+12,GRID_TABS_Y+6,nm[colCur].c_str(),bg,1) ;
+		for (int q=0;q<8;q++) { int tw=2*q+2 ; FillRect(x+w/2-tw/2,GRID_TABS_Y-8+q,tw,1,fg) ; }   // la puntita: hacia el dibujo
 	}
 	for (int i=0;i<pageCount_ && !(colN>1 && colCur>=0);i++) {
 		// (multicapa: su primera pestaña son las zonas)
 		const char *pname=(sfMode_ && kind==1 && !strcmp(pageName_[i],"SAMPLER"))?"ZONAS":pageName_[i] ;
 		if (kind==1 && isSynth() && !strcmp(pageName_[i],"SAMPLER")) pname="SINTE" ;
+		// la página de ahora se llama como la fila que se ve: los mismos
+		// nombres que en el dibujo (SINTE / VOLUMEN, FILTRO / ENV FILTRO)
+		if (kind==1 && i==page_[kind] && shownRow()==1) {
+			if (isSynth() && !strcmp(pageName_[i],"SAMPLER")) pname="VOLUMEN" ;
+			else if (!strcmp(pageName_[i],"FILTRO")) pname="ENV FILTRO" ;
+		}
 		int nl=0 ;
 		for (const char *q=pname;*q;q++) if ((*q&0xC0)!=0x80) nl++ ;
 		int w=16*nl+24 ;
@@ -2255,7 +2265,7 @@ const char *InstrumentView::boxGesture(FourCC id) {
 	}
 	if (envEdit_) {   // L / R eligen la parte; <> su tiempo; A + ↑ ↓ el sustain
 		if (id!=envID(0) && id!=envID(1) && id!=envID(2) && id!=envID(3)) return 0 ;
-		if (id==envID(2)) return "A^v" ;
+		if (id==envID(2)) return (envSel_==2)?"A^v":"LR" ;   // (A + ↑ ↓ solo con el sustain elegido)
 		return (id==envID(envSel_))?"<>":"LR" ;
 	}
 	return 0 ;
