@@ -16,5 +16,11 @@ extern volatile int chanchoStickMode ;
 // que se empuja; a 100 % la palanca a fondo llega al tope
 extern volatile float chanchoStickSens ;
 int chanchoStickSensPct() ;   // lee PALSENS (50 % si no hay nada)
+// el clic de cada palanca (0 izquierda, 1 derecha): cuenta los clics
+extern volatile int chanchoStickClick[2] ;
+// un eje fijado se ignora hasta que la palanca vuelva al centro
+extern volatile bool chanchoStickHold[4] ;
+// cambia al fijar: el audio deja de suavizar y salta al valor nuevo
+extern volatile int chanchoStickEpoch ;
 
 #endif

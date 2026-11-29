@@ -2075,6 +2075,9 @@ volatile float chanchoStick[4]={0,0,0,0} ;
 void * volatile chanchoStickTarget=0 ;
 volatile int chanchoStickMode=0 ;
 volatile float chanchoStickSens=0.5f ;
+volatile int chanchoStickClick[2]={0,0} ;
+volatile bool chanchoStickHold[4]={false,false,false,false} ;
+volatile int chanchoStickEpoch=0 ;
 int chanchoStickSensPct() {
 	const char *v=Config::GetInstance()->GetValue("PALSENS") ;
 	int n=v?atoi(v):50 ;
@@ -2143,10 +2146,12 @@ void SampleInstrument::synthMods(renderParams *rp,int size) {
 	// tercera, Y el corte del filtro. Suavizadas para que no truenen
 	{
 		bool mine=(chanchoStickTarget==(void *)this && chanchoStickMode==0) ;
+		bool snap=(rp->stickEpoch_!=chanchoStickEpoch) ;   // recién fijado: sin rampa
+		rp->stickEpoch_=chanchoStickEpoch ;
 		for (int k=0;k<4;k++) {
 			float t=mine?chanchoStick[k]:0.0f ;
 			float &m=rp->stickSm_[k] ;
-			if (!(m>=-1.01f && m<=1.01f)) m=0 ;
+			if (!(m>=-1.01f && m<=1.01f) || snap) m=t ;
 			m+=(t-m)*0.35f ;
 			if (m-t<0.002f && t-m<0.002f) m=t ;
 		}

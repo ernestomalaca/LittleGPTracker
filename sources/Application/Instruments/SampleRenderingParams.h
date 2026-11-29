@@ -75,6 +75,7 @@ struct renderParams {
     float modGain_, modGainPrev_ ; // volumen (0..1), con su rampa por bloque
     bool modFilt_ ;          // algo mueve el corte o la resonancia: el filtro no se apaga
     float stickSm_[4] ;      // trk2als: las palancas, suavizadas por bloque
+    int stickEpoch_ ;        // (al fijar, sin suavizar)
     unsigned long stopSlice_, stopMs_ ;   // trk2als: cuándo se soltó (la primera vez desde que empezó)
     int stopsSinceStart_ ;   // trk2als: cuántas veces se soltó la nota desde que empezó (glide: solo si seguía apretada)
     bool auditionTail_ ;     // trk2als: escucha del final (fade out): sin el fade in

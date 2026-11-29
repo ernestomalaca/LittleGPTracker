@@ -169,7 +169,9 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	void drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot) ;
 	int stickShown_[4] ;          // trk2als: las palancas como se dibujaron la última vez
 	unsigned long stickDrawAt_, stickStepAt_ ;
-	float stickAcc_[4] ;          // "se quedan": lo que falta para el siguiente paso
+	float stickAcc_[4] ;
+	int stickClickSeen_[2] ;      // los clics ya atendidos
+	void stickFix(SampleInstrument *si,int p) ;          // "se quedan": lo que falta para el siguiente paso
 	int drawColumn(int *pg,int *kd,int &cur) ;
 	void drawColumnHint(int X,int Y,int W,int H) ;
 	void drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) ;

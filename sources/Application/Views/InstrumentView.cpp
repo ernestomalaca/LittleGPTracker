@@ -483,6 +483,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
 	stickDrawAt_=0 ; stickStepAt_=0 ;
 	for (int k=0;k<4;k++) stickAcc_[k]=0 ;
+	stickClickSeen_[0]=chanchoStickClick[0] ; stickClickSeen_[1]=chanchoStickClick[1] ;
 	envFilter_=false ;
 	audAt_=0 ;
 	envSel_=0 ;
@@ -3210,6 +3211,14 @@ void InstrumentView::AnimationUpdate() {
 	// trk2als: las palancas: su dibujo en SINTE (unas 25 veces por segundo, no más)
 	if (isSynth() && chanchoStickTarget==(void *)current_) {
 		int now[4] ; bool moved=false ;
+		// el clic de una palanca: lo que suena se vuelve el preset
+		for (int p=0;p<2;p++) {
+			int c=chanchoStickClick[p] ;
+			if (c!=stickClickSeen_[p]) {
+				stickClickSeen_[p]=c ;
+				if (chanchoStickMode==0) { stickFix(si,p) ; moved=true ; }
+			}
+		}
 		// "se quedan": empujar va moviendo el valor de la caja (más rápido
 		// mientras más se empuja; a fondo, todo el recorrido en un segundo)
 		if (chanchoStickMode==1) {
@@ -4694,6 +4703,35 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	const int S=160, PY=Y+84 ;
 	drawStickPad(X+W/4-S/2,PY,S,PlaitsVoice::MacroName(eng,1),vs[1],mv[1],PlaitsVoice::MacroName(eng,0),vs[0],mv[0],raw[0]!=0 || raw[1]!=0) ;
 	drawStickPad(X+3*W/4-S/2,PY,S,"FREQ",fv,fy,PlaitsVoice::MacroName(eng,2),vs[2],mv[2],raw[2]!=0 || raw[3]!=0) ;
+}
+
+// trk2als: fijar ("regresan"): lo que suena con la palanca empujada pasa a
+// las cajas, y la palanca no cuenta hasta que vuelva al centro (si no, al
+// seguir empujada sumaría otra vez desde el valor nuevo)
+void InstrumentView::stickFix(SampleInstrument *si,int p) {
+	const FourCC mid3[3]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH} ;
+	for (int k=2*p;k<2*p+2;k++) {
+		float sv=chanchoStick[k] ;
+		if (sv==0) continue ;
+		if (k<3) {
+			Variable *v=si->FindVariable(mid3[k]) ;
+			float b=v->GetInt()/100.0f ;
+			if (b<0) b=0 ;
+			if (b>1) b=1 ;
+			float e=b+(sv>0?sv*(1.0f-b):sv*b) ;
+			v->SetInt(int(e*100.0f+0.5f)) ;
+		} else {
+			Variable *v=si->FindVariable(SIP_S_FHZ) ;
+			float hz=float(v->GetInt()) ;
+			if (hz<30) hz=30 ;
+			if (hz>22000) hz=22000 ;
+			hz*=(sv>0)?powf(22000.0f/hz,sv):powf(hz/30.0f,sv) ;
+			v->SetInt(int(hz+0.5f)) ;
+		}
+		chanchoStickHold[k]=true ;
+		chanchoStick[k]=0 ;
+	}
+	chanchoStickEpoch++ ;
 }
 
 // trk2als: una palanca: un marco, una cruz que sigue al punto y el punto.

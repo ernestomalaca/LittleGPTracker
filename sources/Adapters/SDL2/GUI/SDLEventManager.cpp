@@ -101,6 +101,9 @@ int SDLEventManager::MainLoop()
                         Trace::Log("EVENT","key(%s:%d):%d",SDL_GetScancodeName(event.key.keysym.scancode),event.key.keysym.scancode,1) ;
 					}
                     keyboardCS_->SetKey((int)event.key.keysym.scancode,true) ;
+					// trk2als: para probar sin consola (con TRK_STICK): j y k son el clic de las palancas
+					if (getenv("TRK_STICK") && (event.key.keysym.scancode==SDL_SCANCODE_J || event.key.keysym.scancode==SDL_SCANCODE_K))
+						chanchoStickClick[event.key.keysym.scancode==SDL_SCANCODE_J?0:1]++ ;
 					break ;
 
 				case SDL_KEYUP:
@@ -117,6 +120,9 @@ int SDLEventManager::MainLoop()
 						Trace::Log("EVENT","but(%d):%d down",event.jbutton.which,event.jbutton.button) ;
 					}
 					buttonCS_[event.jbutton.which]->SetButton(event.jbutton.button,true) ;
+					// trk2als: el clic de las palancas (11 izquierda, 12 derecha)
+					if (event.jbutton.which==0 && (event.jbutton.button==11 || event.jbutton.button==12))
+						chanchoStickClick[event.jbutton.button-11]++ ;
 					break ;
 				case SDL_JOYBUTTONUP:
 					if (dumpEvent_) {
@@ -141,6 +147,11 @@ int SDLEventManager::MainLoop()
 						if (f<-1) f=-1 ;
 						if (event.jaxis.axis&1) f=-f ;   // (arriba es positivo)
 						f*=chanchoStickSens ;
+						// fijada: no cuenta hasta que regrese al centro
+						if (chanchoStickHold[event.jaxis.axis]) {
+							if (f>-0.02f && f<0.02f) chanchoStickHold[event.jaxis.axis]=false ;
+							f=0 ;
+						}
 						chanchoStick[event.jaxis.axis]=f ;
 					}
 					break ;
