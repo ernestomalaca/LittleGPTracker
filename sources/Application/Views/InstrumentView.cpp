@@ -515,6 +515,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
+	undoSeq_=0 ; gesturePending_=false ; stickGesture_=false ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -1496,6 +1497,16 @@ void InstrumentView::warpToNext(int offset) {
 static FourCC focusID(FieldView &fv) ;
 
 void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
+	// trk2als: deshacer: una foto al empezar a apretar; al soltar todo, si
+	// algo cambió, se guarda (el kit y la onda tienen su propio deshacer)
+	if (current_ && current_->GetType()==IT_SAMPLE && !kitMode_ && !waveEdit_) {
+		if (pressed && !gesturePending_ && !(View::physMask_&EPBM_SELECT)) { gestureSnap_=snapNow() ; gesturePending_=true ; }
+		else if (!pressed && gesturePending_ && View::physMask_==0) {
+			gesturePending_=false ;
+			ParamSnap now=snapNow() ;
+			if (!sameSnap(now,gestureSnap_)) pushParamSnap(gestureSnap_) ;
+		}
+	}
 	// trk2als: mapear a una palanca: B deshace; A deja el mapeo
 	if (mapState_) {
 		if (!pressed) return ;
@@ -3297,6 +3308,16 @@ void InstrumentView::AnimationUpdate() {
 		return ;
 	}
 	// trk2als: las palancas: su dibujo en SINTE (unas 25 veces por segundo, no más)
+	// trk2als: "se quedan": cada empujón se deshace de una vez
+	if (chanchoStickMode==1 && chanchoStickTarget==(void *)(SampleInstrument *)current_ && !kitMode_) {
+		bool any=chanchoStick[0]!=0 || chanchoStick[1]!=0 || chanchoStick[2]!=0 || chanchoStick[3]!=0 ;
+		if (any && !stickGesture_) { stickGesture_=true ; gestureSnap_=snapNow() ; }
+		else if (!any && stickGesture_) {
+			stickGesture_=false ;
+			ParamSnap now=snapNow() ;
+			if (!sameSnap(now,gestureSnap_)) pushParamSnap(gestureSnap_) ;
+		}
+	}
 	if (isSynth() && chanchoStickTarget==(void *)(SampleInstrument *)current_) {
 		int now[4] ; bool moved=false ;
 		// ("se quedan": los valores de las cajas caminan mientras se empuja)
@@ -4828,7 +4849,9 @@ void InstrumentView::StickClick(int p,int track) {
 	bool pads=isSynth() && gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
 	if (mapState_) return ;
 	if (pads && chanchoStickMode==0 && (chanchoStick[2*p]!=0 || chanchoStick[2*p+1]!=0)) {
+		ParamSnap before=snapNow() ;   // (fijar se deshace)
 		si->StickFix(p,track) ;
+		pushParamSnap(before) ;
 		DrawView() ;
 		return ;
 	}
@@ -4870,6 +4893,77 @@ void InstrumentView::StickClick(int p,int track) {
 	mapState_=1 ;
 	chanchoStickPaused=true ;
 	DrawView() ;
+}
+
+// trk2als: deshacer los parámetros: la foto de todo el instrumento (y los
+// envíos de su pista)
+InstrumentView::ParamSnap InstrumentView::snapNow() {
+	ParamSnap s ;
+	s.instr=current_ ;
+	s.track=-1 ;
+	s.send[0]=s.send[1]=0 ;
+	s.seq=0 ;
+	if (!current_) return s ;
+	IteratorPtr<Variable> it(current_->GetIterator()) ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		Variable &v=it->CurrentItem() ;
+		if (v.GetID()==(FourCC)SIP_S_ETAB) { s.vals.push_back("") ; continue ; }   // (qué pestaña se ve: no es un cambio)
+		const char *t=v.GetString() ;
+		s.vals.push_back(t?t:"") ;
+	}
+	for (int k=0;k<SONG_CHANNEL_COUNT;k++)
+		if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_) { s.track=k ; break ; }
+	if (s.track>=0) {
+		s.send[0]=Mixer::GetInstance()->GetSend(0,s.track) ;
+		s.send[1]=Mixer::GetInstance()->GetSend(1,s.track) ;
+	}
+	return s ;
+}
+
+bool InstrumentView::sameSnap(const ParamSnap &a,const ParamSnap &b) {
+	return a.instr==b.instr && a.vals==b.vals && a.track==b.track && a.send[0]==b.send[0] && a.send[1]==b.send[1] ;
+}
+
+void InstrumentView::pushParamSnap(ParamSnap &s) {
+	s.seq=++undoSeq_ ;
+	paramUndo_.push_back(s) ;
+	if (paramUndo_.size()>48) paramUndo_.erase(paramUndo_.begin()) ;
+	paramRedo_.clear() ;
+}
+
+void InstrumentView::restoreSnap(const ParamSnap &s) {
+	if (!current_ || s.instr!=current_) return ;
+	MixerService::GetInstance()->Lock() ;   // (el audio los lee)
+	size_t i=0 ;
+	IteratorPtr<Variable> it(current_->GetIterator()) ;
+	for (it->Begin();!it->IsDone() && i<s.vals.size();it->Next(),i++) {
+		Variable &v=it->CurrentItem() ;
+		if (v.GetID()==(FourCC)SIP_S_ETAB) continue ;
+		const char *t=v.GetString() ;
+		if (!t || s.vals[i]!=t) v.SetString(s.vals[i].c_str()) ;
+	}
+	if (s.track>=0) {
+		Mixer::GetInstance()->SetSend(0,s.track,s.send[0]) ;
+		Mixer::GetInstance()->SetSend(1,s.track,s.send[1]) ;
+	}
+	MixerService::GetInstance()->Unlock() ;
+	if (current_->GetType()==IT_SAMPLE) ((SampleInstrument *)current_)->StickSync() ;
+}
+
+bool InstrumentView::paramUndoStep(bool redo) {
+	std::vector<ParamSnap> &from=redo?paramRedo_:paramUndo_ ;
+	std::vector<ParamSnap> &to=redo?paramUndo_:paramRedo_ ;
+	if (from.empty()) return true ;
+	ParamSnap s=from.back() ;
+	from.pop_back() ;
+	ParamSnap now=snapNow() ;
+	now.seq=s.seq ;
+	to.push_back(now) ;
+	restoreSnap(s) ;
+	onInstrumentChange() ;   // (las cajas, con lo de antes)
+	View::SetNotification(redo?"rehecho":"deshecho") ;
+	isDirty_=true ;
+	return true ;
 }
 
 // trk2als: dónde está la caja de un mapeo ahora (el centro de su órbita)
@@ -7095,6 +7189,7 @@ void InstrumentView::pushLaneSnap(int clip) {
 	s.var=0 ;
 	s.value=0 ;
 	s.instr=current_ ;
+	s.seq=++undoSeq_ ;
 	autoUndo_.push_back(s) ;
 	if (autoUndo_.size()>48) autoUndo_.erase(autoUndo_.begin()) ;
 	autoRedo_.clear() ;
@@ -7151,6 +7246,16 @@ bool InstrumentView::Undo(bool redo) {
 		isDirty_=true ;
 		return true ;
 	}
+	// trk2als: ¿lo último fue un parámetro o una automatización?
+	{
+		gesturePending_=false ;   // (deshacer no es un gesto que se deshaga)
+		std::vector<ParamSnap> &pf=redo?paramRedo_:paramUndo_ ;
+		while (!pf.empty() && pf.back().instr!=current_) pf.pop_back() ;   // (de otro instrumento: ya no)
+		std::vector<LaneSnap> &lf=redo?autoRedo_:autoUndo_ ;
+		int ps=pf.empty()?-1:pf.back().seq, ls=lf.empty()?-1:lf.back().seq ;
+		bool param=ps>=0 && (ls<0 || (redo?ps<ls:ps>ls)) ;
+		if (param) return paramUndoStep(redo) ;
+	}
 	std::vector<LaneSnap> &from=redo?autoRedo_:autoUndo_ ;
 	std::vector<LaneSnap> &to=redo?autoUndo_:autoRedo_ ;
 	if (touching_) endTouch() ;
@@ -7167,6 +7272,7 @@ bool InstrumentView::Undo(bool redo) {
 	now.var=s.var ;
 	now.value=0 ;
 	now.instr=s.instr ;
+	now.seq=s.seq ;
 	Variable *v=(s.var && s.instr && s.instr==current_) ? current_->FindVariable(s.var) : 0 ;
 	if (v) now.value=v->GetInt() ;
 	to.push_back(now) ;

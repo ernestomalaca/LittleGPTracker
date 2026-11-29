@@ -315,7 +315,21 @@ private:
 	// deshacer / rehacer la automatización (Select + L / R): una foto de las
 	// lanes del clip antes de cada toque grabado o lane borrada
 	// (y el valor de la perilla que se movió, para que vuelva a donde estaba)
-	struct LaneSnap { int clip ; std::vector<AutoLane> lanes ; FourCC var ; int value ; I_Instrument *instr ; } ;
+	struct LaneSnap { int clip ; std::vector<AutoLane> lanes ; FourCC var ; int value ; I_Instrument *instr ; int seq ; } ;
+	// trk2als: deshacer los parámetros del instrumento (cajas, dibujos,
+	// palancas): una foto de todo antes de cada gesto. Las dos pilas (esta y
+	// la de la automatización) van numeradas: Select + L deshace lo último
+	struct ParamSnap { I_Instrument *instr ; std::vector<std::string> vals ; int track ; int send[2] ; int seq ; } ;
+	std::vector<ParamSnap> paramUndo_, paramRedo_ ;
+	int undoSeq_ ;
+	bool gesturePending_ ;
+	ParamSnap gestureSnap_ ;
+	bool stickGesture_ ;
+	ParamSnap snapNow() ;
+	bool sameSnap(const ParamSnap &a,const ParamSnap &b) ;
+	void restoreSnap(const ParamSnap &s) ;
+	void pushParamSnap(ParamSnap &s) ;
+	bool paramUndoStep(bool redo) ;
 	int preTouchVal_ ;   // la perilla antes de este toque
 	std::vector<LaneSnap> autoUndo_, autoRedo_ ;
 	void pushLaneSnap(int clip) ;
