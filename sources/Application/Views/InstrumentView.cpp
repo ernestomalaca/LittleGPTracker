@@ -3134,8 +3134,12 @@ void InstrumentView::AnimationUpdate() {
 	if (!current_ || current_->GetType()!=IT_SAMPLE || HasModal()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	// trk2als: MOD: el punto del LFO camina (unas 8 veces por segundo, no más)
-	if (isSynth() && gridMode_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"MOD") &&
-	    modSrc_<2 && si->GetSimpler(SIP_M_AMT(modSrc_))!=0) {
+	bool lfoCut=false ;   // en FILTRO: un LFO mueve el corte (se ve caminar)
+	if (isSynth() && gridMode_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"FILTRO"))
+		for (int k=0;k<2;k++)
+			if (si->GetSimpler(SIP_M_AMT(k)) && si->GetSimpler(SIP_M_DEST(k))==MD_CUT) lfoCut=true ;
+	if (isSynth() && gridMode_ && pageCount_>0 && page_[1]<pageCount_ &&
+	    ((!strcmp(pageName_[page_[1]],"MOD") && modSrc_<2 && si->GetSimpler(SIP_M_AMT(modSrc_))!=0) || lfoCut)) {
 		unsigned long t=System::GetInstance()->GetClock() ;
 		if (t-modDrawAt_>=120) { modDrawAt_=t ; DrawView() ; return ; }
 	}
@@ -4056,7 +4060,7 @@ bool InstrumentView::isSynth() {
 
 // trk2als: MOD: el nombre de un destino (las macros, como se llaman en el motor)
 std::string InstrumentView::modDestName(int dest) {
-	static const char *fixedN[MD_COUNT]={"--","","","","afina","corte","reso","volumen","paneo"} ;
+	static const char *fixedN[MD_COUNT]={"--","","","","afina","freq","reso","volumen","paneo"} ;   // (como se llaman sus cajas)
 	if (dest<0 || dest>=MD_COUNT) return "--" ;
 	if (dest>=MD_M1 && dest<=MD_M3 && current_) {
 		int eng=current_->FindVariable(SIP_S_SENG)->GetInt() ;
@@ -4552,11 +4556,63 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 
 // la curva de respuesta del filtro sobre el panel: 30 Hz a la izquierda,
 // 22 kHz a la derecha; 0 dB a un tercio de la altura
+// la respuesta del filtro, columna por columna (x en octavas de 30 Hz a 22 kHz)
+static void filterYs(int type,float fc,float q,int Y,int W,int H,std::vector<int> &ys) {
+	ys.clear() ;
+	if (fc<30) fc=30 ;
+	if (fc>22000) fc=22000 ;
+	int y0=Y+H/3, top=Y+8, bot=Y+H-8 ;
+	float pxDb=(H*0.62f)/48.0f ;   // 48 dB hacia abajo caben en el panel
+	for (int x=0;x<W;x++) {
+		float f=30.0f*powf(22000.0f/30.0f,float(x)/float(W-1)) ;
+		float r=f/fc ;
+		float den=sqrtf((1-r*r)*(1-r*r)+(r/q)*(r/q)) ;
+		if (den<1e-6f) den=1e-6f ;
+		float mag=(type==0)?1.0f/den:(type==2)?(r*r)/den:(r/q)/den ;
+		float db=20.0f*log10f(mag<1e-6f?1e-6f:mag) ;
+		int y=y0-int(db*pxDb) ;
+		if (y<top) y=top ;
+		if (y>bot) y=bot ;
+		ys.push_back(y) ;
+	}
+}
+
 void InstrumentView::drawFilterCurve(SampleInstrument *si,int X,int Y,int W,int H,GUIColor c) {
 	int type=si->GetSimpler(SIP_S_FTYPE) ;
 	float fc=float(si->GetSimpler(SIP_S_FHZ)) ;
 	if (fc<30) fc=30 ;
 	float q=0.707f+si->GetSimpler(SIP_S_FQ)*0.11f ;
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	// trk2als: MOD: si una fuente mueve el corte, el corte movido (en tenue
+	// detrás) y abajo hasta dónde llega; el del LFO camina con él
+	if (isSynth()) {
+		for (int k=0;k<MOD_SOURCES;k++) {
+			int a=si->GetSimpler(SIP_M_AMT(k)) ;
+			if (!a || si->GetSimpler(SIP_M_DEST(k))!=MD_CUT) continue ;
+			float am=a/100.0f, lo, hi, now ;
+			if (k<2) {
+				float r=(am<0?-am:am)*4.0f ;
+				lo=fc*powf(2.0f,-r) ; hi=fc*powf(2.0f,r) ;
+				now=fc*powf(2.0f,si->ModNow(k)*am*4.0f) ;
+			} else {
+				float e=fc*powf(2.0f,am*4.0f) ;
+				lo=e<fc?e:fc ; hi=e<fc?fc:e ; now=e ;
+			}
+			if (lo<30) lo=30 ;
+			if (hi>22000) hi=22000 ;
+			int xl=X+int(float(W-1)*logf(lo/30.0f)/logf(22000.0f/30.0f)) ;
+			int xh=X+int(float(W-1)*logf(hi/30.0f)/logf(22000.0f/30.0f)) ;
+			if (xh>xl) FillRect(xl,Y+H-14,xh-xl,4,Mix(bg,fg,35),2) ;
+			std::vector<int> gy ;
+			filterYs(type,now,q,Y,W,H,gy) ;
+			drawCurveLine(gy,X,Mix(bg,fg,35),-1,-1,X,X+W) ;
+			if (now>22000) now=22000 ;
+			if (now<30) now=30 ;
+			int xn=X+int(float(W-1)*logf(now/30.0f)/logf(22000.0f/30.0f)) ;
+			FillRect(xn-1,Y+H-20,3,16,fg,1) ;
+			break ;   // (una basta para verlo)
+		}
+	}
 	std::vector<int> ys ;
 	int y0=Y+H/3, top=Y+8, bot=Y+H-8 ;
 	float pxDb=(H*0.62f)/48.0f ;   // 48 dB hacia abajo caben en el panel
