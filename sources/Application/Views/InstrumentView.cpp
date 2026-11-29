@@ -76,6 +76,7 @@ private:
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/PlaitsVoice.h"
 #include "Application/Instruments/Sticks.h"
+#include <strings.h>
 #include "Application/Instruments/SamplePool.h"
 #include "Application/Player/SyncMaster.h"
 #include "Application/Model/Config.h"
@@ -480,7 +481,8 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	outEdit_=false ; outBox_=SIP_S_VOL ;
 	modEdit_=false ; modSrc_=0 ; modBox_=0 ; modDrawAt_=0 ;
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
-	stickDrawAt_=0 ;
+	stickDrawAt_=0 ; stickStepAt_=0 ;
+	for (int k=0;k<4;k++) stickAcc_[k]=0 ;
 	envFilter_=false ;
 	audAt_=0 ;
 	envSel_=0 ;
@@ -1912,6 +1914,10 @@ void InstrumentView::DrawView() {
 	// trk2als: las palancas mueven el sinte que se ve aquí (y lo siguen
 	// moviendo al salir, hasta que se vea otro instrumento)
 	chanchoStickTarget=isSynth()?(void *)current_:0 ;
+	{
+		const char *pv=Config::GetInstance()->GetValue("PALANCAS") ;
+		chanchoStickMode=(pv && !strcasecmp(pv,"QUEDAN"))?1:0 ;
+	}
 
 	// trk2als: MOD: la caja CANTIDAD es la celda del destino que se ve; si
 	// DESTINO cambió (en el dibujo o en las cajas), se rehacen las cajas para
@@ -3203,6 +3209,38 @@ void InstrumentView::AnimationUpdate() {
 	// trk2als: las palancas: su dibujo en SINTE (unas 25 veces por segundo, no más)
 	if (isSynth() && chanchoStickTarget==(void *)current_) {
 		int now[4] ; bool moved=false ;
+		// "se quedan": empujar va moviendo el valor de la caja (más rápido
+		// mientras más se empuja; a fondo, todo el recorrido en un segundo)
+		if (chanchoStickMode==1) {
+			unsigned long t=System::GetInstance()->GetClock() ;
+			float dt=(t-stickStepAt_)/1000.0f ;
+			stickStepAt_=t ;
+			if (dt>0.1f) dt=0.1f ;
+			const FourCC ids[4]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH,SIP_S_FHZ} ;
+			for (int k=0;k<4;k++) {
+				float sv=chanchoStick[k] ;
+				if (sv==0) { stickAcc_[k]=0 ; continue ; }
+				Variable *v=si->FindVariable(ids[k]) ;
+				if (!v) continue ;
+				int was=v->GetInt(), n=was ;
+				if (k<3) {
+					stickAcc_[k]+=sv*(sv<0?-sv:sv)*100.0f*dt ;
+					int d=int(stickAcc_[k]) ;
+					stickAcc_[k]-=d ;
+					n=was+d ;
+					if (n<0) n=0 ;
+					if (n>100) n=100 ;
+				} else {   // el corte: en octavas (a fondo, unas 5 por segundo)
+					stickAcc_[k]+=sv*(sv<0?-sv:sv)*5.0f*dt ;
+					float hz=float(was)*powf(2.0f,stickAcc_[k]) ;
+					if (hz<30) hz=30 ;
+					if (hz>22000) hz=22000 ;
+					n=int(hz+0.5f) ;
+					if (n!=was) stickAcc_[k]=0 ;
+				}
+				if (n!=was) { v->SetInt(n) ; moved=true ; }
+			}
+		}
 		for (int k=0;k<4;k++) { now[k]=int(chanchoStick[k]*64.0f) ; if (now[k]!=stickShown_[k]) moved=true ; }
 		if (moved) {
 			bool shown=gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
@@ -4622,7 +4660,11 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	// derecha (X la tercera, Y el corte). Se ve a dónde llevan el valor
 	// mientras se empujan; sueltas, el valor de la caja
 	float st[4] ;
-	for (int k=0;k<4;k++) st[k]=(chanchoStickTarget==(void *)si)?chanchoStick[k]:0.0f ;
+	float raw[4] ;
+	for (int k=0;k<4;k++) {
+		raw[k]=(chanchoStickTarget==(void *)si)?chanchoStick[k]:0.0f ;
+		st[k]=(chanchoStickMode==0)?raw[k]:0.0f ;   // se quedan: el valor ya es el de la caja
+	}
 	float mv[3] ;
 	const FourCC mid3[3]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH} ;
 	char vs[3][16] ;
@@ -4649,8 +4691,8 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	else if (ih>=1000) snprintf(fv,sizeof(fv),"%d.%dkHz",ih/1000,(ih%1000)/100) ;
 	else snprintf(fv,sizeof(fv),"%dHz",ih) ;
 	const int S=160, PY=Y+84 ;
-	drawStickPad(X+W/4-S/2,PY,S,PlaitsVoice::MacroName(eng,1),vs[1],mv[1],PlaitsVoice::MacroName(eng,0),vs[0],mv[0],st[0]!=0 || st[1]!=0) ;
-	drawStickPad(X+3*W/4-S/2,PY,S,"FREQ",fv,fy,PlaitsVoice::MacroName(eng,2),vs[2],mv[2],st[2]!=0 || st[3]!=0) ;
+	drawStickPad(X+W/4-S/2,PY,S,PlaitsVoice::MacroName(eng,1),vs[1],mv[1],PlaitsVoice::MacroName(eng,0),vs[0],mv[0],raw[0]!=0 || raw[1]!=0) ;
+	drawStickPad(X+3*W/4-S/2,PY,S,"FREQ",fv,fy,PlaitsVoice::MacroName(eng,2),vs[2],mv[2],raw[2]!=0 || raw[3]!=0) ;
 }
 
 // trk2als: una palanca: un marco, una cruz que sigue al punto y el punto.

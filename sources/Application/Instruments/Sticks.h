@@ -8,5 +8,9 @@
 // con arriba y derecha positivos
 extern volatile float chanchoStick[4] ;
 extern void * volatile chanchoStickTarget ;   // el instrumento que mueven (o nadie)
+// cómo se comportan (menú, PALANCAS en config.xml): 0 = regresan (al soltar,
+// el sonido vuelve al preset); 1 = se quedan (empujar va moviendo el valor de
+// la caja y se queda donde se suelta)
+extern volatile int chanchoStickMode ;
 
 #endif

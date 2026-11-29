@@ -5,6 +5,7 @@
 #include <strings.h>
 #include <stdint.h>
 #include "Application/Player/Player.h"
+#include "Application/Instruments/Sticks.h"
 #ifdef WEBSERVER
 #include "Services/Web/WebServer.h"
 #endif
@@ -768,6 +769,7 @@ void ProjectView::buildMenu() {
     add(4, "Ableton Link", p->FindVariable(VAR_LINK), MK_VAR, 0, 2, 1, 1);
     add(4, "Desfase", p->FindVariable(VAR_LINKOFS), MK_VAR, -250, 250, 5, 25);
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
+    add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
 #ifdef WEBSERVER
     add(6, "chancho.local", 0, MK_WEB, 0, 0, 0, 0, MAKE_FOURCC('W','E','B','!'));
 #endif
@@ -791,6 +793,10 @@ std::string ProjectView::menuValue(const MItem &it) {
     if (it.kind == MK_SCENENEXT) {
         const char *sn = Config::GetInstance()->GetValue("SCENENEXT");
         return (sn && !strcasecmp(sn, "YES")) ? "sí" : "no";
+    }
+    if (it.kind == MK_STICKS) {   // sin nada en config.xml: regresan
+        const char *v = Config::GetInstance()->GetValue("PALANCAS");
+        return (v && !strcasecmp(v, "QUEDAN")) ? "se quedan" : "regresan";
     }
     if (it.kind == MK_HINTS) {   // sin nada en config.xml: prendidos
         const char *h = Config::GetInstance()->GetValue("ATAJOS");
@@ -830,6 +836,14 @@ void ProjectView::menuChange(MItem &it, int delta) {
         const char *h = Config::GetInstance()->GetValue("ATAJOS");
         bool on = !(h && !strcasecmp(h, "NO"));
         Config::GetInstance()->SetPersistent("ATAJOS", on ? "NO" : "YES");
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_STICKS) {   // se guarda en config.xml: vale para todos los proyectos
+        const char *v = Config::GetInstance()->GetValue("PALANCAS");
+        bool stay = v && !strcasecmp(v, "QUEDAN");
+        Config::GetInstance()->SetPersistent("PALANCAS", stay ? "REGRESAN" : "QUEDAN");
+        chanchoStickMode = stay ? 0 : 1;
         isDirty_ = true;
         return;
     }
@@ -891,7 +905,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         if (d) menuChange(it, d);
         else if (mask == EPBM_A) {
             if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
-            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS) menuChange(it, 1);
+            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS) menuChange(it, 1);
         }
         return true;
     }

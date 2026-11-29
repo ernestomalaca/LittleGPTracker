@@ -2073,6 +2073,7 @@ int SampleInstrument::ModAmount(int k,int d) {
 
 volatile float chanchoStick[4]={0,0,0,0} ;
 void * volatile chanchoStickTarget=0 ;
+volatile int chanchoStickMode=0 ;
 
 // trk2als: cuánto mueve una palanca a un valor de 0..1: desde donde está
 // hasta el tope del lado al que se empuja (como un Kaoss Pad que regresa)
@@ -2133,7 +2134,7 @@ void SampleInstrument::synthMods(renderParams *rp,int size) {
 	// instrumento). Izquierda: X la primera macro, Y la segunda; derecha: X la
 	// tercera, Y el corte del filtro. Suavizadas para que no truenen
 	{
-		bool mine=(chanchoStickTarget==(void *)this) ;
+		bool mine=(chanchoStickTarget==(void *)this && chanchoStickMode==0) ;
 		for (int k=0;k<4;k++) {
 			float t=mine?chanchoStick[k]:0.0f ;
 			float &m=rp->stickSm_[k] ;
