@@ -30,6 +30,7 @@ class AppWindow : public GUIWindow, I_Observer, Status {
   public:
     // trk2als: lo que llegó del controlador MIDI (en el hilo de la interfaz)
     static void DispatchMidi();
+    void stickTick();   // trk2als: las palancas siguen al instrumento seleccionado
 
     static AppWindow *Create(GUICreateWindowParams &);
     void LoadProject(const Path &path);

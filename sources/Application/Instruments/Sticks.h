@@ -7,7 +7,7 @@
 // 0 = izquierda X, 1 = izquierda Y, 2 = derecha X, 3 = derecha Y; de -1 a 1,
 // con arriba y derecha positivos
 extern volatile float chanchoStick[4] ;
-extern void * volatile chanchoStickTarget ;   // el instrumento que mueven (o nadie)
+extern void * volatile chanchoStickTarget ;   // el instrumento que mueven (SampleInstrument *, o nadie)
 // cómo se comportan (menú, PALANCAS en config.xml): 0 = regresan (al soltar,
 // el sonido vuelve al preset); 1 = se quedan (empujar va moviendo el valor de
 // la caja y se queda donde se suelta)
@@ -22,5 +22,8 @@ extern volatile int chanchoStickClick[2] ;
 extern volatile bool chanchoStickHold[4] ;
 // cambia al fijar: el audio deja de suavizar y salta al valor nuevo
 extern volatile int chanchoStickEpoch ;
+// suavizadas, una vez por bloque (las lee el audio: envíos y parámetros)
+extern volatile float chanchoStickSm[4] ;
+void chanchoStickAudioTick() ;   // (el mezclador, una vez por bloque)
 
 #endif

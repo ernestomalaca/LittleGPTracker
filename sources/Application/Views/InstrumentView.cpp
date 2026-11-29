@@ -76,6 +76,7 @@ private:
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/PlaitsVoice.h"
 #include "Application/Instruments/Sticks.h"
+#include "Application/Model/Mixer.h"
 #include <strings.h>
 #include "Application/Instruments/SamplePool.h"
 #include "Application/Player/SyncMaster.h"
@@ -481,9 +482,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	outEdit_=false ; outBox_=SIP_S_VOL ;
 	modEdit_=false ; modSrc_=0 ; modBox_=0 ; modDrawAt_=0 ;
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
-	stickDrawAt_=0 ; stickStepAt_=0 ;
-	for (int k=0;k<4;k++) stickAcc_[k]=0 ;
-	stickClickSeen_[0]=chanchoStickClick[0] ; stickClickSeen_[1]=chanchoStickClick[1] ;
+	stickDrawAt_=0 ;
 	envFilter_=false ;
 	audAt_=0 ;
 	envSel_=0 ;
@@ -1914,12 +1913,6 @@ void InstrumentView::resetFocusedField() {
 void InstrumentView::DrawView() {
 	// trk2als: las palancas mueven el sinte que se ve aquí (y lo siguen
 	// moviendo al salir, hasta que se vea otro instrumento)
-	chanchoStickTarget=isSynth()?(void *)current_:0 ;
-	{
-		const char *pv=Config::GetInstance()->GetValue("PALANCAS") ;
-		chanchoStickMode=(pv && !strcasecmp(pv,"QUEDAN"))?1:0 ;
-		chanchoStickSens=chanchoStickSensPct()/100.0f ;
-	}
 
 	// trk2als: MOD: la caja CANTIDAD es la celda del destino que se ve; si
 	// DESTINO cambió (en el dibujo o en las cajas), se rehacen las cajas para
@@ -3209,48 +3202,10 @@ void InstrumentView::AnimationUpdate() {
 	if (!current_ || current_->GetType()!=IT_SAMPLE || HasModal()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	// trk2als: las palancas: su dibujo en SINTE (unas 25 veces por segundo, no más)
-	if (isSynth() && chanchoStickTarget==(void *)current_) {
+	if (isSynth() && chanchoStickTarget==(void *)(SampleInstrument *)current_) {
 		int now[4] ; bool moved=false ;
-		// el clic de una palanca: lo que suena se vuelve el preset
-		for (int p=0;p<2;p++) {
-			int c=chanchoStickClick[p] ;
-			if (c!=stickClickSeen_[p]) {
-				stickClickSeen_[p]=c ;
-				if (chanchoStickMode==0) { stickFix(si,p) ; moved=true ; }
-			}
-		}
-		// "se quedan": empujar va moviendo el valor de la caja (más rápido
-		// mientras más se empuja; a fondo, todo el recorrido en un segundo)
-		if (chanchoStickMode==1) {
-			unsigned long t=System::GetInstance()->GetClock() ;
-			float dt=(t-stickStepAt_)/1000.0f ;
-			stickStepAt_=t ;
-			if (dt>0.1f) dt=0.1f ;
-			const FourCC ids[4]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH,SIP_S_FHZ} ;
-			for (int k=0;k<4;k++) {
-				float sv=chanchoStick[k] ;
-				if (sv==0) { stickAcc_[k]=0 ; continue ; }
-				Variable *v=si->FindVariable(ids[k]) ;
-				if (!v) continue ;
-				int was=v->GetInt(), n=was ;
-				if (k<3) {
-					stickAcc_[k]+=sv*(sv<0?-sv:sv)*100.0f*dt ;
-					int d=int(stickAcc_[k]) ;
-					stickAcc_[k]-=d ;
-					n=was+d ;
-					if (n<0) n=0 ;
-					if (n>100) n=100 ;
-				} else {   // el corte: en octavas (a fondo, unas 5 por segundo)
-					stickAcc_[k]+=sv*(sv<0?-sv:sv)*5.0f*dt ;
-					float hz=float(was)*powf(2.0f,stickAcc_[k]) ;
-					if (hz<30) hz=30 ;
-					if (hz>22000) hz=22000 ;
-					n=int(hz+0.5f) ;
-					if (n!=was) stickAcc_[k]=0 ;
-				}
-				if (n!=was) { v->SetInt(n) ; moved=true ; }
-			}
-		}
+		// ("se quedan": los valores de las cajas caminan mientras se empuja)
+		if (chanchoStickMode==1) for (int k=0;k<4;k++) if (chanchoStick[k]!=0) moved=true ;
 		for (int k=0;k<4;k++) { now[k]=int(chanchoStick[k]*64.0f) ; if (now[k]!=stickShown_[k]) moved=true ; }
 		if (moved) {
 			bool shown=gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
@@ -4666,72 +4621,103 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	}
 	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,50),1) ;
 	if (!pads) return ;
-	// trk2als: las palancas: izquierda (X la primera macro, Y la segunda) y
-	// derecha (X la tercera, Y el corte). Se ve a dónde llevan el valor
-	// mientras se empujan; sueltas, el valor de la caja
-	float st[4] ;
+	// trk2als: las palancas: cada eje con lo que tiene mapeado (el primero; si
+	// hay más, "+n"). El punto va dentro del recorrido de ese mapeo y se mueve
+	// con lo que suena (en "regresan", con la palanca; en "se quedan", la caja)
+	bool mine=(chanchoStickTarget==(void *)si) ;
+	const SampleInstrument::StickMap *mp=0 ;
+	int nm=mine?si->StickMaps(mp):0 ;
+	int first[4]={-1,-1,-1,-1}, count[4]={0,0,0,0} ;
+	for (int i=0;i<nm;i++) { int ax=mp[i].axis ; if (first[ax]<0) first[ax]=i ; count[ax]++ ; }
+	std::string nmTxt[4], valTxt[4] ;
+	float frac[4]={0.5f,0.5f,0.5f,0.5f} ;
+	int track=-1 ;
+	for (int k=0;k<SONG_CHANNEL_COUNT;k++)
+		if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_) { track=k ; break ; }
+	for (int ax=0;ax<4;ax++) {
+		if (first[ax]<0) { nmTxt[ax]="--" ; continue ; }
+		const SampleInstrument::StickMap &m=mp[first[ax]] ;
+		int v ;
+		if (m.id==(FourCC)SIP_P_SEND0 || m.id==(FourCC)SIP_P_SEND1) {
+			int w=(m.id==(FourCC)SIP_P_SEND1)?1:0 ;
+			float b=(track>=0)?Mixer::GetInstance()->GetSend(w,track)/100.0f:0.0f ;
+			float s4[4]={chanchoStickSm[0],chanchoStickSm[1],chanchoStickSm[2],chanchoStickSm[3]} ;
+			v=int(si->StickSend(w,b,s4)*100.0f+0.5f) ;
+		} else v=si->GetSimpler(m.id) ;   // (con lo que mueve la palanca)
+		nmTxt[ax]=stickParamName(si,m.id) ;
+		if (count[ax]>1) { char t[8] ; snprintf(t,sizeof(t)," +%d",count[ax]-1) ; nmTxt[ax]+=t ; }
+		valTxt[ax]=stickParamValue(si,m.id,v) ;
+		float lo=float(m.lo), hi=float(m.hi), f ;
+		if (SampleInstrument::StickIsLog(m.id) && lo>0 && hi>0 && v>0) f=logf(v/lo)/logf(hi/lo) ;
+		else f=(hi!=lo)?(v-lo)/(hi-lo):0.5f ;
+		if (m.inv) f=1.0f-f ;
+		frac[ax]=f ;
+	}
 	float raw[4] ;
-	for (int k=0;k<4;k++) {
-		raw[k]=(chanchoStickTarget==(void *)si)?chanchoStick[k]:0.0f ;
-		st[k]=(chanchoStickMode==0)?raw[k]:0.0f ;   // se quedan: el valor ya es el de la caja
-	}
-	float mv[3] ;
-	const FourCC mid3[3]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH} ;
-	char vs[3][16] ;
-	for (int k=0;k<3;k++) {
-		float b=si->GetSimpler(mid3[k])/100.0f ;
-		if (b<0) b=0 ;
-		if (b>1) b=1 ;
-		float e=b+(st[k]>0?st[k]*(1.0f-b):st[k]*b) ;
-		mv[k]=e ;
-		int iv=int(e*100.0f+0.5f) ;
-		if (k==0 && (eng==0 || eng==10 || eng==11)) snprintf(vs[k],sizeof(vs[k]),"%dct",(iv+1)/2) ;
-		else if (k==2 && eng==11) snprintf(vs[k],sizeof(vs[k]),"%s",PlaitsVoice::ChipShapeName(iv)) ;
-		else snprintf(vs[k],sizeof(vs[k]),"%d",iv) ;
-	}
-	float hz=float(si->GetSimpler(SIP_S_FHZ)) ;
-	if (hz<30) hz=30 ;
-	if (hz>22000) hz=22000 ;
-	if (st[3]>0) hz*=powf(22000.0f/hz,st[3]) ;
-	else if (st[3]<0) hz*=powf(hz/30.0f,st[3]) ;
-	float fy=logf(hz/30.0f)/logf(22000.0f/30.0f) ;
-	char fv[16] ;
-	int ih=int(hz+0.5f) ;
-	if (ih>=10000) snprintf(fv,sizeof(fv),"%dkHz",(ih+500)/1000) ;
-	else if (ih>=1000) snprintf(fv,sizeof(fv),"%d.%dkHz",ih/1000,(ih%1000)/100) ;
-	else snprintf(fv,sizeof(fv),"%dHz",ih) ;
+	for (int k=0;k<4;k++) raw[k]=mine?chanchoStick[k]:0.0f ;
 	const int S=160, PY=Y+84 ;
-	drawStickPad(X+W/4-S/2,PY,S,PlaitsVoice::MacroName(eng,1),vs[1],mv[1],PlaitsVoice::MacroName(eng,0),vs[0],mv[0],raw[0]!=0 || raw[1]!=0) ;
-	drawStickPad(X+3*W/4-S/2,PY,S,"FREQ",fv,fy,PlaitsVoice::MacroName(eng,2),vs[2],mv[2],raw[2]!=0 || raw[3]!=0) ;
+	drawStickPad(X+W/4-S/2,PY,S,nmTxt[1].c_str(),valTxt[1].c_str(),frac[1],nmTxt[0].c_str(),valTxt[0].c_str(),frac[0],raw[0]!=0 || raw[1]!=0) ;
+	drawStickPad(X+3*W/4-S/2,PY,S,nmTxt[3].c_str(),valTxt[3].c_str(),frac[3],nmTxt[2].c_str(),valTxt[2].c_str(),frac[2],raw[2]!=0 || raw[3]!=0) ;
 }
 
-// trk2als: fijar ("regresan"): lo que suena con la palanca empujada pasa a
-// las cajas, y la palanca no cuenta hasta que vuelva al centro (si no, al
-// seguir empujada sumaría otra vez desde el valor nuevo)
-void InstrumentView::stickFix(SampleInstrument *si,int p) {
-	const FourCC mid3[3]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH} ;
-	for (int k=2*p;k<2*p+2;k++) {
-		float sv=chanchoStick[k] ;
-		if (sv==0) continue ;
-		if (k<3) {
-			Variable *v=si->FindVariable(mid3[k]) ;
-			float b=v->GetInt()/100.0f ;
-			if (b<0) b=0 ;
-			if (b>1) b=1 ;
-			float e=b+(sv>0?sv*(1.0f-b):sv*b) ;
-			v->SetInt(int(e*100.0f+0.5f)) ;
-		} else {
-			Variable *v=si->FindVariable(SIP_S_FHZ) ;
-			float hz=float(v->GetInt()) ;
-			if (hz<30) hz=30 ;
-			if (hz>22000) hz=22000 ;
-			hz*=(sv>0)?powf(22000.0f/hz,sv):powf(hz/30.0f,sv) ;
-			v->SetInt(int(hz+0.5f)) ;
-		}
-		chanchoStickHold[k]=true ;
-		chanchoStick[k]=0 ;
+// trk2als: el nombre corto de lo que mueve una palanca, y su valor
+std::string InstrumentView::stickParamName(SampleInstrument *si,FourCC id) {
+	int eng=si->GetSimpler(SIP_S_SENG) ;
+	if (id==(FourCC)SIP_S_SHARM) return PlaitsVoice::MacroName(eng,0) ;
+	if (id==(FourCC)SIP_S_STIMB) return PlaitsVoice::MacroName(eng,1) ;
+	if (id==(FourCC)SIP_S_SMORPH) return PlaitsVoice::MacroName(eng,2) ;
+	static const struct { FourCC id ; const char *n ; } names[]={
+		{SIP_S_FHZ,"FREQ"},{SIP_S_FQ,"RESO"},{SIP_S_FST,"ENV"},{SIP_P_SEND0,"ECO"},{SIP_P_SEND1,"REV"},
+		{SIP_S_ATK,"ATTACK"},{SIP_S_DEC,"DECAY"},{SIP_S_SUS,"SUSTAIN"},{SIP_S_REL,"RELEASE"},
+		{SIP_S_FATK,"F ATTACK"},{SIP_S_FDEC,"F DECAY"},{SIP_S_FSUS,"F SUSTAIN"},{SIP_S_FREL,"F RELEASE"},
+		{SIP_S_SCOLOR,"COLOR"},{SIP_S_SDET,"DESAFINA"},{SIP_S_VOL,"VOLUMEN"},{SIP_S_PAN,"PAN"},
+		{SIP_S_GLIDE,"GLIDE"},{SIP_S_TRANSP,"TRANSP"}
+	} ;
+	for (size_t i=0;i<sizeof(names)/sizeof(names[0]);i++) if (names[i].id==id) return names[i].n ;
+	// lo demás: el nombre de su caja, si está en esta página
+	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		UIField &f=it->CurrentItem() ;
+		if (f.IsStatic()) continue ;
+		if (((UIIntVarField &)f).GetVariableID()!=id) continue ;
+		char t[96] ;
+		((UIIntVarField &)f).Text(t,sizeof(t)) ;
+		char *c=strstr(t,": ") ;
+		if (c) *c=0 ;
+		return t ;
 	}
-	chanchoStickEpoch++ ;
+	char t[5]={char(id&0xFF),char((id>>8)&0xFF),char((id>>16)&0xFF),char((id>>24)&0xFF),0} ;
+	return t ;
+}
+
+std::string InstrumentView::stickParamValue(SampleInstrument *si,FourCC id,int v) {
+	char b[24] ;
+	int eng=si->GetSimpler(SIP_S_SENG) ;
+	if (id==(FourCC)SIP_S_FHZ) {
+		if (v>=10000) snprintf(b,sizeof(b),"%dkHz",(v+500)/1000) ;
+		else if (v>=1000) snprintf(b,sizeof(b),"%d.%dkHz",v/1000,(v%1000)/100) ;
+		else snprintf(b,sizeof(b),"%dHz",v) ;
+	} else if (id==(FourCC)SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) snprintf(b,sizeof(b),"%dct",(v+1)/2) ;
+	else if (id==(FourCC)SIP_S_SDET) snprintf(b,sizeof(b),"%dct",(v+1)/2) ;
+	else if (id==(FourCC)SIP_S_SMORPH && eng==11) snprintf(b,sizeof(b),"%s",PlaitsVoice::ChipShapeName(v)) ;
+	else if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1 || id==(FourCC)SIP_S_FQ || id==(FourCC)SIP_S_SCOLOR) snprintf(b,sizeof(b),"%d%%",v) ;
+	else if (id==(FourCC)SIP_S_ATK || id==(FourCC)SIP_S_DEC || id==(FourCC)SIP_S_REL || id==(FourCC)SIP_S_FATK ||
+	         id==(FourCC)SIP_S_FDEC || id==(FourCC)SIP_S_FREL || id==(FourCC)SIP_S_GLIDE) snprintf(b,sizeof(b),"%dms",v) ;
+	else if (id==(FourCC)SIP_S_SUS || id==(FourCC)SIP_S_FSUS || id==(FourCC)SIP_S_VOL) snprintf(b,sizeof(b),"%ddB",v) ;
+	else snprintf(b,sizeof(b),"%d",v) ;
+	return b ;
+}
+
+// trk2als: el clic de una palanca en esta pantalla. Con los recuadros a la
+// vista y la palanca empujada ("regresan"): fija lo que suena
+void InstrumentView::StickClick(int p,int track) {
+	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	bool pads=isSynth() && gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
+	if (pads && chanchoStickMode==0 && (chanchoStick[2*p]!=0 || chanchoStick[2*p+1]!=0)) {
+		si->StickFix(p,track) ;
+		DrawView() ;
+	}
 }
 
 // trk2als: una palanca: un marco, una cruz que sigue al punto y el punto.

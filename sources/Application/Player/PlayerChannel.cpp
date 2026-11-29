@@ -1,4 +1,6 @@
 
+#include "Application/Instruments/Sticks.h"
+#include "Application/Instruments/SampleInstrument.h"
 #include "PlayerChannel.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Mixer/SendBus.h"
@@ -157,8 +159,17 @@ bool PlayerChannel::Render(fixed *buffer,int samplecount) {
      }
      if (silent) muteGain_ = 0.0f ;
      // trk2als: lo que esta pista manda a los efectos (ya con su volumen y su mute)
-     if (status && !silent && (ecoSend_ > 0.0f || revSend_ > 0.0f))
-         SendBus::Get()->Add(buffer, samplecount, ecoSend_, revSend_) ;
+     // trk2als: las palancas también mueven los envíos de la pista del instrumento seleccionado
+     float eco = ecoSend_, rev = revSend_ ;
+     if (instr_ && chanchoStickTarget && instr_->GetType() == IT_SAMPLE &&
+         (void *)(SampleInstrument *)instr_ == chanchoStickTarget) {
+         SampleInstrument *si = (SampleInstrument *)instr_ ;
+         float s[4] = {chanchoStickSm[0], chanchoStickSm[1], chanchoStickSm[2], chanchoStickSm[3]} ;
+         eco = si->StickSend(0, eco, s) ;
+         rev = si->StickSend(1, rev, s) ;
+     }
+     if (status && !silent && (eco > 0.0f || rev > 0.0f))
+         SendBus::Get()->Add(buffer, samplecount, eco, rev) ;
      return (status && !silent);
    } else {
        return false;

@@ -1,5 +1,6 @@
 #include "SampleInstrument.h"
 #include "Sticks.h"
+#include "Application/Model/Mixer.h"
 #include <algorithm>
 #include <ctype.h>
 #include <strings.h>
@@ -106,6 +107,10 @@ SampleInstrument::SampleInstrument() {
 	 memset(varCacheId_,0,sizeof(varCacheId_)) ;   // trk2als
 	 memset(autoOn_,0,sizeof(autoOn_)) ;
 	 memset(autoVal_,0,sizeof(autoVal_)) ;
+	 memset(stickOn_,0,sizeof(stickOn_)) ;
+	 memset(stickVal_,0,sizeof(stickVal_)) ;
+	 stickN_[0]=stickN_[1]=0 ; stickCur_=0 ; stickSynced_=false ;
+	 for (int i=0;i<STICK_MAPS;i++) stickAcc_[i]=0 ;
 	 zoned_=false ;
 	 tonalIdx_=-2 ; tonal_=true ;   // trk2als
 	 zonesPoolSize_=-1 ;
@@ -294,6 +299,7 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
 	 Insert(new Variable("audio clip",SIP_CLIP,0)) ;
 	 Insert(new Variable("s zones",SIP_S_ZONES,"")) ;
+	 Insert(new Variable("s palancas",SIP_P_MAP,"")) ;   // trk2als: vacío = los de fábrica
 	 Insert(new Variable("s kit",SIP_S_KIT,0)) ;
 	 Insert(new Variable("s pads",SIP_S_PADS,"")) ;
 	 Insert(new Variable("s kitname",SIP_S_KITNAME,"")) ;
@@ -2086,12 +2092,239 @@ int chanchoStickSensPct() {
 	return n ;
 }
 
-// trk2als: cuánto mueve una palanca a un valor de 0..1: desde donde está
-// hasta el tope del lado al que se empuja (como un Kaoss Pad que regresa)
-static inline float stickPush(float base,float s) {
-	if (base<0) base=0 ;
-	if (base>1) base=1 ;
-	return s>0?s*(1.0f-base):s*base ;
+/************************************************************
+ trk2als: las palancas. Cada instrumento guarda sus mapeos (eje, parámetro,
+ desde, hasta, invertir); el que está seleccionado los usa. "regresan": al
+ centro suena lo que dicen las cajas; a fondo, el extremo de ese lado. Se
+ calcula una vez por bloque (chanchoStickAudioTick) y GetSimpler lo devuelve
+ ************************************************************/
+
+volatile float chanchoStickSm[4]={0,0,0,0} ;
+
+bool SampleInstrument::IsSynthMode() { return !zoned_ && GetSimpler(SIP_S_MODE)==SM_SYNTH ; }
+
+bool SampleInstrument::StickIsLog(FourCC id) { return id==(FourCC)SIP_S_FHZ ; }
+
+int SampleInstrument::StickValue(const StickMap &m,int base,float sv) {
+	if (sv==0) return base ;
+	float to=float(sv>0?m.hi:m.lo), a=sv<0?-sv:sv ;
+	if (a>1) a=1 ;
+	float b=float(base), e ;
+	if (StickIsLog(m.id) && to>0) {
+		if (b<1) b=1 ;
+		e=b*powf(to/b,a) ;
+	} else e=b+(to-b)*a ;
+	return int(e<0?e-0.5f:e+0.5f) ;
+}
+
+int SampleInstrument::StickBase(FourCC id) {
+	unsigned h=simplerSlot(id) ;
+	if (!varCache_[h]) return 0 ;
+	return autoOn_[h]?autoVal_[h]:varCache_[h]->GetInt() ;
+}
+
+// los de fábrica: el sinte, sus tres macros y el corte; todos, un envío en
+// cada palanca (izquierda ↕ la reverb, derecha ↕ el eco)
+static void stickFactory(SampleInstrument *si,std::vector<SampleInstrument::StickMap> &v) {
+	SampleInstrument::StickMap m ;
+	m.inv=false ;
+	if (si->IsSynthMode()) {
+		m.axis=0 ; m.id=SIP_S_SHARM ; m.lo=0 ; m.hi=100 ; v.push_back(m) ;
+		m.axis=1 ; m.id=SIP_S_STIMB ; v.push_back(m) ;
+		m.axis=2 ; m.id=SIP_S_SMORPH ; v.push_back(m) ;
+	}
+	m.axis=3 ; m.id=SIP_S_FHZ ; m.lo=30 ; m.hi=22000 ; v.push_back(m) ;
+	m.axis=1 ; m.id=SIP_P_SEND1 ; m.lo=0 ; m.hi=70 ; v.push_back(m) ;
+	m.axis=3 ; m.id=SIP_P_SEND0 ; m.lo=0 ; m.hi=70 ; v.push_back(m) ;
+}
+
+void SampleInstrument::StickSync() {
+	Variable *var=FindVariable(SIP_P_MAP) ;
+	const char *src=var?var->GetString():"" ;
+	if (!src) src="" ;
+	// (los de fábrica dependen de si es sinte: se rehacen siempre que estén vacíos)
+	std::string key(src) ;
+	if (!*src) key=IsSynthMode()?"*sinte":"*sampler" ;
+	if (stickSynced_ && key==stickSrc_) return ;
+	stickSrc_=key ;
+	stickSynced_=true ;
+	std::vector<StickMap> v ;
+	if (!*src) stickFactory(this,v) ;
+	else {
+		const char *p=src ;
+		while (*p) {
+			int ax=0,lo=0,hi=0,inv=0 ; char id[5]={0,0,0,0,0} ;
+			if (sscanf(p,"%d,%4c,%d,%d,%d",&ax,id,&lo,&hi,&inv)==5 && ax>=0 && ax<4) {
+				StickMap m ;
+				m.axis=ax ; m.id=MAKE_FOURCC(id[0],id[1],id[2],id[3]) ; m.lo=lo ; m.hi=hi ; m.inv=inv!=0 ;
+				v.push_back(m) ;
+			}
+			const char *q=strchr(p,';') ;
+			if (!q) break ;
+			p=q+1 ;
+		}
+	}
+	int nb=1-stickCur_ ;
+	int n=0 ;
+	for (size_t i=0;i<v.size() && n<STICK_MAPS;i++) stickMap_[nb][n++]=v[i] ;
+	stickN_[nb]=n ;
+	stickCur_=nb ;
+	for (int i=0;i<STICK_MAPS;i++) stickAcc_[i]=0 ;
+}
+
+int SampleInstrument::StickMaps(const StickMap *&m) {
+	int c=stickCur_ ;
+	m=stickMap_[c] ;
+	return stickN_[c] ;
+}
+
+void SampleInstrument::StickSetMaps(const StickMap *m,int n) {
+	std::string out ;
+	if (n<=0) out="-" ;
+	for (int i=0;i<n;i++) {
+		char b[48] ;
+		FourCC id=m[i].id ;
+		snprintf(b,sizeof(b),"%d,%c%c%c%c,%d,%d,%d;",m[i].axis,char(id&0xFF),char((id>>8)&0xFF),char((id>>16)&0xFF),char((id>>24)&0xFF),
+		         m[i].lo,m[i].hi,m[i].inv?1:0) ;
+		out+=b ;
+	}
+	Variable *var=FindVariable(SIP_P_MAP) ;
+	if (var) var->SetString(out.c_str()) ;
+	StickSync() ;
+}
+
+void SampleInstrument::StickClear() {
+	for (int i=0;i<256;i++) stickOn_[i]=false ;
+}
+
+void SampleInstrument::StickApply(const float *s) {
+	const StickMap *m ;
+	int n=StickMaps(m) ;
+	bool on[256] ;
+	int val[256] ;
+	memset(on,0,sizeof(on)) ;
+	for (int i=0;i<n;i++) {
+		if (m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) continue ;
+		float sv=s[m[i].axis] ;
+		if (m[i].inv) sv=-sv ;
+		if (sv==0) continue ;
+		unsigned h=simplerSlot(m[i].id) ;
+		if (!varCache_[h]) continue ;
+		int base=on[h]?val[h]:StickBase(m[i].id) ;   // (dos en el mismo parámetro: uno sobre otro)
+		val[h]=StickValue(m[i],base,sv) ;
+		on[h]=true ;
+	}
+	for (int i=0;i<256;i++) {
+		if (on[i]) stickVal_[i]=val[i] ;
+		stickOn_[i]=on[i] ;
+	}
+}
+
+float SampleInstrument::StickSend(int which,float base,const float *s) {
+	const StickMap *m ;
+	int n=StickMaps(m) ;
+	FourCC want=which?SIP_P_SEND1:SIP_P_SEND0 ;
+	int v=int(base*100.0f+0.5f) ;
+	for (int i=0;i<n;i++) {
+		if (m[i].id!=want) continue ;
+		float sv=s[m[i].axis] ;
+		if (m[i].inv) sv=-sv ;
+		v=StickValue(m[i],v,sv) ;
+	}
+	if (v<0) v=0 ;
+	if (v>100) v=100 ;
+	return v/100.0f ;
+}
+
+// el clic con la palanca empujada: lo que suena se vuelve lo de las cajas
+void SampleInstrument::StickFix(int p,int track) {
+	const StickMap *m ;
+	int n=StickMaps(m) ;
+	Mixer *mx=Mixer::GetInstance() ;
+	for (int i=0;i<n;i++) {
+		int ax=m[i].axis ;
+		if (ax/2!=p) continue ;
+		float sv=chanchoStick[ax] ;
+		if (m[i].inv) sv=-sv ;
+		if (sv==0) continue ;
+		if (m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) {
+			int w=(m[i].id==(FourCC)SIP_P_SEND1)?1:0 ;
+			if (track>=0 && track<SONG_CHANNEL_COUNT) mx->SetSend(w,track,StickValue(m[i],mx->GetSend(w,track),sv)) ;
+			continue ;
+		}
+		Variable *v=FindVariable(m[i].id) ;
+		if (v) v->SetInt(StickValue(m[i],v->GetInt(),sv)) ;
+	}
+	for (int ax=2*p;ax<2*p+2;ax++) {
+		if (chanchoStick[ax]==0) continue ;
+		chanchoStickHold[ax]=true ;
+		chanchoStick[ax]=0 ;
+	}
+	chanchoStickEpoch++ ;
+}
+
+// "se quedan": empujar mueve el valor de las cajas hacia el extremo de ese
+// lado (a fondo, todo el recorrido en un segundo) y ahí se queda
+void SampleInstrument::StickStay(int track,float dt) {
+	const StickMap *m ;
+	int n=StickMaps(m) ;
+	Mixer *mx=Mixer::GetInstance() ;
+	for (int i=0;i<n;i++) {
+		float sv=chanchoStick[m[i].axis] ;
+		if (m[i].inv) sv=-sv ;
+		if (sv==0) { stickAcc_[i]=0 ; continue ; }
+		bool send=(m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) ;
+		int w=(m[i].id==(FourCC)SIP_P_SEND1)?1:0 ;
+		if (send && (track<0 || track>=SONG_CHANNEL_COUNT)) continue ;
+		Variable *v=send?0:FindVariable(m[i].id) ;
+		if (!send && !v) continue ;
+		int was=send?mx->GetSend(w,track):v->GetInt() ;
+		int lo=m[i].lo<m[i].hi?m[i].lo:m[i].hi, hi=m[i].lo<m[i].hi?m[i].hi:m[i].lo ;
+		int to=sv>0?m[i].hi:m[i].lo ;
+		float sp=sv*(sv<0?-sv:sv) ;
+		sp=sp<0?-sp:sp ;
+		int now=was ;
+		if (StickIsLog(m[i].id) && lo>0) {
+			float b=float(was<1?1:was) ;
+			stickAcc_[i]+=sp*log2f(float(hi)/float(lo))*dt*(to>=was?1.0f:-1.0f) ;
+			float e=b*powf(2.0f,stickAcc_[i]) ;
+			now=int(e+0.5f) ;
+			if (now!=was) stickAcc_[i]=0 ;
+		} else {
+			stickAcc_[i]+=sp*float(hi-lo)*dt*(to>=was?1.0f:-1.0f) ;
+			int d=int(stickAcc_[i]) ;
+			stickAcc_[i]-=d ;
+			now=was+d ;
+		}
+		// sin pasarse del extremo hacia el que va
+		if ((to>=was && now>to) || (to<was && now<to)) now=to ;
+		if (now==was) continue ;
+		if (send) mx->SetSend(w,track,now) ;
+		else v->SetInt(now) ;
+	}
+}
+
+// una vez por bloque, desde el mezclador (con su candado): suaviza las
+// palancas y deja listo lo que mueven en el instrumento seleccionado
+void chanchoStickAudioTick() {
+	static void *last=0 ;
+	static int epoch=0 ;
+	bool snap=(epoch!=chanchoStickEpoch) ;
+	epoch=chanchoStickEpoch ;
+	float s[4] ;
+	for (int k=0;k<4;k++) {
+		float t=(chanchoStickMode==0)?chanchoStick[k]:0.0f ;
+		float m=chanchoStickSm[k] ;
+		if (snap || !(m>=-1.01f && m<=1.01f)) m=t ;
+		m+=(t-m)*0.35f ;
+		if (m-t<0.002f && t-m<0.002f) m=t ;
+		chanchoStickSm[k]=m ;
+		s[k]=m ;
+	}
+	void *tg=chanchoStickTarget ;
+	if (last && last!=tg) ((SampleInstrument *)last)->StickClear() ;
+	last=tg ;
+	if (tg) ((SampleInstrument *)tg)->StickApply(s) ;
 }
 
 void SampleInstrument::synthMods(renderParams *rp,int size) {
@@ -2139,35 +2372,6 @@ void SampleInstrument::synthMods(renderParams *rp,int size) {
 					break ;
 				}
 			}
-		}
-	}
-	// trk2als: las palancas (solo al sinte que se ve en la pantalla de
-	// instrumento). Izquierda: X la primera macro, Y la segunda; derecha: X la
-	// tercera, Y el corte del filtro. Suavizadas para que no truenen
-	{
-		bool mine=(chanchoStickTarget==(void *)this && chanchoStickMode==0) ;
-		bool snap=(rp->stickEpoch_!=chanchoStickEpoch) ;   // recién fijado: sin rampa
-		rp->stickEpoch_=chanchoStickEpoch ;
-		for (int k=0;k<4;k++) {
-			float t=mine?chanchoStick[k]:0.0f ;
-			float &m=rp->stickSm_[k] ;
-			if (!(m>=-1.01f && m<=1.01f) || snap) m=t ;
-			m+=(t-m)*0.35f ;
-			if (m-t<0.002f && t-m<0.002f) m=t ;
-		}
-		const FourCC mid[3]={SIP_S_SHARM,SIP_S_STIMB,SIP_S_SMORPH} ;
-		for (int k=0;k<3;k++) {
-			float sv=rp->stickSm_[k] ;
-			if (sv==0) continue ;
-			rp->modMacro_[k]+=stickPush(GetSimpler(mid[k])/100.0f+rp->modMacro_[k],sv) ;
-		}
-		float sy=rp->stickSm_[3] ;
-		if (sy!=0) {
-			float hz=float(GetSimpler(SIP_S_FHZ))*powf(2.0f,rp->modCut_) ;
-			if (hz<30) hz=30 ;
-			if (hz>22000) hz=22000 ;
-			rp->modCut_+=sy>0?sy*log2f(22000.0f/hz):sy*log2f(hz/30.0f) ;
-			rp->modFilt_=true ;
 		}
 	}
 	if (rp->modPan_>1) rp->modPan_=1 ;

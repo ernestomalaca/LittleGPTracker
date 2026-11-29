@@ -132,6 +132,11 @@ enum SampleInstrumentLoopMode {
 // es solo cuál se está viendo / editando
 #define SIP_M_DAMT(k,d) MAKE_FOURCC('M', ('1'+(k)), 'A', ('0'+(d)))
 #define MOD_SOURCES 4
+// trk2als: las palancas: sus mapeos, en texto ("eje,PARA,desde,hasta,inv;..."
+// en el orden en que se hicieron). Vacío = los de fábrica; "-" = ninguno
+#define SIP_P_MAP MAKE_FOURCC('P', 'M', 'A', 'P')
+#define SIP_P_SEND0 MAKE_FOURCC('P', 'S', 'E', '0')   // (destinos que no son del instrumento: los envíos de su pista)
+#define SIP_P_SEND1 MAKE_FOURCC('P', 'S', 'E', '1')
 // los destinos: 0 nada, 1..3 las macros, 4 afinación, 5 corte, 6 resonancia, 7 volumen, 8 paneo
 enum { MD_NONE=0, MD_M1, MD_M2, MD_M3, MD_PITCH, MD_CUT, MD_RES, MD_VOL, MD_PAN, MD_COUNT } ;   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
 #define SIP_S_POLY MAKE_FOURCC('S', 'P', 'L', 'Y') // voces: notas a la vez (1 = mono, con glide)
@@ -224,7 +229,9 @@ public:
        // cada uno (las variables viven lo mismo que el instrumento)
        int GetSimpler(FourCC id) {
            unsigned h=simplerSlot(id) ;
-           // trk2als: si el clip que suena lo automatiza, manda la automatización
+           // trk2als: si una palanca lo mueve, eso; si no, si el clip que suena
+           // lo automatiza, la automatización
+           if (stickOn_[h]) return stickVal_[h] ;
            return autoOn_[h]?autoVal_[h]:varCache_[h]->GetInt() ;
        } ;
        // trk2als: automatización. El valor de la variable no se toca: al
@@ -241,10 +248,33 @@ public:
            return autoOn_[h] ;
        }
        void ClearAutomated(FourCC id) { autoOn_[simplerSlot(id)]=false ; }
+       // trk2als: las palancas (ver Sticks.h)
+       struct StickMap { int axis ; FourCC id ; int lo, hi ; bool inv ; } ;
+       enum { STICK_MAPS=12 } ;
+       void StickSync() ;                          // (interfaz) relee los mapeos si cambiaron
+       int StickMaps(const StickMap *&m) ;         // los vigentes
+       void StickSetMaps(const StickMap *m,int n) ;   // (interfaz) los escribe
+       void StickApply(const float *s) ;           // (audio) una vez por bloque
+       void StickClear() ;
+       float StickSend(int which,float base,const float *s) ;   // (audio) el envío 0..1 de su pista
+       int StickBase(FourCC id) ;                  // el valor sin palancas
+       static int StickValue(const StickMap &m,int base,float sv) ;
+       static bool StickIsLog(FourCC id) ;
+       void StickFix(int p,int track) ;            // (interfaz) fija lo que suena en la palanca p
+       void StickStay(int track,float dt) ;        // (interfaz) "se quedan": empujar mueve los valores
+       bool IsSynthMode() ;
        void ClearAllAutomated() { for (int i=0;i<256;i++) autoOn_[i]=false ; }
    private:
        bool autoOn_[256] ;
        int autoVal_[256] ;
+       bool stickOn_[256] ;
+       int stickVal_[256] ;
+       StickMap stickMap_[2][STICK_MAPS] ;
+       int stickN_[2] ;
+       volatile int stickCur_ ;
+       std::string stickSrc_ ;
+       bool stickSynced_ ;
+       float stickAcc_[STICK_MAPS] ;
        unsigned simplerSlot(FourCC id) {
            unsigned h=((unsigned)id*2654435761u)>>24 ;   // 256 casillas (con MOD, más de 100 parámetros)
            while (varCacheId_[h]!=id) {

@@ -1,4 +1,5 @@
 #include "AudioWatch.h"
+#include "Application/Instruments/Sticks.h"
 #include "MixerService.h"
 #include "SendBus.h"
 #include "Application/Audio/DummyAudioOut.h"
@@ -138,6 +139,7 @@ void MixerService::Update(Observable &o, I_ObservableData *d) {
         AudioWatchWaitEnd();
         Uint32 b = SDL_GetTicks();
         mixed_++;
+        chanchoStickAudioTick();   // trk2als: las palancas, una vez por bloque
         SetChanged();
         NotifyObservers();
 

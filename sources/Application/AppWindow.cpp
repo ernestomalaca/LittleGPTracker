@@ -19,6 +19,7 @@
 #include "UIFramework/Interfaces/I_GUIWindowFactory.h"
 #include "Views/UIController.h"
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #if defined(__unix__) || defined(__APPLE__)
 #include <utime.h>
@@ -31,6 +32,8 @@
 #include "Application/Utils/Latin1.h"
 #include "Application/Player/MidiKeys.h"
 #include "Application/Views/MidiCapture.h"
+#include "Application/Instruments/Sticks.h"
+#include "Application/Instruments/SampleInstrument.h"
 
 AppWindow *instance = 0;
 
@@ -76,6 +79,48 @@ void AppWindow::DispatchMidi() {
         redraw = true;
     }
     if (redraw && !w->_overlayOn) w->Redraw();   // (no pasa por onEvent)
+}
+
+// trk2als: las palancas mueven el instrumento seleccionado, con la misma
+// regla que el controlador MIDI: en el instrumento, ese; en las demás
+// pantallas, el de la pista del cursor. Aquí también "se quedan" y el clic
+static int stickTrack_ = -1;
+static int stickClickSeen_[2] = {0, 0};
+void AppWindow::stickTick() {
+    static unsigned long last = 0;
+    static int cfgTick = 0;
+    if ((cfgTick++ % 25) == 0) {   // el menú los cambia; aquí, por si vienen del config.xml
+        const char *pv = Config::GetInstance()->GetValue("PALANCAS");
+        chanchoStickMode = (pv && !strcasecmp(pv, "QUEDAN")) ? 1 : 0;
+        chanchoStickSens = chanchoStickSensPct() / 100.0f;
+    }
+    ViewData *d = _viewData;
+    SampleInstrument *si = 0;
+    int ch = -1;
+    if (d && d->project_) {
+        Project *project = d->project_;
+        I_Instrument *instr = 0;
+        if (_currentView == (View *)_instrumentView) {
+            instr = project->GetInstrumentBank()->GetInstrument(d->currentInstrument_);
+            for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
+                if (project->GetTrackInstrument(k) == d->currentInstrument_) { ch = k; break; }
+        } else {
+            ch = d->songX_;
+            if (ch >= 0 && ch < SONG_CHANNEL_COUNT && project->TrackExists(ch)) {
+                int owner = project->GetTrackInstrument(ch);
+                if (owner >= 0) instr = project->GetInstrumentBank()->GetInstrument(owner);
+            } else ch = -1;
+        }
+        if (instr && instr->GetType() == IT_SAMPLE) si = (SampleInstrument *)instr;
+    }
+    if (si) si->StickSync();
+    chanchoStickTarget = si ? (void *)si : 0;
+    stickTrack_ = ch;
+    unsigned long now = System::GetInstance()->GetClock();
+    float dt = (now - last) / 1000.0f;
+    last = now;
+    if (dt > 0.1f) dt = 0.1f;
+    if (si && chanchoStickMode == 1) si->StickStay(ch, dt);
 }
 
 // trk2als: tema Lavanda (se cambia en config.xml)
@@ -994,10 +1039,19 @@ void AppWindow::onUpdate() {
     // Call AnimationUpdate periodically (~10-25Hz depending on frame rate)
     static unsigned int animTick = 0;
     if ((animTick++ % 2) == 0) {  // every 2nd call, roughly 25Hz at 50Hz main loop
+        stickTick();
         if (_currentView) {
             // trk2als: el audio dibuja la posición (OnPlayerUpdate) con este
             // mismo candado: sin él, los dos pisaban la lista de figuras
             SysMutexLocker locker(drawMutex_);
+            // trk2als: el clic de una palanca: a la pantalla del instrumento
+            for (int p = 0; p < 2; p++) {
+                int c = chanchoStickClick[p];
+                if (c == stickClickSeen_[p]) continue;
+                stickClickSeen_[p] = c;
+                if (chanchoStickTarget && _currentView == (View *)_instrumentView && !_overlayOn)
+                    _instrumentView->StickClick(p, stickTrack_);
+            }
             _currentView->AnimationUpdate();
             if (!_overlayOn) _currentView->RefreshTopBar();   // trk2als: la marquesina de la barra
         }
