@@ -428,6 +428,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	fadeSel_=0 ;
 	envEdit_=false ; filtEdit_=false ;
 	synthEdit_=false ; synthBox_=SIP_S_STIMB ;
+	outEdit_=false ; outBox_=SIP_S_VOL ;
 	envFilter_=false ;
 	audAt_=0 ;
 	envSel_=0 ;
@@ -771,15 +772,22 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIIntVarField(GAT(6),*v,"SUSTAIN: %ddB",-60,0,1,6)) ;
 				v=instrument->FindVariable(SIP_S_REL) ;
 				ADD(new UIIntVarField(GAT(7),*v,"RELEASE: %dms",0,10000,10,100)) ;
-				v=instrument->FindVariable(SIP_S_MODE) ;
-				ADD(new UIModeField(GAT(8),*v,*instrument->FindVariable(SIP_S_SLICEBY),
-				                    *instrument->FindVariable(SIP_S_SLICES),instrument)) ;
+				// (lo de salida, MODO y guardar: en MÁS)
+			} else if (!strcmp(pn,"MÁS") && !sfMode_ && mode==SM_SYNTH) {
+				// el sinte, MÁS: arriba lo que se mueve en su dibujo (cómo sale);
+				// abajito el modo del Sampler y guardar
 				v=instrument->FindVariable(SIP_S_VOL) ;
-				ADD(new UIIntVarField(GAT(9),*v,"VOLUMEN: %+ddB",-36,6,1,6)) ;
-				v=instrument->FindVariable(SIP_S_TRANSP) ;
-				ADD(new UIIntVarField(GAT(10),*v,"TRANSP: %+dst",-48,48,1,12)) ;
+				ADD(new UIIntVarField(GAT(0),*v,"VOLUMEN: %+ddB",-36,6,1,6)) ;
 				v=instrument->FindVariable(SIP_S_PAN) ;
-				ADD(new UIIntVarField(GAT(11),*v,"PAN: %+d",-50,50,1,10)) ;
+				ADD(new UIIntVarField(GAT(1),*v,"PAN: %+d",-50,50,1,10)) ;
+				v=instrument->FindVariable(SIP_S_TRANSP) ;
+				ADD(new UIIntVarField(GAT(2),*v,"TRANSP: %+dst",-48,48,1,12)) ;
+				v=instrument->FindVariable(SIP_S_POLY) ;
+				ADD(new UIVoicesField(GAT(3),*v,*instrument->FindVariable(SIP_S_GLIDE))) ;
+				v=instrument->FindVariable(SIP_S_MODE) ;
+				ADD(new UIModeField(GAT(4),*v,*instrument->FindVariable(SIP_S_SLICEBY),
+				                    *instrument->FindVariable(SIP_S_SLICES),instrument)) ;
+				ADD(new UIIntVarField(GAT(5),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
 			} else if (!strcmp(pn,"SAMPLER")) {
 				int r2=4 ;
 				if (!sfMode_) {
@@ -1344,7 +1352,7 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		selTap_=false ;
 		bool was=drawEditing() ;
 		FourCC land=0 ;
-		if (oneRow() && was) land=envEdit_?envID(envSel_):filtEdit_?filtBox_:synthEdit_?synthBox_:(FourCC)SIP_S_MODE ;
+		if (oneRow() && was) land=envEdit_?envID(envSel_):filtEdit_?filtBox_:synthEdit_?synthBox_:outEdit_?outBox_:(FourCC)SIP_S_MODE ;
 		toggleDraw() ;
 		if (!kitMode_) boxMode_=was ;
 		if (land) {   // a la fila que se estaba viendo
@@ -1427,6 +1435,7 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	if (zoneEdit_ && processZoneEdit(mask,pressed)) return ;
 	if (filtEdit_ && processFiltEdit(mask,pressed)) return ;
 	if (synthEdit_ && processSynthEdit(mask,pressed)) return ;
+	if (outEdit_ && processOutEdit(mask,pressed)) return ;
 	if (envEdit_ && processEnvEdit(mask,pressed)) return ;
 	// A + gatillo L: la curva de este parámetro en el clip (si no se
 	// automatiza, o no hay clip, no pasa nada)
@@ -1868,7 +1877,7 @@ void InstrumentView::DrawView() {
     if (gridMode_ && drawEditing() && !kitMode_ && !audioMode_ && current_ && current_->GetType()==IT_SAMPLE) {
         const int X=8, Y=44, W=WF_BARS*8+16 ;
         int H=(oneRow()?282:186)+8 ;
-        drawColumnHint(X,Y,W,H) ;
+        (void)X ; (void)Y ; (void)W ; (void)H ;   // (los puntitos: ahora lo dice la fila de pestañas)
     }
 } ;
 
@@ -1991,7 +2000,37 @@ void InstrumentView::drawGrid() {
 	// las pestañas
 	int kind=audioMode_?0:1 ;
 	int tx=10 ;
-	for (int i=0;i<pageCount_;i++) {
+	// trk2als: dibujando, en vez de las pestañas (que brincaban de lado al
+	// bajar): el dibujo de ahora en su globo, y a los lados a dónde llevan ↑ y ↓
+	int colPg[10], colKd[10], colCur=-1, colN=0 ;
+	if (drawEditing() && kind==1 && !kitMode_) colN=drawColumn(colPg,colKd,colCur) ;
+	if (colN>1 && colCur>=0) {
+		std::string nm[10] ;
+		for (int k=0;k<colN;k++) {
+			const char *pn=pageName_[colPg[k]] ;
+			if (colKd[k]==2) nm[k]="SINTE" ;
+			else if (colKd[k]==3) nm[k]="VOLUMEN" ;
+			else if (colKd[k]==4) nm[k]="MÁS" ;
+			else if (colKd[k]==1) nm[k]="FILTRO" ;
+			else if (!strcmp(pn,"FILTRO")) nm[k]="ENV FILTRO" ;
+			else if (sfMode_ && !strcmp(pn,"SAMPLER")) nm[k]="ZONAS" ;
+			else if (!strcmp(pn,"AMP")) nm[k]="VOLUMEN" ;
+			else nm[k]=pn ;
+		}
+		// solo el de ahora, en su globo; a su lado ▲ y ▼ (encendidas si hay
+		// a dónde ir), como un menú que corre hacia arriba y hacia abajo
+		GUIColor off=Mix(bg,fg,18) ;
+		int x=10 ;
+		int w=16*int(nm[colCur].size())+24 ;
+		FillRect(x,GRID_TABS_Y,w,28,fg,14) ;
+		DrawText(x+12,GRID_TABS_Y+6,nm[colCur].c_str(),bg,1) ;
+		for (int q=0;q<8;q++) { int tw=2*q+2 ; FillRect(x+w/2-tw/2,GRID_TABS_Y-8+q,tw,1,fg) ; }   // la puntita: hacia el dibujo
+		int ax=x+w+16 ;
+		GUIColor cu=(colCur>0)?fg:off, cd=(colCur<colN-1)?fg:off ;
+		for (int q=0;q<9;q++) { int tw=2*q+1 ; FillRect(ax-tw/2,GRID_TABS_Y+1+q,tw,1,cu) ; }        // ▲
+		for (int q=0;q<9;q++) { int tw=2*q+1 ; FillRect(ax-tw/2,GRID_TABS_Y+26-q,tw,1,cd) ; }       // ▼
+	}
+	for (int i=0;i<pageCount_ && !(colN>1 && colCur>=0);i++) {
 		// (multicapa: su primera pestaña son las zonas)
 		const char *pname=(sfMode_ && kind==1 && !strcmp(pageName_[i],"SAMPLER"))?"ZONAS":pageName_[i] ;
 		if (kind==1 && isSynth() && !strcmp(pageName_[i],"SAMPLER")) pname="SINTE" ;
@@ -2094,6 +2133,7 @@ void InstrumentView::drawGrid() {
 		if (envEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==envID(envSel_) ;
 		if (filtEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==filtBox_ ;
 		if (synthEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==synthBox_ ;
+		if (outEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==outBox_ ;
 		bool here=drawEditing()?flagBox:(&f==focus) ;
 		bool moving=here && aHeld && !f.IsStatic() ;
 		GUIColor box=moving?fg:card, ink=moving?bg:fg, soft=Mix(box,ink,55) ;
@@ -2105,6 +2145,7 @@ void InstrumentView::drawGrid() {
 			else if (fadeEdit_) off=(bid!=SIP_S_FIN && bid!=SIP_S_FOUT) ;
 			else if (filtEdit_) off=!(bid==SIP_S_FTYPE || bid==SIP_S_FHZ || bid==SIP_S_FQ) ;
 			else if (synthEdit_) off=!(bid==SIP_S_SENG || bid==SIP_S_SHARM || bid==SIP_S_STIMB || bid==SIP_S_SMORPH) ;
+			else if (outEdit_) off=!(bid==SIP_S_VOL || bid==SIP_S_PAN || bid==SIP_S_TRANSP || bid==SIP_S_POLY) ;
 			else off=!(bid==envID(0) || bid==envID(1) || bid==envID(2) || bid==envID(3)) ;
 			if (off) { ink=Mix(bg,fg,45) ; soft=Mix(bg,fg,32) ; }   // se leen, pero en gris (como las del kit)
 		}
@@ -2196,6 +2237,13 @@ const char *InstrumentView::boxGesture(FourCC id) {
 		if (id==SIP_S_FTYPE) return "LR" ;
 		if (id==SIP_S_FHZ) return "<>" ;
 		if (id==SIP_S_FQ) return "A^v" ;
+		return 0 ;
+	}
+	if (outEdit_) {   // el sinte, MÁS: cómo sale
+		if (id==SIP_S_VOL) return "<>" ;
+		if (id==SIP_S_PAN) return "A<>" ;
+		if (id==SIP_S_TRANSP) return "A^v" ;
+		if (id==SIP_S_POLY) return "LR" ;
 		return 0 ;
 	}
 	if (synthEdit_) {   // el sinte: sus tres macros y el motor
@@ -2309,6 +2357,8 @@ void InstrumentView::drawWaveform() {
 			gh="<>:de zona en zona (suena);A:tocarla otra vez;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (synthEdit_) {
 			gh="L/R:otro motor;<>:timbre;A+<>:morph;A+^v:armonia;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
+		} else if (outEdit_) {
+			gh="<>:volumen;A+<>:paneo;A+^v:transporte;L/R:voces;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (filtEdit_) {
 			gh=rec ? "<>:corte (se graba);A+<>:corte, fino;A+^v:resonancia;L/R:tipo: LP, BP, HP;^v:otro dibujo;Y+START:dejar de grabar;SEL:a las cajas"
 			       : "<>:corte;A+<>:corte, fino;A+^v:resonancia;L/R:tipo: LP, BP, HP;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
@@ -2374,6 +2424,10 @@ void InstrumentView::drawWaveformBody() {
 	// la del corte en FILTRO) se dibujan solas, en su propia escala de tiempo
 	if (isSynth() && gridMode_ && envEdit_) {
 		drawSynthEnv(si,X,Y,W,H,envFilter_) ;
+		return ;
+	}
+	if (isSynth() && gridMode_ && outEdit_) {
+		drawSynthOut(si,X,Y,W,H) ;
 		return ;
 	}
 	// trk2als: el sinte: en SINTE, la onda que sale (en FILTRO y lo demás, sus
@@ -3378,7 +3432,7 @@ bool InstrumentView::processFadeEdit(unsigned short mask,bool pressed) {
 void InstrumentView::OnFocus() {
 	fadeEdit_=false ;
 	envNoteOff() ;
-	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ;
+	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ;
 	bool fromCurve=(viewData_->curveFocus_!=0) ;
 	if (viewData_->curveFocus_) {   // vuelve de su curva: el foco en ese parámetro
 		lastFocusID_=viewData_->curveFocus_ ;
@@ -3583,7 +3637,7 @@ void InstrumentView::enterWaveEdit(bool play) {
 void InstrumentView::toggleDraw() {
 	if (waveEdit_) { exitWaveEdit() ; return ; }
 	if (fadeEdit_) { fadeEdit_=false ; return ; }
-	if (envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_) { envNoteOff() ; envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; return ; }
+	if (envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_) { envNoteOff() ; envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; return ; }
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	if (kitMode_ && gridMode_) {   // kit, pestaña PAD: las cajas del pad <-> los pads
@@ -3607,6 +3661,10 @@ void InstrumentView::toggleDraw() {
 		envEdit_=true ;
 		envFilter_=false ;
 		envSel_=0 ;
+		return ;
+	}
+	if (!strcmp(pageName_[page_[1]],"MÁS") && isSynth()) {   // el sinte: cómo sale
+		outEdit_=true ;
 		return ;
 	}
 	if (strcmp(pageName_[page_[1]],"SAMPLER")) return ;
@@ -3640,6 +3698,9 @@ int InstrumentView::drawColumn(int *pg,int *kd,int &cur) {
 			pg[n]=i ; kd[n++]=1 ;
 			if (here && envEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=0 ;
+		} else if (!strcmp(pn,"MÁS") && isSynth()) {   // el sinte: cómo sale (al final)
+			if (here && outEdit_) cur=n ;
+			pg[n]=i ; kd[n++]=4 ;
 		} else if (!strcmp(pn,"SAMPLER") && isSynth()) {   // el sinte: su onda y su envolvente de volumen
 			if (here && synthEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=2 ;
@@ -3685,7 +3746,7 @@ void InstrumentView::hopDrawing(int dir) {
 	int t=cur+dir ;
 	if (waveEdit_) exitWaveEdit() ;
 	envNoteOff() ;
-	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ;
+	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ;
 	fadeEdit_=false ;
 	if (page_[1]!=pg[t]) {
 		page_[1]=pg[t] ;
@@ -3693,6 +3754,7 @@ void InstrumentView::hopDrawing(int dir) {
 		onInstrumentChange() ;
 	}
 	if (kd[t]==3) { envEdit_=true ; envFilter_=false ; envSel_=0 ; }
+	else if (kd[t]==4) outEdit_=true ;
 	else if (!strcmp(pageName_[pg[t]],"FILTRO")) {
 		if (kd[t]==1) { filtEdit_=true ; filtBox_=SIP_S_FHZ ; }
 		else { envEdit_=true ; envFilter_=true ; envSel_=0 ; }
@@ -3794,6 +3856,97 @@ bool InstrumentView::processFiltEdit(unsigned short mask,bool pressed) {
 bool InstrumentView::isSynth() {
 	return current_ && current_->GetType()==IT_SAMPLE && !sfMode_ && !kitMode_ && !audioMode_ &&
 	       ((SampleInstrument *)current_)->GetSimpler(SIP_S_MODE)==SM_SYNTH ;
+}
+
+// trk2als: el sinte, MÁS (cómo sale): las flechas el volumen, A + ← → el
+// paneo, A + ↑ ↓ el transporte (de semitono en semitono) y L / R las voces
+bool InstrumentView::processOutEdit(unsigned short mask,bool pressed) {
+	if (!isSynth() || !gridMode_) { envNoteOff() ; outEdit_=false ; return false ; }
+	const unsigned short arrows=EPBM_UP|EPBM_DOWN|EPBM_LEFT|EPBM_RIGHT ;
+	if ((mask&(EPBM_SELECT|EPBM_R)) && (mask&arrows) && !(mask&EPBM_B)) {   // cambiar de pantalla: sale
+		envNoteOff() ;
+		outEdit_=false ;
+		return false ;
+	}
+	if (mask&EPBM_SELECT) return false ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	char msg[48] ;
+	if (!pressed) {
+		if (pageTap_ && mask==0) {   // L o R solos: una voz menos / más
+			Variable *v=si->FindVariable(SIP_S_POLY) ;
+			int was=v->GetInt(), t=was+pageTap_ ;
+			if (t<1) t=1 ;
+			if (t>4) t=4 ;
+			v->SetInt(t) ;
+			outBox_=SIP_S_POLY ;
+			snprintf(msg,sizeof(msg),t==1?"1 voz (mono)":"%d voces",t) ;
+			View::SetNotification(msg) ;
+			pageTap_=0 ;
+			envAudition() ;
+		}
+		isDirty_=true ;
+		return true ;
+	}
+	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
+	isDirty_=true ;
+	if (mask==EPBM_UP || mask==EPBM_DOWN) { hopDrawing(mask==EPBM_DOWN?1:-1) ; return true ; }
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; isDirty_=true ; return true ; }
+	FourCC id=0 ; int d=0, lo=0, hi=0 ;
+	if (mask==EPBM_LEFT || mask==EPBM_RIGHT) { id=SIP_S_VOL ; d=((mask==EPBM_RIGHT)?1:-1)*(drawRep_<4?1:2) ; lo=-36 ; hi=6 ; }
+	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT))) { id=SIP_S_PAN ; d=((mask&EPBM_RIGHT)?1:-1)*(drawRep_<4?2:5) ; lo=-50 ; hi=50 ; }
+	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_UP|EPBM_DOWN))) {
+		// el transporte de semitono en semitono (al mantener, con calma)
+		if (drawRep_>0 && drawRep_%3) return true ;
+		id=SIP_S_TRANSP ; d=(mask&EPBM_UP)?1:-1 ; lo=-48 ; hi=48 ;
+	}
+	if (id) {
+		Variable *v=si->FindVariable(id) ;
+		int was=v->GetInt() ;
+		int nv=was+d ;
+		if (nv<lo) nv=lo ;
+		if (nv>hi) nv=hi ;
+		v->SetInt(nv) ;
+		drawCapture(id,was) ;
+		outBox_=id ;
+		if (id==SIP_S_VOL) snprintf(msg,sizeof(msg),"volumen %+d dB",nv) ;
+		else if (id==SIP_S_PAN) snprintf(msg,sizeof(msg),nv==0?"paneo al centro":"paneo %+d",nv) ;
+		else snprintf(msg,sizeof(msg),"transporte %+d st",nv) ;
+		View::SetNotification(msg) ;
+		envAudition() ;
+	}
+	return true ;
+}
+
+// el dibujo de MÁS: un punto en un plano, a los lados el paneo y hacia
+// arriba el volumen (0 dB, la línea); abajo, en grande, el transporte y las voces
+void InstrumentView::drawSynthOut(SampleInstrument *si,int X,int Y,int W,int H) {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor cc=TrackColor(viewData_->songX_), dim=Mix(bg,fg,40), faint=Mix(bg,fg,20) ;
+	int vol=si->GetSimpler(SIP_S_VOL), pan=si->GetSimpler(SIP_S_PAN) ;
+	int tr=si->GetSimpler(SIP_S_TRANSP), poly=si->GetSimpler(SIP_S_POLY) ;
+	int top=Y+12, bot=Y+H-60 ;               // el plano; abajo los números
+	int left=X+24, right=X+W-24 ;
+	int cx=(left+right)/2 ;
+	FillRect(cx,top,1,bot-top,faint) ;                                // el centro
+	int y0=bot-(0+36)*(bot-top)/42 ;                                   // 0 dB
+	for (int x=left;x<right;x+=8) FillRect(x,y0,4,1,dim) ;
+	DrawText(left-18,(top+bot)/2-8,"L",dim,1) ;
+	DrawText(right+4,(top+bot)/2-8,"R",dim,1) ;
+	DrawText(right-16*4,y0-20,"0 dB",dim,1) ;
+	int px=left+(pan+50)*(right-left)/100 ;
+	int py=bot-(vol+36)*(bot-top)/42 ;
+	FillRect(px,py,1,bot-py,Mix(bg,cc,60)) ;                           // del piso al punto
+	FillRect(px-12,py-12,24,24,cc,12) ;
+	FillRect(px-5,py-5,10,10,bg,5) ;
+	char t[24] ;
+	snprintf(t,sizeof(t),"%+d st",tr) ;
+	DrawText(X+8,Y+H-40,t,fg,2) ;   // (si sale un aviso abajo, el plano lo deja ver)
+	if (poly<=1) {
+		int g=si->GetSimpler(SIP_S_GLIDE) ;
+		if (g>0) snprintf(t,sizeof(t),"mono, glide %d ms",g) ;
+		else snprintf(t,sizeof(t),"mono") ;
+	} else snprintf(t,sizeof(t),"%d voces",poly) ;
+	DrawText(X+W-16-16*int(strlen(t)),Y+H-28,t,dim,1) ;
 }
 
 // trk2als: el dibujo del sinte. Como en los demás: las flechas mueven lo que
@@ -3926,7 +4079,7 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	int top=Y+8, hh=H-18 ;
 	int xa=int(atk/msPerPx), xd=xa+int(dec/msPerPx) ;
 	int xr=int(rel/msPerPx) ;
-	int xo=W-40-xr ;                // aquí se suelta la nota (a la derecha quedan los puntitos de ↑ ↓)
+	int xo=W-16-xr ;                // aquí se suelta la nota
 	if (xo<xd+16) xo=xd+16 ;
 	std::vector<int> ys ;
 	for (int x=0;x<W;x++) {
@@ -3959,7 +4112,7 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	char t[48] ;
 	if (span>=1000) snprintf(t,sizeof(t),"%d s",span/1000) ;
 	else snprintf(t,sizeof(t),"%d ms",span) ;
-	DrawText(X+W-44-16*int(strlen(t)),Y+14,t,dim,1) ;
+	DrawText(X+W-16-16*int(strlen(t)),Y+14,t,dim,1) ;
 	if (filt) {
 		int hz=si->GetSimpler(SIP_S_FHZ), amt=si->GetSimpler(SIP_S_FST) ;
 		int to=int(hz*powf(2.0f,amt/12.0f)) ;
@@ -5346,6 +5499,7 @@ FourCC InstrumentView::drawParam() {
 	if (envEdit_) return envID(envSel_) ;
 	if (filtEdit_) return filtBox_ ;
 	if (synthEdit_) return synthBox_ ;
+	if (outEdit_) return outBox_ ;
 	if (!waveEdit_) return 0 ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	int ra,rb ;

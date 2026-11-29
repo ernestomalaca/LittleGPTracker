@@ -133,7 +133,7 @@ private:
 	// ella (en los dibujos). Se apagan en el menú (ATAJOS=NO en config.xml)
 	const char *boxGesture(FourCC id) ;
 	int drawGesture(int xr,int cy,const char *g,GUIColor c,GUIColor bg) ;
-	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ ; }
+	bool drawEditing() { return waveEdit_ || fadeEdit_ || envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ ; }
 	bool zoneEdit_ ;    // trk2als: multicapa (.sf2): parado en el mapa de zonas
 	int zoneSel_ ;      // la zona elegida
 	bool processZoneEdit(unsigned short mask,bool pressed) ;
@@ -147,6 +147,10 @@ private:
 	FourCC synthBox_ ;    // la macro que se movió al último (su caja se marca)
 	bool isSynth() ;
 	bool processSynthEdit(unsigned short mask,bool pressed) ;
+	bool outEdit_ ;       // el sinte, MÁS: volumen, paneo, transporte y voces
+	FourCC outBox_ ;
+	bool processOutEdit(unsigned short mask,bool pressed) ;
+	void drawSynthOut(SampleInstrument *si,int X,int Y,int W,int H) ;
 	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H) ;
 	int drawColumn(int *pg,int *kd,int &cur) ;
 	void drawColumnHint(int X,int Y,int W,int H) ;
