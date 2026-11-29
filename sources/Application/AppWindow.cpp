@@ -879,7 +879,10 @@ bool AppWindow::onEvent(GUIEvent &event) {
     return false;
 };
 
+void AudioLogFlush();   // trk2als: AudioOutDriver.cpp
+
 void AppWindow::onUpdate() {
+    AudioLogFlush();   // trk2als: las líneas del audio se escriben desde aquí, no desde su hilo
     if (s_redrawPending && System::GetInstance()->GetClock() - s_lastEventRedraw >= 50) {
         s_redrawPending = false;
         s_lastEventRedraw = System::GetInstance()->GetClock();

@@ -74,6 +74,19 @@ static double cpuSeconds() {
 #endif
 }
 extern int g_warpRealtimeBlocks, g_warpCacheBlocks;
+// trk2als: la línea de carga del último segundo, para el registro
+static char g_audioLogLine[160];
+static volatile int g_audioLogReady = 0;
+static volatile int g_lateCount = 0, g_lateMax = 0;
+void AudioLogFlush() {
+    if (g_audioLogReady) {
+        __sync_synchronize();
+        Trace::Log("AUDIO", "%s", g_audioLogLine);
+        g_audioLogReady = 0;
+    }
+    int late = __sync_lock_test_and_set(&g_lateCount, 0);
+    if (late) fprintf(stderr, "[LOAD] %d bloques tarde (el peor: %d%%)\n", late, __sync_lock_test_and_set(&g_lateMax, 0));
+}
 static double g_busy = 0, g_busyCpu = 0, g_span = 0;
 
 void GetAudioLoad(int &current, int &peak) {
@@ -101,8 +114,10 @@ void AudioOutDriver::Trigger() {
         // trk2als: diagnóstico (TRK_LOADLOG): cada bloque que llegó tarde
         static int dbgLate = -1;
         if (dbgLate < 0) dbgLate = getenv("TRK_LOADLOG") ? 1 : 0;
-        if (dbgLate && load > 100)
-            fprintf(stderr, "[LOAD] %lu bloque tarde: %d%%\n", (unsigned long)System::GetInstance()->GetClock(), load);
+        if (dbgLate && load > 100) {   // (se cuentan; los anota la pantalla)
+            __sync_fetch_and_add(&g_lateCount, 1);
+            if (load > g_lateMax) g_lateMax = load;
+        }
         if (load > g_loadWindow) g_loadWindow = load;
         if (now - g_loadSince >= 1.0) {      // el pico del último segundo
             g_loadPeak = g_loadWindow;
@@ -110,9 +125,16 @@ void AudioOutDriver::Trigger() {
             g_loadSince = now;
             static int logIt = -1;          // TRK_LOADLOG=1: una línea por segundo
             if (logIt < 0) logIt = getenv("TRK_LOADLOG") ? 1 : 0;
-            if (logIt) Trace::Log("AUDIO", "carga pico %d%% media %.1f%% cpu %.1f%% warp rt %d pre %d", g_loadPeak,
-                                  g_span > 0 ? g_busy / g_span * 100 : 0, g_span > 0 ? g_busyCpu / g_span * 100 : 0,
-                                  g_warpRealtimeBlocks, g_warpCacheBlocks);
+            // (no se escribe desde aquí: escribir en la SD desde el hilo del
+            // audio lo puede detener lo que tarde la tarjeta; la línea queda
+            // lista y la escribe la pantalla, AudioLogFlush)
+            if (logIt && !g_audioLogReady) {
+                snprintf(g_audioLogLine, sizeof(g_audioLogLine), "carga pico %d%% media %.1f%% cpu %.1f%% warp rt %d pre %d", g_loadPeak,
+                         g_span > 0 ? g_busy / g_span * 100 : 0, g_span > 0 ? g_busyCpu / g_span * 100 : 0,
+                         g_warpRealtimeBlocks, g_warpCacheBlocks);
+                __sync_synchronize();
+                g_audioLogReady = 1;
+            }
             g_warpRealtimeBlocks = g_warpCacheBlocks = 0;
             g_busy = g_busyCpu = g_span = 0;
         }
