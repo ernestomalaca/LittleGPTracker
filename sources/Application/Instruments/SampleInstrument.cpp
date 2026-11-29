@@ -272,6 +272,7 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s morph",SIP_S_SMORPH,50)) ;
 	 Insert(new Variable("s color",SIP_S_SCOLOR,0)) ;
 	 Insert(new Variable("s patch",SIP_S_SPATCH,0)) ;   // dx: cuál de los 96
+	 Insert(new Variable("s desafina",SIP_S_SDET,0)) ;   // dx: dos voces separadas (0..50 ct)
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
 	 Insert(new Variable("audio clip",SIP_CLIP,0)) ;
 	 Insert(new Variable("s zones",SIP_S_ZONES,"")) ;
@@ -2010,6 +2011,7 @@ void SampleInstrument::renderSynth(int channel,renderParams *rp,int size,int ch)
 	v->SetGate(rp->envStage_<3) ;   // (dx: sus operadores sostienen mientras la nota sigue)
 	v->SetColor(GetSimpler(SIP_S_SCOLOR)/100.0f,rp->envLevel_) ;
 	v->SetDxPatch(GetSimpler(SIP_S_SPATCH)) ;
+	v->SetDxDetune(GetSimpler(SIP_S_SDET)*0.5f) ;
 	if (ch<1) ch=1 ;
 	if ((int)warpOut_.size()<(size+2)*ch) warpOut_.resize((size+2)*ch) ;
 	v->Render(rp->synthNote_,GetSimpler(SIP_S_SENG),GetSimpler(SIP_S_SHARM)/100.0f,
@@ -3063,6 +3065,10 @@ void SampleInstrument::simplerEnvelope(renderParams *rp,fixed *buffer,int size) 
 	// onda): 1.5 ms de entrada como mínimo, para que no haga click
 	if (atk<1.5f*msr || rp->auditionTail_) atk=1.5f*msr ;
 	float dec=oneShot?0:envMs(SIP_S_DEC)*msr ;
+	// el decay en 0 bajaba de golpe al sustain justo después del ataque (con
+	// el sustain abajo, un click en cada nota): 8 ms como mínimo, en S
+	if (!oneShot && dec<8*msr) dec=8*msr ;
+	bool softDec=dec<=20*msr ;
 	float sus=1.0f ;
 	if (!oneShot) {
 		int db=GetSimpler(SIP_S_SUS) ;
@@ -3094,7 +3100,11 @@ void SampleInstrument::simplerEnvelope(renderParams *rp,fixed *buffer,int size) 
 				else if (softAtk) l=0.5f*(1.0f-cosf(3.14159265f*l)) ;
 				break ;
 			case 1:   // decay hacia el sustain
-				l=(dec<1)?sus:1.0f-(1.0f-sus)*float(rp->envClock_)/dec ;
+				{
+					float t=(dec<1)?1:float(rp->envClock_)/dec ;
+					if (softDec && t<1) t=0.5f*(1.0f-cosf(3.14159265f*t)) ;
+					l=1.0f-(1.0f-sus)*t ;
+				}
 				if (l<=sus || dec<1) { l=sus ; rp->envStage_=2 ; rp->envClock_=0 ; }
 				break ;
 			case 2:

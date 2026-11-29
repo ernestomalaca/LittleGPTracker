@@ -17,6 +17,8 @@ public:
 	short left[12] ;        // lo que sobró del último bloque de 12
 	int leftN, leftPos ;
 	int dxPatch ;           // dx: cuál de los 96
+	float dxDet ;           // dx: DESAFINA, en cents (0: una sola voz)
+	struct Second { plaits::Voice voice ; char ram[16384] ; } *second ;   // dx: la otra voz, al primer uso
 } ;
 
 static const char *names[PlaitsVoice::ENGINES]={
@@ -65,7 +67,8 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 // formante y tabla). El número
 // guardado en el proyecto sigue siendo el de siempre: un proyecto viejo con
 // un motor que se fue sigue sonando igual hasta que se cambie
-static const int offered[]={0,11,2,4,16,10,14} ;
+// (el dx no: es un sinte aparte, sus 96 sonidos están en el navegador)
+static const int offered[]={0,11,2,4,10,14} ;
 static const int offeredN=int(sizeof(offered)/sizeof(offered[0])) ;
 
 // chip: FORMA en cuatro escalones (como lo hace el motor)
@@ -165,9 +168,13 @@ PlaitsVoice::PlaitsVoice() {
 	impl_->lp1=impl_->lp2=0 ; impl_->gSm=1 ;
 	impl_->leftN=impl_->leftPos=0 ;
 	impl_->dxPatch=0 ;
+	impl_->dxDet=0 ;
+	impl_->second=0 ;
 }
 
-PlaitsVoice::~PlaitsVoice() { delete impl_ ; }
+PlaitsVoice::~PlaitsVoice() { delete impl_->second ; delete impl_ ; }
+
+void PlaitsVoice::SetDxDetune(float cents) { impl_->dxDet=cents<0?0:cents ; }
 
 void PlaitsVoice::SetGate(bool g) { impl_->gate=g ; }
 void PlaitsVoice::SetColor(float color,float env) {
@@ -234,7 +241,23 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 		if (impl_->trig<0) { m.trigger=0.0f ; impl_->trig=40 ; }
 		else if (impl_->trig>0) { m.trigger=1.0f ; impl_->trig-- ; }
 		else m.trigger=(engine==16 && impl_->gate)?1.0f:0.0f ;   // dx: sostiene mientras la nota sigue
+		// dx con DESAFINA: una segunda voz, la mitad arriba y la mitad abajo
+		// (lo que cuesta el dx, al doble)
+		bool two=(engine==16 && impl_->dxDet>0.5f) ;
+		p.note=two?note-impl_->dxDet*0.005f:note ;
 		impl_->voice.Render(p,m,fr,n) ;
+		if (two) {
+			if (!impl_->second) {
+				impl_->second=new PlaitsVoiceImpl::Second ;
+				stmlib::BufferAllocator a2(impl_->second->ram,sizeof(impl_->second->ram)) ;
+				impl_->second->voice.Init(&a2) ;
+			}
+			plaits::Patch p2=p ;
+			p2.note=note+impl_->dxDet*0.005f ;
+			plaits::Voice::Frame f2[plaits::kMaxBlockSize] ;
+			impl_->second->voice.Render(p2,m,f2,n) ;
+			for (int i=0;i<n;i++) fr[i].out=short((int(fr[i].out)+int(f2[i].out))/2) ;
+		}
 		short blk[12] ;
 		if (colored) {
 			impl_->gSm+=(impl_->env-impl_->gSm)*0.25f ;

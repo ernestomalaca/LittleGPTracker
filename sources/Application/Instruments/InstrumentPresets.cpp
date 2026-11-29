@@ -488,6 +488,13 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 		if (!strcmp(n, "s kit") && strcmp(v, "0") && *v) kit = true ;
 		if (!strcmp(n, "s zones")) zones = v ;
 		if (!strcmp(n, "s mode") && (!strcmp(v, "sinte") || !strcmp(v, "3"))) synth = true ;
+		if (!strcmp(n, "s motor")) out.synthEng = atoi(v) ;
+		if (!strcmp(n, "s armonicos")) out.synthHarm = atoi(v) ;
+		if (!strcmp(n, "s timbre")) out.synthTimb = atoi(v) ;
+		if (!strcmp(n, "s morph")) out.synthMorph = atoi(v) ;
+		if (!strcmp(n, "s patch")) out.synthPatch = atoi(v) ;
+		if (!strcmp(n, "s desafina")) out.synthDet = atoi(v) ;
+		if (!strcmp(n, "s transpose")) out.transpose = atoi(v) ;
 	}
 	size_t pos = 0 ;
 	while (pos < zones.size()) {

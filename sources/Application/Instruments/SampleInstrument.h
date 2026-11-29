@@ -119,6 +119,7 @@ enum SampleInstrumentLoopMode {
 #define SIP_S_STIMB MAKE_FOURCC('S', 'Y', 'T', 'I')
 #define SIP_S_SMORPH MAKE_FOURCC('S', 'Y', 'M', 'O')
 #define SIP_S_SPATCH MAKE_FOURCC('S', 'Y', 'P', 'A')   // trk2als: dx: el patch (0..95); se elige en el navegador (Sintes / DX)
+#define SIP_S_SDET MAKE_FOURCC('S', 'Y', 'D', 'E')   // trk2als: dx: DESAFINA (0..100 = 0..50 ct, dos voces)
 #define SIP_S_SCOLOR MAKE_FOURCC('S', 'Y', 'C', 'O')   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
 #define SIP_S_POLY MAKE_FOURCC('S', 'P', 'L', 'Y') // voces: notas a la vez (1 = mono, con glide)
 #define SIP_S_SNAP MAKE_FOURCC('S', 'S', 'N', 'P') // snap: al cruce por cero más cercano

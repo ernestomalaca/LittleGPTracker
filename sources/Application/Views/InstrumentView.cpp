@@ -791,6 +791,19 @@ void InstrumentView::fillSampleParameters() {
 			if (!strcmp(pn,"SAMPLER") && !sfMode_ && mode==SM_SYNTH) {
 				// trk2als: el sinte: arriba lo que le da el sonido (MOTOR y sus
 				// tres macros); luego su envolvente; y al fondo lo general
+				if (instrument->GetSimpler(SIP_S_SENG)==16) {
+					// el dx es un sinte aparte (sus sonidos, en el navegador):
+					// sin MOTOR; FUERZA · BRILLO · TIEMPO · DESAFINA
+					v=instrument->FindVariable(SIP_S_SHARM) ;
+					ADD(new UIHarmField(GAT(0),*v,instrument)) ;
+					v=instrument->FindVariable(SIP_S_STIMB) ;
+					ADD(new UIIntVarField(GAT(1),*v,"TIMBRE: %d",0,100,1,10)) ;
+					v=instrument->FindVariable(SIP_S_SMORPH) ;
+					ADD(new UIIntVarField(GAT(2),*v,"MORPH: %d",0,100,1,10)) ;
+					v=instrument->FindVariable(SIP_S_SDET) ;
+					ADD(new UIIntVarField(GAT(3),*v,"DESAFINA: %d",0,100,1,10)) ;
+					if (synthBox_==SIP_S_SENG) synthBox_=SIP_S_SHARM ;
+				} else {
 				v=instrument->FindVariable(SIP_S_SENG) ;
 				ADD(new UIMotorField(GAT(0),*v,instrument)) ;
 				v=instrument->FindVariable(SIP_S_SHARM) ;
@@ -799,6 +812,7 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIIntVarField(GAT(2),*v,"TIMBRE: %d",0,100,1,10)) ;
 				v=instrument->FindVariable(SIP_S_SMORPH) ;
 				ADD(new UIIntVarField(GAT(3),*v,"MORPH: %d",0,100,1,10)) ;
+				}
 				v=instrument->FindVariable(SIP_S_ATK) ;
 				ADD(new UIIntVarField(GAT(4),*v,"ATTACK: %dms",0,5000,5,100)) ;
 				v=instrument->FindVariable(SIP_S_DEC) ;
@@ -2146,6 +2160,9 @@ void InstrumentView::drawGrid() {
 					value=b ;
 				}
 				if (id==SIP_S_SMORPH && eng==11) value=PlaitsVoice::ChipShapeName(iv) ;   // chip: la forma por su nombre
+			} else if (id==SIP_S_SDET) {   // dx: en cents
+				snprintf(b,sizeof(b),"%dct",(iv+1)/2) ;
+				value=b ;
 			} else if (id==SIP_S_FHZ) {
 				name="FREQ" ;
 				if (iv>=10000) snprintf(b,sizeof(b),"%dkHz",(iv+500)/1000) ;
@@ -2191,7 +2208,7 @@ void InstrumentView::drawGrid() {
 			else if (waveEdit_) off=(bid!=SIP_S_START && bid!=SIP_S_END) ;
 			else if (fadeEdit_) off=(bid!=SIP_S_FIN && bid!=SIP_S_FOUT) ;
 			else if (filtEdit_) off=!(bid==SIP_S_FTYPE || bid==SIP_S_FHZ || bid==SIP_S_FQ) ;
-			else if (synthEdit_) off=!(bid==SIP_S_SENG || bid==SIP_S_SHARM || bid==SIP_S_STIMB || bid==SIP_S_SMORPH) ;
+			else if (synthEdit_) off=!(bid==SIP_S_SENG || bid==SIP_S_SHARM || bid==SIP_S_STIMB || bid==SIP_S_SMORPH || bid==SIP_S_SDET) ;
 			else if (outEdit_) off=!(bid==SIP_S_VOL || bid==SIP_S_PAN || bid==SIP_S_TRANSP || bid==SIP_S_POLY) ;
 			else off=!(bid==envID(0) || bid==envID(1) || bid==envID(2) || bid==envID(3) || (bid==SIP_S_SCOLOR && envID(4)==SIP_S_SCOLOR)) ;
 			if (off) { ink=Mix(bg,fg,45) ; soft=Mix(bg,fg,32) ; }   // se leen, pero en gris (como las del kit)
@@ -2295,6 +2312,7 @@ const char *InstrumentView::boxGesture(FourCC id) {
 	}
 	if (synthEdit_) {   // el sinte: sus tres macros y el motor
 		if (id==SIP_S_SENG) return "LR" ;
+		if (id==SIP_S_SDET) return "X<>" ;
 		if (id==SIP_S_STIMB) return "<>" ;
 		if (id==SIP_S_SMORPH) return "A<>" ;
 		if (id==SIP_S_SHARM) return "A^v" ;
@@ -2331,9 +2349,9 @@ int InstrumentView::drawGesture(int xr,int cy,const char *g,GUIColor c,GUIColor 
 			x-=17 ;
 		}
 	}
-	if (g[0]=='A') {   // el botón A
+	if (g[0]=='A' || g[0]=='X') {   // el botón A (o X)
 		FillRect(x-20,cy-10,20,20,c,10) ;
-		DrawText(x-18,cy-8,"A",bg,1) ;
+		DrawText(x-18,cy-8,g[0]=='A'?"A":"X",bg,1) ;
 		x-=24 ;
 	}
 	if (!strcmp(g,"LR")) {
@@ -3747,7 +3765,9 @@ void InstrumentView::toggleDraw() {
 	}
 	if (isSynth()) {   // el sinte: su dibujo
 		synthEdit_=true ;
-		if (synthBox_!=(FourCC)SIP_S_SHARM && synthBox_!=(FourCC)SIP_S_SMORPH && synthBox_!=(FourCC)SIP_S_SENG) synthBox_=SIP_S_STIMB ;
+		if (synthBox_!=(FourCC)SIP_S_SHARM && synthBox_!=(FourCC)SIP_S_SMORPH && synthBox_!=(FourCC)SIP_S_SENG &&
+		    synthBox_!=(FourCC)SIP_S_SDET) synthBox_=SIP_S_STIMB ;
+		if (si->GetSimpler(SIP_S_SENG)==16 && synthBox_==(FourCC)SIP_S_SENG) synthBox_=SIP_S_SHARM ;   // el dx no tiene MOTOR
 		return ;
 	}
 	enterWaveEdit(false) ;
@@ -4037,6 +4057,10 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	char msg[48] ;
 	if (!pressed) {
+		if (pageTap_ && mask==0 && si->GetSimpler(SIP_S_SENG)==16) {   // el dx no cambia de motor
+			View::SetNotification("dx: sus sonidos, en el navegador") ;
+			pageTap_=0 ;
+		}
 		if (pageTap_ && mask==0) {   // L o R solos (tocar y soltar): el motor anterior / siguiente
 			Variable *v=si->FindVariable(SIP_S_SENG) ;
 			int was=v->GetInt() ;
@@ -4061,6 +4085,9 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 	if (mask==EPBM_LEFT || mask==EPBM_RIGHT) { id=SIP_S_STIMB ; dir=(mask==EPBM_RIGHT)?1:-1 ; name="timbre" ; }
 	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT))) { id=SIP_S_SMORPH ; dir=(mask&EPBM_RIGHT)?1:-1 ; name="morph" ; }
 	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_UP|EPBM_DOWN))) { id=SIP_S_SHARM ; dir=(mask&EPBM_UP)?1:-1 ; name="armonia" ; }
+	else if ((mask&EPBM_X) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT)) && si->GetSimpler(SIP_S_SENG)==16) {   // dx: DESAFINA
+		id=SIP_S_SDET ; dir=(mask&EPBM_RIGHT)?1:-1 ; name="desafina" ;
+	}
 	if (id) {
 		Variable *v=si->FindVariable(id) ;
 		int was=v->GetInt() ;
@@ -4072,10 +4099,10 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 		synthBox_=id ;
 		// el aviso con el nombre que la macro tiene en este motor
 		int eng=si->GetSimpler(SIP_S_SENG) ;
-		std::string nm=PlaitsVoice::MacroName(eng,id==SIP_S_SHARM?0:id==SIP_S_STIMB?1:2) ;
+		std::string nm=id==SIP_S_SDET?std::string("DESAFINA"):PlaitsVoice::MacroName(eng,id==SIP_S_SHARM?0:id==SIP_S_STIMB?1:2) ;
 		for (size_t q=0;q<nm.size();q++) if (nm[q]>='A' && nm[q]<='Z') nm[q]=nm[q]-'A'+'a' ;
 		if (nm.empty()) nm=name ;
-		if (id==SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
+		if ((id==SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) || id==SIP_S_SDET) snprintf(msg,sizeof(msg),"%s %d ct",nm.c_str(),(nv+1)/2) ;
 		else if (id==SIP_S_SMORPH && eng==11) snprintf(msg,sizeof(msg),"%s %s",nm.c_str(),PlaitsVoice::ChipShapeName(nv)) ;
 		else snprintf(msg,sizeof(msg),"%s %d",nm.c_str(),nv) ;
 		View::SetNotification(msg) ;
@@ -5423,6 +5450,7 @@ bool InstrumentView::automatable(FourCC id) {
 		case SIP_S_ATK: case SIP_S_DEC: case SIP_S_SUS: case SIP_S_REL:
 		case SIP_S_VOL: case SIP_S_PAN:
 		case SIP_S_SHARM: case SIP_S_STIMB: case SIP_S_SMORPH:   // trk2als: las macros del sinte
+		case SIP_S_SDET:
 		case SIP_S_SCOLOR:
 			return true ;
 		default:

@@ -1,3 +1,4 @@
+#include "Application/Instruments/PlaitsVoice.h"
 #include "Application/Instruments/SamplePool.h"
 #include "PresetDialog.h"
 #include "Application/Instruments/InstrumentPresets.h"
@@ -551,6 +552,52 @@ static bool renderHits(const std::vector<Hit> &hits, int beats, int tempo, const
 	return true ;
 }
 
+// trk2als: un sinte no trae sample: sus notas (las mismas: 0, +7, +12, +7),
+// hechas aquí con su motor y sus macros, cada una sostenida 3/4 de tiempo
+static bool renderSynthNotes(const InstrumentPresets::Info &info, int beats, int tempo, const std::string &out, bool exact) {
+	const int SR = 44100 ;
+	if (tempo < 20) tempo = 120 ;
+	double beatF = SR * 60.0 / tempo ;
+	long len = long(beatF * beats) + (exact ? 0 : SR / 2) ;
+	std::vector<short> mono(len, 0) ;
+	PlaitsVoice v ;
+	v.SetDxPatch(info.synthPatch) ;
+	v.SetDxDetune(info.synthDet * 0.5f) ;
+	static const int steps[4] = {0, 7, 12, 7} ;
+	const int BLK = 256 ;
+	for (int b = 0; b < beats; b++) {
+		long at = long(b * beatF), end = long((b + 1) * beatF) ;
+		if (end > len) end = len ;
+		long gateOff = at + long(beatF * 0.75) ;
+		long fade = info.synthEng == 16 ? long(beatF * 0.25) : long(beatF * 0.2) ;   // (el dx suelta con su propia cola: hasta el siguiente)
+		v.Trigger() ;
+		float note = 60.0f + steps[b % 4] + info.transpose ;
+		for (long i = at; i < end; i += BLK) {
+			int n = int(end - i < BLK ? end - i : BLK) ;
+			v.SetGate(i < gateOff) ;
+			v.Render(note, info.synthEng, info.synthHarm / 100.0f, info.synthTimb / 100.0f, info.synthMorph / 100.0f,
+			         &mono[i], n, 1) ;
+		}
+		// sin envolvente propia (los que no son dx): se apaga al soltar, sin click
+		for (long i = gateOff; i < end; i++) {
+			long k = i - gateOff ;
+			mono[i] = k < fade ? short(int(mono[i]) * (fade - k) / fade) : 0 ;
+		}
+		for (long i = at; i < at + 88 && i < end; i++) mono[i] = short(int(mono[i]) * (i - at) / 88) ;   // entra sin click
+	}
+	std::ofstream f(out.c_str(), std::ios::binary) ;
+	if (!f) return false ;
+	long bytes = len * 4 ;
+	f.write("RIFF", 4) ; put32(f, 36 + bytes) ; f.write("WAVEfmt ", 8) ;
+	put32(f, 16) ; put16(f, 1) ; put16(f, 2) ; put32(f, SR) ; put32(f, SR * 4) ;
+	put16(f, 4) ; put16(f, 16) ; f.write("data", 4) ; put32(f, bytes) ;
+	for (long i = 0; i < len; i++) {
+		int s = mono[i] * 3 / 4 ;
+		put16(f, s) ; put16(f, s) ;
+	}
+	return true ;
+}
+
 // un kit: bombo, bombo, caja, caja | hat-hat, hat-hat, tom, platillo (2 compases)
 static int kitHits(const InstrumentPresets::Info &info, std::vector<Hit> &hits) {
 	static const char *const kicks[] = {"kick", "bd", "bombo", "kik", 0} ;
@@ -634,11 +681,13 @@ void PresetDialog::startPreview() {
 	// multicapa o un sample, unas notas sueltas. Un .wav de la librería, tal cual
 	if (!InstrumentPresets::IsLib(name)) {
 		std::vector<Hit> hits ;
-		int beats = info.kind == InstrumentPresets::PK_KIT ? kitHits(info, hits) : noteHits(info, hits) ;
+		bool synth = info.kind == InstrumentPresets::PK_SYNTH ;
+		int beats = synth ? 4 : info.kind == InstrumentPresets::PK_KIT ? kitHits(info, hits) : noteHits(info, hits) ;
 		Path tmp(previewTmp) ;
 		int tempo = viewData_->project_ ? viewData_->project_->GetTempo() : 120 ;
 		bool running = player->IsRunning() ;
-		if (beats && renderHits(hits, beats, tempo, tmp.GetPath(), running)) {
+		if (beats && (synth ? renderSynthNotes(info, beats, tempo, tmp.GetPath(), running)
+		                    : renderHits(hits, beats, tempo, tmp.GetPath(), running))) {
 			double delay = 0 ;
 			long next = running ? player->NextBeat(delay) : -1 ;
 			if (next >= 0) {   // con la música andando: a tempo, en fase y en loop

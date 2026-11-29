@@ -10,11 +10,12 @@ class PlaitsVoice {
 public:
 	PlaitsVoice() ;
 	~PlaitsVoice() ;
-	void Trigger() ;
+	void Trigger() ;   // nota nueva: los motores de golpe (cuerda, campana, tambores) se excitan
 	void SetGate(bool g) ;    // la nota sigue apretada (el dx sostiene sus operadores)
 	// COLOR 0..1 y la envolvente de volumen de ahora (0..1): cierra el brillo con ella
 	void SetColor(float color,float env) ;
-	void SetDxPatch(int idx) ;   // dx: cuál de los 96 (su primera macro es FUERZA)      // nota nueva: los motores de golpe (cuerda, campana, tambores) se excitan
+	void SetDxPatch(int idx) ;   // dx: cuál de los 96 (su primera macro es FUERZA)
+	void SetDxDetune(float cents) ;   // dx: DESAFINA (dos voces, la mitad arriba y la mitad abajo)
 	// nota: en semitonos MIDI (60 = C3 de Chancho), con decimales. Macros 0..1.
 	// Deja 'frames' samples mono de 16 bits en out (uno cada 'stride')
 	void Render(float note,int engine,float harmonics,float timbre,float morph,

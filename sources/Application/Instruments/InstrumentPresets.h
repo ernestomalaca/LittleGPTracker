@@ -59,7 +59,11 @@ namespace InstrumentPresets {
 		std::string dir ;      // la carpeta del preset (ruta completa)
 		std::string sample ;
 		std::vector<std::string> zoneFiles ;
-		Info() : kind(PK_SAMPLE), zones(0) {}
+		// trk2als: un sinte: su motor, sus macros (0..100), el patch y la
+		// desafinación del dx y el transporte (para su pre-escucha)
+		int synthEng, synthHarm, synthTimb, synthMorph, synthPatch, synthDet, transpose ;
+		Info() : kind(PK_SAMPLE), zones(0), synthEng(0), synthHarm(50), synthTimb(50), synthMorph(50),
+		         synthPatch(0), synthDet(0), transpose(0) {}
 	} ;
 	bool Describe(const std::string &name, Info &out) ;
 	// trk2als: una foto del instrumento en memoria (para deshacer un cambio
