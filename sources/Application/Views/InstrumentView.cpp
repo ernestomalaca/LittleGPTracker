@@ -1895,6 +1895,39 @@ void InstrumentView::resetFocusedField() {
 
 void InstrumentView::DrawView() {
 
+	// trk2als: MOD: la caja CANTIDAD es la celda del destino que se ve; si
+	// DESTINO cambió (en el dibujo o en las cajas), se rehacen las cajas para
+	// que apunte a la celda nueva (las variables de MOD no avisan al cambiar)
+	if (isSynth() && gridMode_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"MOD")) {
+		SampleInstrument *si=(SampleInstrument *)current_ ;
+		int k=modSrc_ ;
+		FourCC want=SIP_M_DAMT(k,si->GetSimpler(SIP_M_DEST(k))) ;
+		bool stale=false ;
+		IteratorPtr<UIField> fit(GetIterator()) ;
+		for (fit->Begin();!fit->IsDone();fit->Next()) {
+			UIField &f=fit->CurrentItem() ;
+			if (f.IsStatic()) continue ;
+			FourCC id=((UIIntVarField &)f).GetVariableID() ;
+			bool cell=false ;
+			for (int d=1;d<MD_COUNT;d++) if (id==(FourCC)SIP_M_DAMT(k,d)) cell=true ;
+			if (cell && id!=want) stale=true ;
+		}
+		static bool rebuilding=false ;
+		if (stale && !rebuilding) {
+			rebuilding=true ;
+			FourCC foc=focusID(*this) ;
+			for (int d=1;d<MD_COUNT;d++) if (foc==(FourCC)SIP_M_DAMT(k,d)) foc=want ;   // en CANTIDAD: la nueva
+			onInstrumentChange() ;
+			// (la caja donde se estaba, otra vez)
+			IteratorPtr<UIField> it2(GetIterator()) ;
+			for (it2->Begin();!it2->IsDone();it2->Next()) {
+				UIField &f=it2->CurrentItem() ;
+				if (!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==foc) { SetFocus(&f) ; break ; }
+			}
+			rebuilding=false ;
+		}
+	}
+
 	Clear() ;
 	ClearShapes() ; // trk2als
     View::EnableNotification();
