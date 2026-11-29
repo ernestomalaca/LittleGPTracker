@@ -14,6 +14,8 @@ public:
 	float color ;   // COLOR: cuánto cierra el brillo la envolvente (0 nada)
 	float env ;     // la envolvente de volumen ahora (0..1)
 	float lp1, lp2, gSm ;   // el filtro del COLOR (dos polos) y su envolvente suavizada
+	short left[12] ;        // lo que sobró del último bloque de 12
+	int leftN, leftPos ;
 } ;
 
 static const char *names[PlaitsVoice::ENGINES]={
@@ -167,6 +169,7 @@ PlaitsVoice::PlaitsVoice() {
 	impl_->gate=false ;
 	impl_->color=0 ; impl_->env=1 ;
 	impl_->lp1=impl_->lp2=0 ; impl_->gSm=1 ;
+	impl_->leftN=impl_->leftPos=0 ;
 }
 
 PlaitsVoice::~PlaitsVoice() { delete impl_ ; }
@@ -214,12 +217,23 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 	// (envolvente arriba) a ~100 Hz (abajo); COLOR dice cuánto
 	const float sr=44100.0f ;
 	bool colored=impl_->color>0.001f ;
+	// siempre en bloques de 12 (lo que sobra del último se guarda para la
+	// siguiente vez): el dx reparte el trabajo entre bloques del mismo tamaño
+	// y con un bloque más corto al final de cada búfer sonaba raro
 	while (frames>0) {
-		int n=frames>12?12:frames ;
+		if (impl_->leftN>0) {   // lo que sobró del bloque anterior
+			int k=impl_->leftN<frames?impl_->leftN:frames ;
+			for (int i=0;i<k;i++) { *out=impl_->left[impl_->leftPos++] ; out+=stride ; }
+			impl_->leftN-=k ;
+			frames-=k ;
+			continue ;
+		}
+		const int n=12 ;
 		if (impl_->trig<0) { m.trigger=0.0f ; impl_->trig=40 ; }
 		else if (impl_->trig>0) { m.trigger=1.0f ; impl_->trig-- ; }
 		else m.trigger=(engine==16 && impl_->gate)?1.0f:0.0f ;   // dx: sostiene mientras la nota sigue
 		impl_->voice.Render(p,m,fr,n) ;
+		short blk[12] ;
 		if (colored) {
 			impl_->gSm+=(impl_->env-impl_->gSm)*0.25f ;
 			float g=impl_->gSm<0?0:(impl_->gSm>1?1:impl_->gSm) ;
@@ -232,12 +246,19 @@ void PlaitsVoice::Render(float note,int engine,float harmonics,float timbre,floa
 				float y=impl_->lp2 ;
 				if (y>32767) y=32767 ;
 				if (y<-32768) y=-32768 ;
-				*out=short(y) ; out+=stride ;
+				blk[i]=short(y) ;
 			}
 		} else {
-			for (int i=0;i<n;i++) { *out=fr[i].out ; out+=stride ; }
+			for (int i=0;i<n;i++) blk[i]=fr[i].out ;
 			impl_->lp1=impl_->lp2=0 ;
 		}
-		frames-=n ;
+		int k=n<frames?n:frames ;
+		for (int i=0;i<k;i++) { *out=blk[i] ; out+=stride ; }
+		frames-=k ;
+		if (k<n) {   // el resto, para la próxima
+			for (int i=k;i<n;i++) impl_->left[i-k]=blk[i] ;
+			impl_->leftN=n-k ;
+			impl_->leftPos=0 ;
+		}
 	}
 }
