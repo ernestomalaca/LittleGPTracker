@@ -4,6 +4,7 @@
 #include "Application/Instruments/SoundFontPreset.h"
 #include "Application/AppWindow.h"
 #include <math.h>
+#include "Application/Utils/Latin1.h"
 #include <ctype.h>
 #include <stdlib.h>
 
@@ -2345,8 +2346,12 @@ void InstrumentView::drawGrid() {
 			const char *tg=modTag(((UIIntVarField &)f).GetVariableID(),mamt,msrc) ;
 			if (tg) {
 				int tw=8*int(strlen(tg))+10 ;
-				FillRect(cx+cw-tw-8,cy+9,tw,16,off?Mix(bg,fg,30):Mix(box,ink,62),8) ;
-				DrawText(cx+cw-tw-3,cy+11,tg,box,0) ;
+				// junto al nombre si cabe; si no (MATERIAL, FEEDBACK...), a la
+				// derecha del número, para no encimarse
+				int ty=cy+9 ;
+				if (cx+12+16*TextLen(name)+6>cx+cw-tw-8) ty=cy+38 ;
+				FillRect(cx+cw-tw-8,ty,tw,16,off?Mix(bg,fg,30):Mix(box,ink,62),8) ;
+				DrawText(cx+cw-tw-3,ty+2,tg,box,0) ;
 			}
 		}
 	}
