@@ -182,6 +182,8 @@ class ClipView : public View {
     void auditionOff();
     void lockPage(bool on);    // el candado: que el clip dé vueltas solo en este compás
     int playStep_;
+    bool playDrawPending_;            // trk2als: el cabezal avanzó y todavía no se dibuja
+    unsigned long playDrawnAt_;
     std::vector<Note> clipboard_;   // lo copiado o cortado
     int copyStep_, copyPitch_;      // dónde estaba el cursor al copiar
     bool marking_;

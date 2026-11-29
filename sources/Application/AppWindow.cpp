@@ -863,13 +863,13 @@ bool AppWindow::onEvent(GUIEvent &event) {
 #ifdef _SHOW_GP2X_
     Redraw();
 #else
-    // trk2als: a lo más ~30 cuadros por segundo por botones: al mantener una
+    // trk2als: a lo más ~20 cuadros por segundo por botones: al mantener una
     // tecla (30 repeticiones por segundo) cada una redibujaba toda la pantalla
     // y en INS eso era casi todo el tiempo del procesador (y la consola se
     // calentaba). Lo que queda pendiente lo dibuja onUpdate en cuanto toca
     if (_isDirty) {
         unsigned long now = System::GetInstance()->GetClock();
-        if (now - s_lastEventRedraw >= 33) {
+        if (now - s_lastEventRedraw >= 50) {
             s_lastEventRedraw = now;
             s_redrawPending = false;
             Redraw();
@@ -880,7 +880,7 @@ bool AppWindow::onEvent(GUIEvent &event) {
 };
 
 void AppWindow::onUpdate() {
-    if (s_redrawPending && System::GetInstance()->GetClock() - s_lastEventRedraw >= 33) {
+    if (s_redrawPending && System::GetInstance()->GetClock() - s_lastEventRedraw >= 50) {
         s_redrawPending = false;
         s_lastEventRedraw = System::GetInstance()->GetClock();
         Redraw();

@@ -52,6 +52,8 @@ ClipView::ClipView(GUIWindow &w, ViewData *viewData) : View(w, viewData) {
     auditioning_ = false;
     audOffAt_ = 0; audNote_ = -1; audCh_ = 0;
     playStep_ = -1;
+    playDrawPending_ = false;
+    playDrawnAt_ = 0;
     copyStep_ = copyPitch_ = 0;
     marking_ = false;
     dupDone_ = false;
@@ -751,6 +753,11 @@ void ClipView::message(const char *fmt, int n) {
 void ClipView::AnimationUpdate() {
     if (audOffAt_ && System::GetInstance()->GetClock() >= audOffAt_) auditionOff();   // la nota de prueba se suelta sola
     if (HasModal()) return;   // no borrar la ventanita (se dibuja encima)
+    if (playDrawPending_ && System::GetInstance()->GetClock() - playDrawnAt_ >= 80) {   // el cabezal que quedó pendiente
+        playDrawnAt_ = System::GetInstance()->GetClock();
+        playDrawPending_ = false;
+        DrawView();
+    }
     if (!msg_.empty() && System::GetInstance()->GetClock() - msgTime_ > 1500) {
         msg_.clear();
         DrawView();
@@ -1846,7 +1853,12 @@ void ClipView::OnPlayerUpdate(PlayerEventType, unsigned int) {
                 if (curveOn()) { curveSel_ = -1; curveStand_ = false; }   // (la mira no brinca: se queda a su altura)
             }
         }
-        DrawView();
+        // trk2als: el cabezal se dibuja a lo más ~12 veces por segundo (lo que
+        // falte lo pone AnimationUpdate): a tempos rápidos redibujaba en cada
+        // paso y la pantalla se llevaba medio núcleo
+        unsigned long now = System::GetInstance()->GetClock();
+        if (now - playDrawnAt_ >= 80) { playDrawnAt_ = now; playDrawPending_ = false; DrawView(); }
+        else playDrawPending_ = true;
     } else {
         refreshTopBar();
     }
