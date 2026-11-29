@@ -5258,7 +5258,7 @@ std::string InstrumentView::StickAlready(SampleInstrument *si,int axis,FourCC id
 
 // el eje que se movió (el que más, pasada la mitad de lo que da), o -1
 int InstrumentView::StickPickAxis() {
-	int best=-1 ; float bv=0.6f*chanchoStickSens ;   // (la sensibilidad ya viene aplicada)
+	int best=-1 ; float bv=0.25f ;   // (ya con la curva de la sensibilidad: un empujón claro)
 	for (int k=0;k<4;k++) { float a=chanchoStick[k]<0?-chanchoStick[k]:chanchoStick[k] ; if (a>bv) { bv=a ; best=k ; } }
 	return best ;
 }

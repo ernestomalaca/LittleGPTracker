@@ -8,6 +8,7 @@
 #include "Application/Instruments/Sticks.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include <math.h>
 bool SDLEventManager::finished_=false ;
 bool SDLEventManager::dumpEvent_=false ;
 
@@ -146,7 +147,12 @@ int SDLEventManager::MainLoop()
 						if (f>1) f=1 ;
 						if (f<-1) f=-1 ;
 						if (event.jaxis.axis&1) f=-f ;   // (arriba es positivo)
-						f*=chanchoStickSens ;
+						// la sensibilidad es una curva: a fondo siempre se llega al
+						// extremo del mapeo; con menos, el centro responde más fino
+						{
+							float e=1.0f+(1.0f-chanchoStickSens)*2.0f ;   // (100 %: directa; 50 %: al cuadrado)
+							f=(f<0)?-powf(-f,e):powf(f,e) ;
+						}
 						// fijada: no cuenta hasta que regrese al centro
 						if (chanchoStickHold[event.jaxis.axis]) {
 							if (f>-0.02f && f<0.02f) chanchoStickHold[event.jaxis.axis]=false ;
