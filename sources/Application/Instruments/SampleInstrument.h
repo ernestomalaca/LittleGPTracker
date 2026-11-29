@@ -127,7 +127,10 @@ enum SampleInstrumentLoopMode {
 #define SIP_M_SHAPE(k) MAKE_FOURCC('M', ('1'+(k)), 'F', 'O')
 #define SIP_M_RATE(k)  MAKE_FOURCC('M', ('1'+(k)), 'R', 'I')
 #define SIP_M_DEST(k)  MAKE_FOURCC('M', ('1'+(k)), 'D', 'E')
-#define SIP_M_AMT(k)   MAKE_FOURCC('M', ('1'+(k)), 'C', 'A')
+#define SIP_M_AMT(k)   MAKE_FOURCC('M', ('1'+(k)), 'C', 'A')   // (la de antes, un solo destino: se pasa a su celda)
+// trk2als: la matriz: cuánto mueve la fuente k a cada destino d (1..8); DESTINO
+// es solo cuál se está viendo / editando
+#define SIP_M_DAMT(k,d) MAKE_FOURCC('M', ('1'+(k)), 'A', ('0'+(d)))
 #define MOD_SOURCES 4
 // los destinos: 0 nada, 1..3 las macros, 4 afinación, 5 corte, 6 resonancia, 7 volumen, 8 paneo
 enum { MD_NONE=0, MD_M1, MD_M2, MD_M3, MD_PITCH, MD_CUT, MD_RES, MD_VOL, MD_PAN, MD_COUNT } ;   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
@@ -212,8 +215,8 @@ public:
        // trk2als: Sampler estilo Simpler
        void InitSimpler() ;       // la primera vez: traducir lo de LGPT
    private:
-       FourCC varCacheId_[128] ;
-       Variable *varCache_[128] ;
+       FourCC varCacheId_[256] ;
+       Variable *varCache_[256] ;
        void initSimplerFromLGPT() ;
    public:
        // trk2als: los parámetros se leen miles de veces por segundo desde el
@@ -238,19 +241,19 @@ public:
            return autoOn_[h] ;
        }
        void ClearAutomated(FourCC id) { autoOn_[simplerSlot(id)]=false ; }
-       void ClearAllAutomated() { for (int i=0;i<128;i++) autoOn_[i]=false ; }
+       void ClearAllAutomated() { for (int i=0;i<256;i++) autoOn_[i]=false ; }
    private:
-       bool autoOn_[128] ;
-       int autoVal_[128] ;
+       bool autoOn_[256] ;
+       int autoVal_[256] ;
        unsigned simplerSlot(FourCC id) {
-           unsigned h=((unsigned)id*2654435761u)>>25 ;   // 128 casillas
+           unsigned h=((unsigned)id*2654435761u)>>24 ;   // 256 casillas (con MOD, más de 100 parámetros)
            while (varCacheId_[h]!=id) {
                if (varCacheId_[h]==0) {
                    varCacheId_[h]=id ;
                    varCache_[h]=FindVariable(id) ;
                    break ;
                }
-               h=(h+1)&127 ;
+               h=(h+1)&255 ;
            }
            return h ;
        }
@@ -366,6 +369,8 @@ private:
 	   static double ModRateBeats(int i) ;
 	   // la fuente k del instrumento, ahora (LFO: -1..1); para dibujar dónde va
 	   float ModNow(int k) ;
+	   // cuánto mueve la fuente k al destino d (la celda, más la de antes si apunta ahí)
+	   int ModAmount(int k,int d) ;
    private:
 	   void readLoop(renderParams *rp,int n) ;
 	   public: void SetZones(const std::string &zones) ; bool IsZoned() { ensureZones() ; return zoned_ ; } int ZoneCount() { ensureZones() ; return (int)zones_.zones_.size() ; }

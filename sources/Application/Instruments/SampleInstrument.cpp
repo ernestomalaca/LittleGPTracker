@@ -285,6 +285,9 @@ SampleInstrument::SampleInstrument() {
 			 snprintf(n,sizeof(n),"%s ritmo",mn[k]) ; Insert(new Variable(n,SIP_M_RATE(k),rt[k])) ;
 			 snprintf(n,sizeof(n),"%s destino",mn[k]) ; Insert(new Variable(n,SIP_M_DEST(k),dd[k])) ;
 			 snprintf(n,sizeof(n),"%s cantidad",mn[k]) ; Insert(new Variable(n,SIP_M_AMT(k),0)) ;
+			 for (int d=1;d<MD_COUNT;d++) {   // la matriz: una celda por destino
+				 snprintf(n,sizeof(n),"%s a%d",mn[k],d) ; Insert(new Variable(n,SIP_M_DAMT(k,d),0)) ;
+			 }
 		 }
 	 }
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
@@ -2058,6 +2061,15 @@ float SampleInstrument::ModNow(int k) {
 	return ModLfo(GetSimpler(SIP_M_SHAPE(k)),b-floor(b),cyc,k) ;
 }
 
+int SampleInstrument::ModAmount(int k,int d) {
+	if (k<0 || k>=MOD_SOURCES || d<=MD_NONE || d>=MD_COUNT) return 0 ;
+	int a=GetSimpler(SIP_M_DAMT(k,d)) ;
+	if (GetSimpler(SIP_M_DEST(k))==d) a+=GetSimpler(SIP_M_AMT(k)) ;
+	if (a>100) a=100 ;
+	if (a<-100) a=-100 ;
+	return a ;
+}
+
 void SampleInstrument::synthMods(renderParams *rp,int size) {
 	rp->modMacro_[0]=rp->modMacro_[1]=rp->modMacro_[2]=0 ;
 	rp->modNote_=rp->modCut_=rp->modRes_=rp->modPan_=0 ;
@@ -2067,10 +2079,11 @@ void SampleInstrument::synthMods(renderParams *rp,int size) {
 	if (!(rp->modVel_>=0 && rp->modVel_<=1.01f)) rp->modVel_=100.0f/127.0f ;
 	double beats=-1 ;
 	for (int k=0;k<MOD_SOURCES;k++) {
-		int amtI=GetSimpler(SIP_M_AMT(k)), dest=GetSimpler(SIP_M_DEST(k)) ;
-		if (dest==MD_CUT || dest==MD_RES) { if (amtI) rp->modFilt_=true ; }
-		if (!amtI || dest<=MD_NONE || dest>=MD_COUNT) continue ;
-		float amt=amtI/100.0f ;
+		int amts[MD_COUNT] ;
+		bool any=false ;
+		for (int d=1;d<MD_COUNT;d++) { amts[d]=ModAmount(k,d) ; if (amts[d]) any=true ; }
+		if (!any) continue ;
+		if (amts[MD_CUT] || amts[MD_RES]) rp->modFilt_=true ;
 		float v ;           // la fuente: LFO -1..1; ENV 2 y velocity 0..1
 		bool bip=(k<2) ;
 		if (k<2) {
@@ -2084,19 +2097,23 @@ void SampleInstrument::synthMods(renderParams *rp,int size) {
 			else if (d<=0) v=0 ;
 			else { float x=1.0f-(t-a)/d ; v=x>0?x*x:0 ; }
 		} else v=rp->modVel_ ;
-		float m=v*amt ;
-		switch (dest) {
-			case MD_M1: case MD_M2: case MD_M3: rp->modMacro_[dest-MD_M1]+=m ; break ;
-			case MD_PITCH: rp->modNote_+=(m<0?-m*m:m*m)*12.0f ; break ;   // fino abajo (vibrato), hasta una octava
-			case MD_CUT: rp->modCut_+=m*4.0f ; break ;                    // hasta 4 octavas
-			case MD_RES: rp->modRes_+=m ; break ;
-			case MD_PAN: rp->modPan_+=m ; break ;
-			case MD_VOL: {
-				float a=amt<0?-amt:amt ;
-				if (bip) gain*=1.0f-a*(1.0f-(amt<0?-v:v))*0.5f ;   // trémolo: de lleno a (1 - cuánto)
-				else if (amt>0) gain*=(1.0f-a)+a*v ;               // sube con la fuente
-				else gain*=1.0f-a*v ;                              // baja con la fuente
-				break ;
+		for (int dest=1;dest<MD_COUNT;dest++) {   // cada destino con su cantidad
+			if (!amts[dest]) continue ;
+			float amt=amts[dest]/100.0f ;
+			float m=v*amt ;
+			switch (dest) {
+				case MD_M1: case MD_M2: case MD_M3: rp->modMacro_[dest-MD_M1]+=m ; break ;
+				case MD_PITCH: rp->modNote_+=(m<0?-m*m:m*m)*12.0f ; break ;   // fino abajo (vibrato), hasta una octava
+				case MD_CUT: rp->modCut_+=m*4.0f ; break ;                    // hasta 4 octavas
+				case MD_RES: rp->modRes_+=m ; break ;
+				case MD_PAN: rp->modPan_+=m ; break ;
+				case MD_VOL: {
+					float aa=amt<0?-amt:amt ;
+					if (bip) gain*=1.0f-aa*(1.0f-(amt<0?-v:v))*0.5f ;   // trémolo: de lleno a (1 - cuánto)
+					else if (amt>0) gain*=(1.0f-aa)+aa*v ;              // sube con la fuente
+					else gain*=1.0f-aa*v ;                              // baja con la fuente
+					break ;
+				}
 			}
 		}
 	}

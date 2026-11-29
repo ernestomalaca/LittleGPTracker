@@ -162,6 +162,7 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	unsigned long modDrawAt_ ;
 	bool processModEdit(unsigned short mask,bool pressed) ;
 	void drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) ;
+	bool modAny(SampleInstrument *si,int k) ;
 	std::string modDestName(int dest) ;
 	const char *modTag(FourCC id,int &amt,int &src) ;   // el destino id lo mueve una fuente: su nombre
 	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H) ;

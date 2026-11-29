@@ -319,6 +319,7 @@ bool InstrumentPresets::Load(SampleInstrument *instr, const std::string &name) {
 		instr->FindVariable(SIP_M_RATE(k))->Reset() ;
 		instr->FindVariable(SIP_M_DEST(k))->Reset() ;
 		instr->FindVariable(SIP_M_AMT(k))->Reset() ;
+		for (int d = 1; d < MD_COUNT; d++) instr->FindVariable(SIP_M_DAMT(k, d))->Reset() ;
 	}
 	instr->FindVariable(SIP_S_SDET)->Reset() ;
 	// luego todos los parámetros (los que este instrumento conozca)
