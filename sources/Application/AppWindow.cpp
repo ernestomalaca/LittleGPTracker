@@ -105,7 +105,7 @@ void AppWindow::stickTick() {
             for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
                 if (project->GetTrackInstrument(k) == d->currentInstrument_) { ch = k; break; }
         } else {
-            ch = d->songX_;
+            ch = (_currentView == (View *)_mixerView) ? d->mixerCol_ : d->songX_;   // (en la mixer, la pista donde estás)
             if (ch >= 0 && ch < SONG_CHANNEL_COUNT && project->TrackExists(ch)) {
                 int owner = project->GetTrackInstrument(ch);
                 if (owner >= 0) instr = project->GetInstrumentBank()->GetInstrument(owner);
@@ -1051,6 +1051,8 @@ void AppWindow::onUpdate() {
                 stickClickSeen_[p] = c;
                 if (chanchoStickTarget && _currentView == (View *)_instrumentView && !_overlayOn)
                     _instrumentView->StickClick(p, stickTrack_);
+                else if (_currentView == (View *)_mixerView && !_overlayOn)
+                    _mixerView->StickClick(p);
             }
             _currentView->AnimationUpdate();
             if (!_overlayOn) _currentView->RefreshTopBar();   // trk2als: la marquesina de la barra

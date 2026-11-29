@@ -173,6 +173,11 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	std::string stickParamValue(SampleInstrument *si,FourCC id,int v) ;
 public:
 	void StickClick(int p,int track) ;   // trk2als: el clic de una palanca (lo manda AppWindow)
+	// trk2als: lo de mapear que también usa la mixer (los envíos)
+	static void DrawStickDialog(View &v,int state,int axis,const char *name,const char *line) ;
+	static int StickPickAxis() ;
+	static bool StickAddMap(View &v,SampleInstrument *si,int axis,FourCC id,int lo,int hi) ;
+	static std::string StickNameOf(SampleInstrument *si,FourCC id) ;
 private:
 	// trk2als: el diálogo de mapear: 0 nada, 1 esperando la palanca, 2 confirmar
 	// trk2als: PALANCAS: la lista de mapeos (L / R el renglón en su dibujo)

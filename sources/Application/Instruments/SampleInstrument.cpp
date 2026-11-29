@@ -2158,9 +2158,12 @@ void SampleInstrument::StickSync() {
 		while (*p) {
 			int ax=0,lo=0,hi=0,inv=0,mn=0,mx=0 ; char id[5]={0,0,0,0,0} ;
 			int got=sscanf(p,"%d,%4c,%d,%d,%d,%d,%d",&ax,id,&lo,&hi,&inv,&mn,&mx) ;
-			if (got>=5 && ax>=0 && ax<4) {
+			FourCC fid=MAKE_FOURCC(id[0],id[1],id[2],id[3]) ;
+			// (el motor, el modo y las voces no van a una palanca: si venían, se quitan)
+			bool ok=(fid!=(FourCC)SIP_S_SENG && fid!=(FourCC)SIP_S_MODE && fid!=(FourCC)SIP_S_POLY) ;
+			if (ok && got>=5 && ax>=0 && ax<4) {
 				StickMap m ;
-				m.axis=ax ; m.id=MAKE_FOURCC(id[0],id[1],id[2],id[3]) ; m.lo=lo ; m.hi=hi ; m.inv=inv!=0 ;
+				m.axis=ax ; m.id=fid ; m.lo=lo ; m.hi=hi ; m.inv=inv!=0 ;
 				if (got<7 || mn>=mx) { mn=lo<hi?lo:hi ; mx=lo<hi?hi:lo ; }
 				m.min=mn ; m.max=mx ;
 				v.push_back(m) ;

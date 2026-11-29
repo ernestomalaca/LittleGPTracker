@@ -4,6 +4,8 @@
 #include "BaseClasses/View.h"
 #include "ViewData.h"
 
+#include <string>
+class SampleInstrument ;
 class MixerView: public View {
 public:
 	MixerView(GUIWindow &w,ViewData *viewData) ;
@@ -13,7 +15,11 @@ public:
 	virtual void OnPlayerUpdate(PlayerEventType ,unsigned int tick=0) ;
     virtual void AnimationUpdate();
     virtual void OnFocus() ;
+    void StickClick(int p) ;   // trk2als: el clic de una palanca: mapear el envío donde estás
 protected:
+    int mapState_, mapAxis_ ;  // trk2als: 0 nada, 1 esperando la palanca, 2 confirmar
+    void stickMapLine(std::string &name, std::string &line) ;
+    SampleInstrument *stickTarget() ;
 	void processNormalButtonMask(unsigned int mask) ;
     void processSelectionButtonMask(unsigned int mask) ;
 	void onStart() ;

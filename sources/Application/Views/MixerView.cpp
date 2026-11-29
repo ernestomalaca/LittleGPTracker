@@ -1,4 +1,5 @@
 #include "MixerView.h"
+#include "System/Console/Trace.h"
 #include "Application/Mixer/SendBus.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Model/Mixer.h"
@@ -11,6 +12,9 @@
 #include <string>
 #include "Services/Audio/AudioOutDriver.h"
 #include "Application/Model/Config.h"
+#include "Application/Instruments/SampleInstrument.h"
+#include "Application/Instruments/Sticks.h"
+#include "Application/Views/InstrumentView.h"
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -41,7 +45,7 @@ MixerView::MixerView(GUIWindow &w,ViewData *viewData):View(w,viewData) {
     mixerRow_ = 1; // start on volume row
     for (int i = 0; i < 9; i++) vuL_[i] = vuR_[i] = 0;
     for (int i = 0; i < 18; i++) vuShown_[i] = 0;
-    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = 2;
+    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = 2; mapState_ = 0; mapAxis_ = -1;
     previousViewType_ = VT_SONG; // Default to SongView
     for (int i = 0; i < 9; i++) {
         vuBarHeightsL_[i] = 0;
@@ -169,6 +173,17 @@ void MixerView::unMuteAll() {
 }
 
 void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
+    // trk2als: mapear un envío a una palanca: A lo deja, B lo deshace
+    if (mapState_) {
+        if (!pressed) return;
+        if (mask & EPBM_B) { mapState_ = 0; chanchoStickPaused = false; isDirty_ = true; }
+        else if (mask == EPBM_A && mapState_ == 2) {
+            SampleInstrument *si = stickTarget();
+            if (si) InstrumentView::StickAddMap(*this, si, mapAxis_, fxRow_ == 0 ? SIP_P_SEND0 : SIP_P_SEND1, 0, 100);
+            mapState_ = 0; chanchoStickPaused = false; isDirty_ = true;
+        }
+        return;
+    }
     if (SupportsShapes() && !View::miniLayout_) {
         // trk2als: R sola (tocar y soltar): el master encima de la última
         // pista; L sola: de vuelta. Y al soltar una tecla no se hace nada más
@@ -479,7 +494,12 @@ void MixerView::DrawView() {
         mixerRow_ = 1;
         drawStrips();
         drawHelpBar(fxRow_ == 2 ? "<>:elegir pista;^:sus envíos (REV, ECO);A+^v:volumen;A+<>:volumen, fino;B+A:volumen a tope;B+SEL:mute;B+START:solo;B:quitar mutes y solos;R:ver el master;L:quitarlo;START:play / stop;SEL+^:a la Session"
-                               : "<>:elegir pista;^v:ECO, REV, volumen;A+^v:cuánto manda;A+<>:de 1 en 1;B+A:no manda nada;master, ECO:A+<> cada cuánto;master, ECO:A+^v cuánto regresa;master, REV:A+^v tamaño;master, REV:A+<> brillo;START:play / stop;SEL+^:a la Session");
+                               : "<>:elegir pista;^v:ECO, REV, volumen;A+^v:cuánto manda;A+<>:de 1 en 1;B+A:no manda nada;clic de palanca:mapear el envío;master, ECO:A+<> cada cuánto;master, ECO:A+^v cuánto regresa;master, REV:A+^v tamaño;master, REV:A+<> brillo;START:play / stop;SEL+^:a la Session");
+        if (mapState_) {   // trk2als: mapear el envío
+            std::string name, line;
+            stickMapLine(name, line);
+            InstrumentView::DrawStickDialog(*this, mapState_, mapAxis_, name.c_str(), line.c_str());
+        }
         return;
     }
 
@@ -777,6 +797,11 @@ void MixerView::DrawVuBars() {
 }
 
 void MixerView::AnimationUpdate() {
+    if (mapState_) {   // trk2als: mapeando: la palanca que se mueva
+        int best = InstrumentView::StickPickAxis();
+        if (best >= 0 && (best != mapAxis_ || mapState_ != 2)) { mapAxis_ = best; mapState_ = 2; isDirty_ = true; ClearShapes(); DrawView(); }
+        return;
+    }
     if (SupportsShapes() && !View::miniLayout_) {
         // los medidores: ~12 veces por segundo y solo si alguno cambió a la
         // vista (repintar toda la pantalla a cada paso ahogaba al audio)
@@ -969,4 +994,44 @@ void MixerView::drawStrips() {
             if (vh > 3) FillRect(mx, TOP + HT - vh, bw, vh, player->Clipped() ? ColorOf(CD_HILITE2) : fg, 4);
         }
     }
+}
+
+// trk2als: el instrumento de la pista donde estás (si es de los que tienen palancas)
+SampleInstrument *MixerView::stickTarget() {
+    int col = viewData_->mixerCol_;
+    Project *p = viewData_->project_;
+    if (!p || col < 0 || col >= SONG_CHANNEL_COUNT || !p->TrackExists(col)) return 0;
+    int owner = p->GetTrackInstrument(col);
+    if (owner < 0) return 0;
+    I_Instrument *in = p->GetInstrumentBank()->GetInstrument(owner);
+    return (in && in->GetType() == IT_SAMPLE) ? (SampleInstrument *)in : 0;
+}
+
+// el clic de una palanca parado en ECO o REV de una pista: a qué palanca va
+void MixerView::StickClick(int p) {
+    (void)p;
+    if (mapState_ || fxRow_ > 1) return;
+    if (masterShown() && viewData_->mixerCol_ >= stripCols() - 1) return;   // (el master no tiene instrumento)
+    if (!stickTarget()) { View::SetNotification("esa pista no tiene instrumento"); return; }
+    mapAxis_ = -1;
+    mapState_ = 1;
+    chanchoStickPaused = true;
+    isDirty_ = true;
+    ClearShapes();
+    DrawView();
+}
+
+void MixerView::stickMapLine(std::string &name, std::string &line) {
+    name = fxRow_ == 0 ? "ECO" : "REV";
+    line = name;
+    SampleInstrument *si = stickTarget();
+    if (!si || mapState_ != 2) return;
+    FourCC id = fxRow_ == 0 ? SIP_P_SEND0 : SIP_P_SEND1;
+    const SampleInstrument::StickMap *mp;
+    int n = si->StickMaps(mp);
+    std::string have;
+    int cnt = 0;
+    for (int i = 0; i < n; i++)
+        if (mp[i].axis == mapAxis_ && mp[i].id != id) { if (cnt++) have += " "; have += InstrumentView::StickNameOf(si, mp[i].id); }
+    if (!have.empty()) line = have + " + " + name;
 }
