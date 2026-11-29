@@ -14,6 +14,8 @@
 #if defined(__linux__)
 #include <pthread.h>
 #include <sched.h>
+#include <sys/mman.h>
+#include <errno.h>
 #endif
 
 // trk2als: los hilos del audio en tiempo real (SCHED_FIFO), para que copiar
@@ -30,6 +32,22 @@ static void audioRealtime(const char *who, int prio) {
     int r = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
     if (r == 0) Trace::Log("AUDIO", "%s en tiempo real (FIFO %d)", who, prio);
     else Trace::Log("AUDIO", "%s sin tiempo real (error %d)", who, r);
+#endif
+}
+
+// trk2als: todo el programa (y sus bibliotecas) en la memoria, fijo: si
+// Linux sacaba de la RAM un pedazo de código y el audio lo necesitaba,
+// esperaba a la tarjeta SD (unos 140 ms cuando la tarjeta está ocupada, p. ej.
+// copiando archivos por la red) y el audio tronaba. Solo lo que ya está
+// cargado (MCL_CURRENT): lo que se cargue después (samples) es memoria normal,
+// que sin swap nunca sale. Necesita permiso (el lanzador lo pide con prlimit);
+// sin él, todo sigue como antes. config.xml: <MEMLOCK value="NO"/> lo apaga
+static void lockMemory() {
+#if defined(__linux__)
+    const char *cfg = Config::GetInstance()->GetValue("MEMLOCK");
+    if (cfg && !strcmp(cfg, "NO")) return;
+    if (mlockall(MCL_CURRENT) == 0) Trace::Log("AUDIO", "memoria fijada (el audio no espera a la tarjeta)");
+    else Trace::Log("AUDIO", "memoria sin fijar (error %d)", errno);
 #endif
 }
 
@@ -209,6 +227,7 @@ bool SDLAudioDriver::StartDriver() {
 
     SDL_PauseAudio(0);
     startTime_ = SDL_GetTicks();
+    lockMemory();   // trk2als: ya con ALSA y todo lo del audio cargado
 
     return 1;
 };
