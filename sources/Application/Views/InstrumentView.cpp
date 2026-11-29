@@ -1495,7 +1495,10 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	// cuántas veces seguidas va la misma tecla en un dibujo (mantenerla la
 	// repite): donde un gesto no tiene su par grueso, empieza fino y acelera
 	if (drawEditing()) {
-		if (!pressed) { if (mask==0) { drawRep_=0 ; drawRepMask_=0 ; } }
+		// (al soltar cualquier tecla se empieza de nuevo: con A sostenida,
+		// cada toque de flecha es un paso; antes contaba como repetición y
+		// los toques segundo y tercero no hacían nada)
+		if (!pressed) { drawRep_=0 ; drawRepMask_=0 ; }
 		else if (mask==drawRepMask_) drawRep_++ ;
 		else { drawRepMask_=mask ; drawRep_=0 ; }
 	}
