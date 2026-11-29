@@ -639,11 +639,10 @@ void PresetDialog::startPreview() {
 		int tempo = viewData_->project_ ? viewData_->project_->GetTempo() : 120 ;
 		bool running = player->IsRunning() ;
 		if (beats && renderHits(hits, beats, tempo, tmp.GetPath(), running)) {
-			if (running) {   // con la música andando: a tempo, en fase y en loop
-				double beat = 60.0 / tempo ;
-				double t = player->GetPlayTime() ;
-				long next = long(floor(t / beat)) + 1 ;
-				player->StartStreaming(tmp, 1.0, next * beat - t, double(next % beats) / beats, true) ;
+			double delay = 0 ;
+			long next = running ? player->NextBeat(delay) : -1 ;
+			if (next >= 0) {   // con la música andando: a tempo, en fase y en loop
+				player->StartStreaming(tmp, 1.0, delay, double(next % beats) / beats, true) ;
 			} else
 				player->StartStreaming(tmp) ;
 			playing_ = entries_[selected_].name ;
@@ -651,10 +650,18 @@ void PresetDialog::startPreview() {
 		}
 		return ;
 	}
-	// 3. un .wav de la librería: el archivo
+	// 3. un .wav de la librería: el archivo. Si es un loop (dice sus bpm o
+	// vive en una carpeta de loops), como en la pista de audio: a tempo, en
+	// fase con la canción y entrando en el siguiente tiempo (antes sonaba tal
+	// cual, de inmediato y a su velocidad: cruzado con lo que suena)
 	Path p(info.dir + "/" + info.sample) ;
 	if (!p.Exists()) return ;
-	player->StartStreaming(p) ;
+	std::string low = p.GetPath() ;
+	for (size_t i = 0 ; i < low.size() ; i++) low[i] = char(tolower((unsigned char)low[i])) ;
+	if (low.find("bpm") != std::string::npos || low.find("loop") != std::string::npos)
+		SampleFilePreview(p, viewData_, viewData_->currentInstrument_, true) ;
+	else
+		player->StartStreaming(p) ;
 	playing_ = entries_[selected_].name ;
 	isDirty_ = true ;
 }

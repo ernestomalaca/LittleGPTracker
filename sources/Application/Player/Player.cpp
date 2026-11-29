@@ -45,6 +45,7 @@ Player::Player() {
     linkResyncAt_ = 0;
     linkPeersSeen_ = -1;
     barSlice_ = 0;
+    sliceRendered_ = 0; sliceBar_ = 0; sliceStep_ = 0;
     metroStep_ = 0;
     sliceCount_ = 0;
     sliceAtMs_ = 0;
@@ -729,6 +730,8 @@ void Player::Update(Observable &o,I_ObservableData *d) {
 
         // trk2als: metrónomo, un click en cada tiempo (4 pasos)
         if (firstPlayCycle_) { metroStep_ = 0; barSlice_ = 0; if (mode_ == PM_LIVE) sceneTick(); }
+        sliceBar_ = barSlice_; sliceStep_ = metroStep_;   // (NextBeat: dónde empieza esta rebanada)
+        sliceRendered_ = g_renderedSamples;
         if ((firstPlayCycle_ || sync->MajorSlice()) && metroStep_ % 4 == 0 &&
             (project_->FindVariable(VAR_METRONOME)->GetInt() || autoRec_ || autoRecPending_)) {
             mixer_->MetronomeClick(metroStep_ % 16 == 0);
@@ -1239,6 +1242,22 @@ void Player::moveToNextChain(int channel, int hop) {
     } else {
         mixer_->StopChannel(channel);
     }
+}
+
+long Player::NextBeat(double &delaySecs) {
+    delaySecs = 0;
+    if (!isRunning_) return -1;
+    double sps = SyncMaster::GetInstance()->GetTickSampleCount();
+    double sr = 44100.0;
+    if (sps <= 0) return -1;
+    int bar = sliceBar_, step = sliceStep_;
+    double into = (bar % 24) * sps + (g_renderedSamples - sliceRendered_);   // muestras dentro del tiempo
+    double beat = 24.0 * sps;
+    long beats = step / 4;
+    while (into >= beat) { into -= beat; beats++; }
+    if (into < 0) into = 0;
+    delaySecs = (beat - into) / sr;
+    return beats + 1;
 }
 
 double Player::GetPlayTime() {

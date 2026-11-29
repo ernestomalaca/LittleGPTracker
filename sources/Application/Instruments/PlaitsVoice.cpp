@@ -58,10 +58,11 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 } ;
 
 // trk2als: los motores que se ofrecen, en el orden de L / R (la purga: fuera
-// filtro, plegado, acordes, enjambre, ruido, particulas y campana). El número
+// filtro, plegado, acordes, enjambre, ruido, particulas, campana, armonico y
+// formante). El número
 // guardado en el proyecto sigue siendo el de siempre: un proyecto viejo con
 // un motor que se fue sigue sonando igual hasta que se cambie
-static const int offered[]={0,11,2,4,16,7,6,5,10,14} ;
+static const int offered[]={0,11,2,4,16,7,10,14} ;
 static const int offeredN=int(sizeof(offered)/sizeof(offered[0])) ;
 
 // chip: FORMA en cuatro escalones (como lo hace el motor)

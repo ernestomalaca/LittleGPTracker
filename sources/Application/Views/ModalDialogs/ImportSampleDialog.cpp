@@ -144,13 +144,8 @@ bool SampleFilePreviewTick() {
 	cplxJob_=0 ;
 	Player *player=Player::GetInstance() ;
 	double delay=0,startFrac=0 ;
-	if (player->IsRunning()) {
-		double beat=60.0/cplxTempo_ ;
-		double t=player->GetPlayTime() ;
-		long next=long(floor(t/beat))+1 ;
-		delay=next*beat-t ;
-		startFrac=double(next%(4*cplxBars_))/(4.0*cplxBars_) ;
-	}
+	long next=player->NextBeat(delay) ;   // (en el audio ya mezclado: cae justo en el tiempo)
+	if (next>=0) startFrac=double(next%(4*cplxBars_))/(4.0*cplxBars_) ;
 	player->StartStreaming(cplxOut_,1.0,delay,startFrac,true) ;
 	return true ;
 }
@@ -215,13 +210,8 @@ void SampleFilePreview(Path element, ViewData *viewData_, int toInstr_, bool aud
 			}
 			cplxJob_=0 ;
 			double delay=0,startFrac=0 ;
-			if (player->IsRunning()) {
-				double beat=60.0/tempo ;
-				double t=player->GetPlayTime() ;
-				long next=long(floor(t/beat))+1 ;            // siguiente tiempo de la canción
-				delay=next*beat-t ;
-				startFrac=double(next%(4*bars))/(4.0*bars) ; // ese tiempo dentro del loop
-			}
+			long next=player->NextBeat(delay) ;                                // siguiente tiempo de la canción
+			if (next>=0) startFrac=double(next%(4*bars))/(4.0*bars) ;         // ese tiempo dentro del loop
 			player->StartStreaming(element,speed,delay,startFrac,true) ;
 			return ;
 		}

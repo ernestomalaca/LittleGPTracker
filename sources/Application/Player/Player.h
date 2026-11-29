@@ -152,6 +152,11 @@ public:
 
 	char *GetLiveIndicator(int channel) ;
 	double GetPlayTime() ;
+	// trk2als: el siguiente tiempo de la canción, contado en el audio que ya
+	// se mezcló (no en el reloj): cuánto falta (s) y cuál es (desde que
+	// arrancó). -1 si no suena. Para que lo que entra "en el siguiente tiempo"
+	// (la pre-escucha de un loop) caiga justo
+	long NextBeat(double &delaySecs) ;
 
 	char *GetPlayedNote(int channel) ;
 	char *GetPlayedOctive(int channel) ;
@@ -312,6 +317,8 @@ private:
 	unsigned long linkResyncAt_ ;   // (interfaz) cuándo pedirlo: dar tiempo a encontrar la sesión
 	int linkPeersSeen_ ;
 	int barSlice_ ;                 // rebanada dentro del compás (96 = 4 tiempos x 24)
+	double sliceRendered_ ;         // el audio mezclado cuando empezó la rebanada de ahora
+	int sliceBar_, sliceStep_ ;     // (barSlice_ y metroStep_ de esa rebanada)
 	unsigned long sliceAtMs_ ;      // trk2als: cuándo se hizo la última rebanada (para CapturePos)
 };
 
