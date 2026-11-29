@@ -27,21 +27,9 @@ static const char *previewTmp = "root:presetpreview.wav" ;
 
 // trk2als: la pre-escucha se prende y apaga con X; vale para todos los
 // proyectos (chancho6/preescucha.txt). Prendida de entrada
-static int previewOn = -1 ;
-static bool previewEnabled() {
-	if (previewOn < 0) {
-		std::ifstream i(Path("bin:preescucha.txt").GetPath().c_str()) ;
-		int v = 1 ;
-		if (!(i >> v)) v = 1 ;
-		previewOn = v ? 1 : 0 ;
-	}
-	return previewOn == 1 ;
-}
-static void setPreviewEnabled(bool on) {
-	previewOn = on ? 1 : 0 ;
-	std::ofstream o(Path("bin:preescucha.txt").GetPath().c_str()) ;
-	o << previewOn << "\n" ;
-}
+// (la misma de todo Chancho: L2 también la cambia)
+static bool previewEnabled() { return View::AuditionOn() ; }
+static void setPreviewEnabled(bool on) { View::SetAuditionOn(on) ; }
 
 // trk2als: Y: cerrar el navegador al lanzar un sonido (se recuerda, como la pre-escucha)
 static int autoCloseOn = -1 ;

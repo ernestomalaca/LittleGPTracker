@@ -223,6 +223,10 @@ protected:
     int marqueeOffset(int len, int delay = 1500);
 public:
     static unsigned long lastInputMs_;   // trk2als: el último botón (para la marquesina)
+    // trk2als: las pre-escuchas (al poner notas, al mover el sinte, el
+    // navegador...): L2 las prende y apaga; se recuerda (chancho6/preescucha.txt)
+    static bool AuditionOn();
+    static void SetAuditionOn(bool on);
 protected:
     int topHeld_[12];   // trk2als: el pianito como se dibujó
 public:

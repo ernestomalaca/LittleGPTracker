@@ -6,6 +6,8 @@
 #include "Application/Player/Player.h"
 #include "Application/Utils/char.h"
 #include "Application/AppWindow.h"
+#include "System/FileSystem/FileSystem.h"
+#include <fstream>
 #include "Application/Model/Config.h"
 #include "Application/Utils/Latin1.h"
 #include "ModalView.h"
@@ -493,6 +495,23 @@ int View::marqueeOffset(int len, int delay) {
 #include <fcntl.h>
 #include <unistd.h>
 static int battPct_=-1, battCharging_=0, heatC_=-1 ;
+
+// trk2als: las pre-escuchas, prendidas de entrada; se recuerdan en un archivo
+static int auditionOn_=-1 ;
+bool View::AuditionOn() {
+	if (auditionOn_<0) {
+		int v=1 ;
+		std::ifstream i(Path("bin:preescucha.txt").GetPath().c_str()) ;
+		if (!(i>>v)) v=1 ;
+		auditionOn_=v?1:0 ;
+	}
+	return auditionOn_==1 ;
+}
+void View::SetAuditionOn(bool on) {
+	auditionOn_=on?1:0 ;
+	std::ofstream o(Path("bin:preescucha.txt").GetPath().c_str()) ;
+	o<<auditionOn_<<"\n" ;
+}
 static int battDrawn_=-2, heatDrawn_=-2, chargeDrawn_=-2 ;
 static unsigned long battReadMs_=0 ;
 static bool battReadOnce_=false ;
@@ -684,6 +703,13 @@ bool View::drawTopBar(int tab, const char *context) {
 		int fw=(BW-6)*battPct_/100 ;
 		if (fw<2) fw=2 ;
 		FillRect(px+3,by+3,fw,BH-6,low?red:(battCharging_?LinkGreen():Mix(bg,fg,75))) ;
+	}
+	if (!AuditionOn()) {   // las pre-escuchas apagadas (L2): una bocina tachada
+		px-=22 ;
+		GUIColor ic=Mix(bg,fg,70) ;
+		FillRect(px,12,4,7,ic) ;                                   // la bocina
+		for (int q=0;q<6;q++) FillRect(px+4+q,12-q/2-1,1,7+q,ic) ;
+		for (int q=0;q<14;q++) FillRect(px-2+q,5+q+(q>6?1:0),2,2,fg) ;   // la raya
 	}
 	if (heatStep()>0) {
 		px-=16 ;

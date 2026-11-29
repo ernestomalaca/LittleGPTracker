@@ -3170,6 +3170,7 @@ void InstrumentView::envNoteOff() {
 // suena la nota (C3) un segundo y se suelta: se oyen el sustain y el release
 void InstrumentView::envAudition(int holdMs) {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	if (!View::AuditionOn()) return ;   // L2 las apagó
 	if (clipSounding()) return ;
 	// el sinte: si la nota de prueba sigue sonando, mover sus macros (o
 	// mantener la tecla) no la vuelve a tocar: se queda sonando mientras
@@ -3206,6 +3207,7 @@ void InstrumentView::envAudition(int holdMs) {
 // trk2als: multicapa: suena la zona elegida, en su nota (medio segundo)
 void InstrumentView::zoneAudition() {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	if (!View::AuditionOn()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	const std::vector<ZoneSource::Zone> &zones=si->Zones() ;
 	if (zoneSel_<0 || zoneSel_>=int(zones.size())) return ;
@@ -4878,6 +4880,7 @@ void InstrumentView::refreshKit() {
 // su pista (con el volumen, la afinación, el paneo, el inicio y el decay)
 void InstrumentView::previewPad() {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	if (!View::AuditionOn()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	int note=padNote() ;
 	if (si->PadSample(note).empty()) return ;

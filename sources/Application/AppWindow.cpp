@@ -188,6 +188,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
         _swallow = 0;
         _helpMask = 0;
         _r2Solo = false;
+        _l2Solo = false;
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
 #endif
@@ -770,6 +771,8 @@ bool AppWindow::onEvent(GUIEvent &event) {
             // R2 solo (sin L2 en ningún momento): captura al soltarlo
             if (v & (1 << EPBT_R2)) { if (!again) _r2Solo = !(_helpMask & (1 << EPBT_L2)) && !_overlayOn; }
             else _r2Solo = false;
+            if (v & (1 << EPBT_L2)) { if (!again) _l2Solo = !(_helpMask & (1 << EPBT_R2)) && !_overlayOn; }
+            else _l2Solo = false;
             _helpMask |= v;
             bool combo = (_helpMask & (1 << EPBT_L2)) && (_helpMask & (1 << EPBT_R2));
             if (!again && (combo || (v & (1 << EPBT_HELP)))) {
@@ -802,6 +805,17 @@ bool AppWindow::onEvent(GUIEvent &event) {
             if ((v & (1 << EPBT_R2)) && _r2Solo) {
                 _r2Solo = false;
                 if (!_overlayOn && _instrumentView && _currentView && !_currentView->HasModal()) captureNow();
+            }
+            // trk2als: L2 solo: las pre-escuchas, prendidas o apagadas (se recuerda)
+            if ((v & (1 << EPBT_L2)) && _l2Solo) {
+                _l2Solo = false;
+                if (!_overlayOn && _currentView) {
+                    bool on = !View::AuditionOn();
+                    View::SetAuditionOn(on);
+                    _currentView->SetNotification(on ? "pre-escucha: si" : "pre-escucha: no");
+                    _currentView->SetDirty(true);
+                    _isDirty = true;
+                }
             }
             break;
         }

@@ -156,6 +156,7 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     int _helpIdleMs;
     unsigned short _helpMask;   // L2 / R2 / ayuda apretados
     bool _r2Solo;               // R2 sin L2: al soltarlo, captura la automatización
+    bool _l2Solo;               // L2 sin R2: al soltarlo, prende / apaga las pre-escuchas
     void showHelp();
     void hideHelp();
     bool _shapesDirty;          // las figuras cambiaron: redibujar sus celdas

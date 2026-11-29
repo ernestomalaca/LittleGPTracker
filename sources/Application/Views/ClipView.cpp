@@ -1049,6 +1049,7 @@ int ClipView::rowOf(int pitch) {
 }
 
 void ClipView::audition(int step) {
+    if (!View::AuditionOn()) return;   // trk2als: L2 las apagó
     Player *player = Player::GetInstance();
     if (step < 0 || step >= total()) return;
     if (SampleInstrument *k = kit()) {   // kit: solo el pad de la fila, tal como suena
