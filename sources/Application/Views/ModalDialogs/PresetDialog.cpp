@@ -1,3 +1,4 @@
+#include "Application/Mixer/MixerService.h"
 #include "Application/Instruments/PlaitsVoice.h"
 #include "Application/Instruments/SamplePool.h"
 #include "PresetDialog.h"
@@ -222,7 +223,17 @@ static int depthOf(const std::string &f) {
 
 // la columna de carpetas: las de arriba, y abierta la que tiene la carpeta
 // actual (con sus subcarpetas)
+// trk2als: listar carpetas y leer los presets de la tarjeta es lento (cientos
+// de ms en una carpeta con muchos): mientras, el mezclador no debe esperar al
+// candado que tiene la interfaz al atender el botón (se oía un corte)
+struct MixerYield {
+	int depth ;
+	MixerYield() : depth(MixerService::GetInstance()->ReleaseAll()) {}
+	~MixerYield() { MixerService::GetInstance()->Reacquire(depth) ; }
+} ;
+
 void PresetDialog::buildTree() {
+	MixerYield yieldMixer ;
 	tree_.clear() ;
 	if (pick_) {   // trk2als: la samplelib: su raíz y sus carpetas de arriba
 		Node n ;
@@ -293,6 +304,7 @@ void PresetDialog::buildTree() {
 }
 
 void PresetDialog::load() {
+	MixerYield yieldMixer ;
 	std::vector<std::string> folders, presets ;
 	entries_.clear() ;
 	Entry e ;
@@ -1116,8 +1128,8 @@ void PresetDialog::drawShapes() {
 			if (!pick_) {   // X: el elegido a favoritos (o fuera)
 				bool on = col_ == 1 && !entries_.empty() && entries_[selected_].kind == K_PRESET &&
 				          isFav(full(entries_[selected_].name)) ;
-				x -= 16 * 10 ;
-				DrawText(x, BY + 9, "X favorito", on ? acc : dim, 1) ;
+				x -= 16 * 5 ;
+				DrawText(x, BY + 9, "X fav", on ? acc : dim, 1) ;
 			} else {
 				x -= 16 * 5 ;
 				DrawText(x, BY + 9, "X oye", previewEnabled() ? acc : dim, 1) ;
