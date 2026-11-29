@@ -810,7 +810,7 @@ void InstrumentView::fillSampleParameters() {
 				// (lo de salida, MODO y guardar: en MÁS)
 			} else if (!strcmp(pn,"MÁS") && !sfMode_ && mode==SM_SYNTH) {
 				// el sinte, MÁS: arriba lo que se mueve en su dibujo (cómo sale);
-				// abajito el modo del Sampler y guardar
+				// abajito guardar
 				v=instrument->FindVariable(SIP_S_VOL) ;
 				ADD(new UIIntVarField(GAT(0),*v,"VOLUMEN: %+ddB",-36,6,1,6)) ;
 				v=instrument->FindVariable(SIP_S_PAN) ;
@@ -819,10 +819,8 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIIntVarField(GAT(2),*v,"TRANSP: %+dst",-48,48,1,12)) ;
 				v=instrument->FindVariable(SIP_S_POLY) ;
 				ADD(new UIVoicesField(GAT(3),*v,*instrument->FindVariable(SIP_S_GLIDE))) ;
-				v=instrument->FindVariable(SIP_S_MODE) ;
-				ADD(new UIModeField(GAT(4),*v,*instrument->FindVariable(SIP_S_SLICEBY),
-				                    *instrument->FindVariable(SIP_S_SLICES),instrument)) ;
-				ADD(new UIIntVarField(GAT(5),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
+				// (sin MODO: un sinte se queda sinte; para un Sampler, otro preset)
+				ADD(new UIIntVarField(GAT(4),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
 			} else if (!strcmp(pn,"SAMPLER")) {
 				int r2=4 ;
 				if (!sfMode_) {

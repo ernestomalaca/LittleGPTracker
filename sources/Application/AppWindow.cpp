@@ -405,7 +405,21 @@ void AppWindow::Flush() {
     if (noticeOn && !noticeOver)
         for (int cell = 27 * 40; cell < 1200; cell++) _shapeCells[cell] = true;
     bool anyOn = shapesOn || layersOn || noticeOn;
-    if (noticeOver || prevNoticeOver) _shapesDirty = true;   // se repinta lo de abajo (y al quitarse)
+    // (el aviso encima de las figuras se mezcla con ellas: para volver a
+    // ponerlo hay que repintar lo de abajo. Antes eso era en cada cuadro
+    // mientras se veía el aviso: en INS, al editar, más de la mitad del
+    // tiempo dibujando. Ahora solo cuando cambia, aparece o se quita)
+    static std::string prevNoticeKey;
+    static bool noticeRedo = false;
+    std::string noticeKey;
+    if (noticeOver) {
+        char pk[32];
+        snprintf(pk, sizeof(pk), "%d,%d,%d|", noticeX, noticeY, noticeW);
+        noticeKey = pk + notice;
+    }
+    if (noticeKey != prevNoticeKey || noticeRedo) _shapesDirty = true;
+    prevNoticeKey = noticeKey;
+    noticeRedo = false;
     prevNoticeOver = noticeOver;
 
     // Las celdas tapadas solo se redibujan si las figuras cambiaron o si cambió
@@ -506,7 +520,11 @@ void AppWindow::Flush() {
         while (!l2.empty() && l2[0] == ' ') l2.erase(0, 1);
         if (l1.size() > W) l1 = l1.substr(0, W);
         if (l2.size() > W) l2 = l2.substr(0, W - 2) + "..";
-        if (noticeOver) {
+        if (noticeOver && !_shapesDirty) {
+            // no se repintó lo de abajo: el aviso sigue ahí (si alguna letra
+            // de la rejilla lo pisó, se pone completo en el siguiente cuadro)
+            if (count > 0) noticeRedo = true;
+        } else if (noticeOver) {
             // encima de lo que haya: la letra con un borde del color del fondo
             // para que se lea sobre las notas o la onda
             for (int line = 0; line < 2; line++) {
