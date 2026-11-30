@@ -32,8 +32,8 @@ PlayerChannel::~PlayerChannel() {
 }
 
 void PlayerChannel::StartInstrument(I_Instrument *instr,unsigned char note,bool trigger) {
+   I_Instrument *old=instr_ ;
    if (instr_) {
-      I_Instrument *old=instr_ ;
       StopInstrument() ;
       // trk2als: otro clip (otro instrumento): el de antes sigue sonando hasta
       // terminar su fade de salida, mezclado aparte
@@ -44,8 +44,10 @@ void PlayerChannel::StartInstrument(I_Instrument *instr,unsigned char note,bool 
    if (instr->Start(index_,note, trigger | (muted_ << 1))) {
 	   instr_=instr ;
    } else {
-	   instr_=0 ;
-   };
+	   instr_=(old==instr) ? instr : 0 ;
+   }
+   // trk2als: (la nota no sonó pero es el mismo instrumento: lo que ya sonaba
+   // sigue, p. ej. los otros golpes de un kit; antes se callaba toda la pista)
 } ;
 
 // trk2als: una nota de acorde (voz 1..3) en el mismo instrumento del canal

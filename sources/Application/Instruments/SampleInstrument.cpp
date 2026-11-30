@@ -857,6 +857,14 @@ bool SampleInstrument::Start(int channel, unsigned char midinote, int flags) {
 // hay, la que empezó antes
 bool SampleInstrument::startKit(int channel,unsigned char note,int velocity,int flags) {
 	if (!IsZoned()) return false ;   // kit sin pads: silencio
+	// trk2als: una tecla sin pad (fuera de los 16) no hace nada, como un pad
+	// vacío del Drum Rack (antes le quitaba la voz a otro golpe y callaba la pista)
+	{
+		bool has=false ;
+		for (size_t i=0;i<zones_.zones_.size() && !has;i++)
+			has=zones_.zones_[i].lo<=note && note<=zones_.zones_[i].hi && zones_.zones_[i].src ;
+		if (!has) return false ;
+	}
 	int slots[2+SI_CHORD_VOICES] ;
 	for (int k=0;k<2+SI_CHORD_VOICES;k++) slots[k]=channel+k*SONG_CHANNEL_COUNT ;
 	int pick=-1 ;
