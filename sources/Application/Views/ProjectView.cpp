@@ -770,7 +770,7 @@ void ProjectView::buildMenu() {
     add(4, "Ableton Link", p->FindVariable(VAR_LINK), MK_VAR, 0, 2, 1, 1);
     add(4, "Desfase", p->FindVariable(VAR_LINKOFS), MK_VAR, -250, 250, 5, 25);
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
-    add(5, "Grabar MIDI", 0, MK_RECBARS, 0, 4, 1, 1);   // trk2als: Y + Start en la Session: cuántos compases
+    add(5, "Grabar MIDI", 0, MK_RECBARS, 0, 4, 1, 1);   // trk2als: Y + Start en la Session: cuántos compases (o libre)
     add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
     add(5, "Sensibilidad", 0, MK_STICKSENS, 10, 100, 5, 25);   // trk2als: de las palancas
 #ifdef WEBSERVER
@@ -798,7 +798,12 @@ std::string ProjectView::menuValue(const MItem &it) {
         return (sn && !strcasecmp(sn, "YES")) ? "sí" : "no";
     }
     if (it.kind == MK_STICKSENS) { snprintf(b, sizeof(b), "%d%%", chanchoStickSensPct()); return b; }
-    if (it.kind == MK_RECBARS) { int n = MidiCapture::RecBars(); snprintf(b, sizeof(b), "%d compas%s", n, n == 1 ? "" : "es"); return b; }
+    if (it.kind == MK_RECBARS) {
+        int n = MidiCapture::RecBars();
+        if (n == 0) return "libre";
+        snprintf(b, sizeof(b), "%d compas%s", n, n == 1 ? "" : "es");
+        return b;
+    }
     if (it.kind == MK_STICKS) {   // sin nada en config.xml: regresan
         const char *v = Config::GetInstance()->GetValue("PALANCAS");
         return (v && !strcasecmp(v, "QUEDAN")) ? "se quedan" : "regresan";
@@ -845,12 +850,12 @@ void ProjectView::menuChange(MItem &it, int delta) {
         return;
     }
     if (it.kind == MK_RECBARS) {   // se guarda en config.xml: 1, 2, 4, 8, 16 compases
-        static const int opts[5] = {1, 2, 4, 8, 16};
+        static const int opts[6] = {1, 2, 4, 8, 16, 0};   // 0 = libre (hasta que lo cierres)
         int n = MidiCapture::RecBars(), k = 0;
-        while (k < 4 && opts[k] != n) k++;
+        while (k < 5 && opts[k] != n) k++;
         k += delta > 0 ? 1 : -1;
         if (k < 0) k = 0;
-        if (k > 4) k = 4;
+        if (k > 5) k = 5;
         char b[8];
         snprintf(b, sizeof(b), "%d", opts[k]);
         Config::GetInstance()->SetPersistent("GRABAR", b);
