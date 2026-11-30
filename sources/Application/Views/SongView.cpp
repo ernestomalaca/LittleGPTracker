@@ -1660,6 +1660,11 @@ void SongView::handleButtonMask(unsigned short mask, bool pressed) {
                 unMuteAll();
                 for (int i = 0; i < SONG_CHANNEL_COUNT; i++) soloed_[i] = false;
                 isDirty_ = true;
+            } else if (MidiCapture::Forget(viewData_->songX_)) {
+                // trk2als: sin mutes ni solos, B sola olvida lo tocado (como en
+                // el clip), para intentar de nuevo la captura
+                View::SetNotification("Captura borrada");
+                isDirty_ = true;
             }
         }
         bTap_ = false;
