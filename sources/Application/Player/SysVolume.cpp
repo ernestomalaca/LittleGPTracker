@@ -19,6 +19,7 @@ static volatile int pending_ = 0 ;      // pasos que faltan aplicar
 static volatile int level_ = -1 ;       // el nivel (-1 = aún no se lee)
 static volatile int shownSeq_ = 0, seq_ = 0 ;
 static volatile bool hasKeys_ = false ;
+static int saved_ = -1 ;              // el que quedó la vez pasada (config VOLUMEN)
 static pthread_mutex_t lock_ = PTHREAD_MUTEX_INITIALIZER ;
 
 static unsigned long nowMs() {
@@ -63,9 +64,12 @@ static int readLevel() {
 	char line[256] ;
 	int raw=-1 ;
 	while (fgets(line,sizeof(line),f)) {
-		const char *p=strstr(line,"Playback ") ;
+		// (la línea del canal: "Front Left: Playback 235 [92%] ..."; ojo, "Limits:
+		// Playback 0 - 255" también dice Playback y leía 0: silencio)
+		const char *p=strstr(line,"Left: Playback ") ;
+		if (!p) p=strstr(line,"Mono: Playback ") ;
 		int v ;
-		if (raw<0 && p && sscanf(p,"Playback %d",&v)==1) raw=v ;
+		if (raw<0 && p && sscanf(strstr(p,"Playback "),"Playback %d",&v)==1) raw=v ;
 	}
 	pclose(f) ;
 	if (raw<0) return -1 ;
@@ -76,6 +80,21 @@ static int readLevel() {
 	}
 	int l=SysVolume::LEVELS-((255-raw)+3)/6 ;
 	return l<1 ? 1 : (l>SysVolume::LEVELS ? SysVolume::LEVELS : l) ;
+}
+
+// pone el nivel 'l' (desde 'old'; -1 = no se sabe: escribe todo)
+static void writeLevel(int old,int l) {
+	char cmd[96] ;
+	int r=0 ;
+	if (old<0 || rawOf(l)!=rawOf(old)) {
+		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset DAC %d >/dev/null 2>&1",card(),rawOf(l)) ;
+		r=system(cmd) ;
+	}
+	if (old<0 || hpOf(l)!=hpOf(old) || hpOf(l)>0) {
+		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset 'HP Output Gain' %d >/dev/null 2>&1",card(),hpOf(l)) ;
+		r=system(cmd) ;
+	}
+	(void)r ;
 }
 
 static void apply() {
@@ -93,17 +112,7 @@ static void apply() {
 	if (l<0) l=0 ;
 	if (l>SysVolume::TOP) l=SysVolume::TOP ;
 	level_=l ;
-	char cmd[96] ;
-	int r ;
-	if (rawOf(l)!=rawOf(old)) {
-		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset DAC %d >/dev/null 2>&1",card(),rawOf(l)) ;
-		r=system(cmd) ;
-	}
-	if (hpOf(l)!=hpOf(old) || hpOf(l)>0) {
-		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset 'HP Output Gain' %d >/dev/null 2>&1",card(),hpOf(l)) ;
-		r=system(cmd) ;
-	}
-	(void)r ;
+	writeLevel(old,l) ;
 	seq_++ ;
 }
 
@@ -127,8 +136,11 @@ static void *volThread(void *) {
 	hasKeys_=!fds.empty() ;
 	{
 		int l=readLevel() ;
-		if (l>=0 && level_<0) level_=l ;
-		Trace::Log("VOLUMEN","DAC: nivel %d de %d",l,SysVolume::LEVELS) ;
+		Trace::Log("VOLUMEN","DAC: nivel %d de %d (guardado: %d)",l,SysVolume::LEVELS,saved_) ;
+		if (saved_>=0) {   // el de la vez pasada (al abrir no se avisa)
+			if (saved_!=l) writeLevel(l,saved_) ;
+			level_=saved_ ;
+		} else if (l>=0 && level_<0) level_=l ;
 	}
 	unsigned long nextOk=0 ;
 	for (;;) {
@@ -158,8 +170,9 @@ static void *volThread(void *) {
 	return 0 ;
 }
 
-void SysVolume::Start() {
+void SysVolume::Start(int saved) {
 	static bool started=false ;
+	saved_=saved>SysVolume::TOP ? SysVolume::TOP : saved ;
 	if (started) return ;
 	started=true ;
 	pthread_t t ;
@@ -183,7 +196,7 @@ bool SysVolume::Changed(int &level) {
 
 #else
 
-void SysVolume::Start() {}
+void SysVolume::Start(int) {}
 void SysVolume::Step(int) {}
 bool SysVolume::HasKeys() { return false ; }
 bool SysVolume::Changed(int &) { return false ; }

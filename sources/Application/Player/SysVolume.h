@@ -11,7 +11,8 @@ public:
 	// LEVELS = el DAC al máximo (100%); arriba de eso, EXTRA pasos de la
 	// ganancia de los audífonos (HP Output Gain 1..3)
 	enum { LEVELS = 20, EXTRA = 3, TOP = LEVELS + EXTRA } ;
-	static void Start() ;           // escucha los botones de volumen (Linux)
+	// escucha los botones de volumen (Linux); 'saved' >= 0: el nivel de la vez pasada
+	static void Start(int saved=-1) ;
 	static void Step(int d) ;       // +1 / -1 (también las teclas de volumen de SDL)
 	static bool HasKeys() ;         // ya escucha los botones él mismo
 	// para avisar en pantalla: true si cambió desde la última vez; el nivel 0..LEVELS

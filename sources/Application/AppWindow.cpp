@@ -89,6 +89,8 @@ void AppWindow::DispatchMidi() {
 // regla que el controlador MIDI: en el instrumento, ese; en las demás
 // pantallas, el de la pista del cursor. Aquí también "se quedan" y el clic
 static int stickTrack_ = -1;
+static int volSaveLv_ = -1;              // trk2als: el volumen por guardar
+static unsigned long volSaveAt_ = 0;
 static int stickClickSeen_[2] = {0, 0};
 void AppWindow::stickTick() {
     static unsigned long last = 0;
@@ -242,7 +244,10 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
         _l2Solo = false;
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
-        SysVolume::Start();   // trk2als: los botones de volumen de la consola
+        {   // trk2als: los botones de volumen de la consola (y el volumen de la vez pasada)
+            const char *v = Config::GetInstance()->GetValue("VOLUMEN");
+            SysVolume::Start(v ? atoi(v) : -1);
+        }
 #endif
         const char *sp = Config::GetInstance()->GetValue("SPLASH");
         int ms = sp ? atoi(sp) : 2000;
@@ -1070,6 +1075,15 @@ void AppWindow::onUpdate() {
             _currentView->SetNotification(m);
             _currentView->SetDirty(true);
             _isDirty = true;
+            volSaveLv_ = lv;
+            volSaveAt_ = System::GetInstance()->GetClock() + 1500;
+        }
+        // se guarda en config.xml cuando dejas de moverlo (para la próxima vez)
+        if (volSaveLv_ >= 0 && System::GetInstance()->GetClock() > volSaveAt_) {
+            char b[8];
+            snprintf(b, sizeof(b), "%d", volSaveLv_);
+            Config::GetInstance()->SetPersistent("VOLUMEN", b);
+            volSaveLv_ = -1;
         }
     }
     if ((animTick++ % 2) == 0) {  // every 2nd call, roughly 25Hz at 50Hz main loop
