@@ -259,7 +259,12 @@ public:
        void StickSetMaps(const StickMap *m,int n) ;   // (interfaz) los escribe
        void StickApply(const float *s) ;           // (audio) una vez por bloque
        void StickClear() ;
-       bool StickMoving(FourCC id,int &val) { unsigned h=simplerSlot(id) ; val=stickVal_[h] ; return stickOn_[h] ; }   // (para que la caja lo muestre)
+       bool StickMoving(FourCC id,int &val) {   // (para que la caja lo muestre; desde la pantalla: solo busca, no llena la tabla)
+           int h=simplerPeek(id) ;
+           if (h<0) return false ;
+           val=stickVal_[h] ;
+           return stickOn_[h] ;
+       }
        bool StickAnyOn() { for (int i=0;i<256;i++) if (stickOn_[i]) return true ; return false ; }
        float StickSend(int which,float base,const float *s) ;   // (audio) el envío 0..1 de su pista
        int StickBase(FourCC id) ;                  // el valor sin palancas
@@ -286,6 +291,16 @@ public:
        int stickLatchVal_[STICK_MAPS] ;
        bool stayOn_[STICK_MAPS] ;          // ("se quedan") empujando: desde dónde
        int stayBase_[STICK_MAPS] ;
+       // solo busca (sin llenar): para lo que no es del audio
+       int simplerPeek(FourCC id) {
+           unsigned h=((unsigned)id*2654435761u)>>24 ;
+           for (int n=0;n<256;n++) {
+               if (varCacheId_[h]==id) return varCache_[h]?int(h):-1 ;
+               if (varCacheId_[h]==0) return -1 ;
+               h=(h+1)&255 ;
+           }
+           return -1 ;
+       }
        unsigned simplerSlot(FourCC id) {
            unsigned h=((unsigned)id*2654435761u)>>24 ;   // 256 casillas (con MOD, más de 100 parámetros)
            while (varCacheId_[h]!=id) {

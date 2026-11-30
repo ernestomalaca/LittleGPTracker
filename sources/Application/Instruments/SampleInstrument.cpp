@@ -390,6 +390,14 @@ SampleInstrument::SampleInstrument() {
  // Reset table state
 
 	tableState_.Reset() ;
+
+	// trk2als: la tabla de GetSimpler, llena desde ya con todos los parámetros:
+	// así nadie la escribe después (llenarla al vuelo desde la pantalla y el
+	// audio a la vez podía cruzarla y dejar al sinte mudo)
+	{
+		IteratorPtr<Variable> it(GetIterator()) ;
+		for (it->Begin();!it->IsDone();it->Next()) simplerSlot(it->CurrentItem().GetID()) ;
+	}
 }
 
 SampleInstrument::~SampleInstrument() {
