@@ -33,6 +33,7 @@
 #include "Application/Utils/Latin1.h"
 #include "Application/Player/MidiKeys.h"
 #include "Application/Views/MidiCapture.h"
+#include "Application/Player/SysVolume.h"
 #include "Application/Instruments/Sticks.h"
 #include "Application/Instruments/SampleInstrument.h"
 
@@ -241,6 +242,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
         _l2Solo = false;
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
+        SysVolume::Start();   // trk2als: los botones de volumen de la consola
 #endif
         const char *sp = Config::GetInstance()->GetValue("SPLASH");
         int ms = sp ? atoi(sp) : 2000;
@@ -1053,6 +1055,18 @@ void AppWindow::onUpdate() {
             if (bc >= 0 && _clipView) _clipView->PushUndo(bc, before);
             if (m && _currentView) _currentView->SetNotification(m);
             if (_currentView) _currentView->SetDirty(true);
+            _isDirty = true;
+        }
+    }
+    {   // trk2als: se movió el volumen de la consola: se dice cuánto quedó
+        int lv;
+        if (SysVolume::Changed(lv) && _currentView && lv >= 0) {
+            char m[40];
+            if (lv == 0) snprintf(m, sizeof(m), "Volumen: silencio");
+            else if (lv >= SysVolume::LEVELS) snprintf(m, sizeof(m), "Volumen 100%% (al máximo)");
+            else snprintf(m, sizeof(m), "Volumen %d%%", lv * 100 / SysVolume::LEVELS);
+            _currentView->SetNotification(m);
+            _currentView->SetDirty(true);
             _isDirty = true;
         }
     }

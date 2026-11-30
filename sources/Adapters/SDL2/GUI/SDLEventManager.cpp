@@ -6,6 +6,7 @@
 #include "UIFramework/BasicDatas/GUIEvent.h"
 #include "SDLGUIWindowImp.h"
 #include "Application/Instruments/Sticks.h"
+#include "Application/Player/SysVolume.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -102,6 +103,9 @@ int SDLEventManager::MainLoop()
                         Trace::Log("EVENT","key(%s:%d):%d",SDL_GetScancodeName(event.key.keysym.scancode),event.key.keysym.scancode,1) ;
 					}
                     keyboardCS_->SetKey((int)event.key.keysym.scancode,true) ;
+					// trk2als: teclas de volumen (si el hilo no tiene los botones él mismo)
+					if ((event.key.keysym.scancode==SDL_SCANCODE_VOLUMEUP || event.key.keysym.scancode==SDL_SCANCODE_VOLUMEDOWN) && !SysVolume::HasKeys())
+						SysVolume::Step(event.key.keysym.scancode==SDL_SCANCODE_VOLUMEUP ? 1 : -1) ;
 					// trk2als: para probar sin consola (con TRK_STICK): j y k son el clic de las palancas
 					if (getenv("TRK_STICK") && (event.key.keysym.scancode==SDL_SCANCODE_J || event.key.keysym.scancode==SDL_SCANCODE_K))
 						chanchoStickClick[event.key.keysym.scancode==SDL_SCANCODE_J?0:1]++ ;
