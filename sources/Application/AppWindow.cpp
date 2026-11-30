@@ -1063,7 +1063,9 @@ void AppWindow::onUpdate() {
         if (SysVolume::Changed(lv) && _currentView && lv >= 0) {
             char m[40];
             if (lv == 0) snprintf(m, sizeof(m), "Volumen: silencio");
-            else if (lv >= SysVolume::LEVELS) snprintf(m, sizeof(m), "Volumen 100%% (al máximo)");
+            else if (lv >= SysVolume::TOP) snprintf(m, sizeof(m), "Volumen 100%% +%d (al máximo)", SysVolume::EXTRA);
+            else if (lv > SysVolume::LEVELS) snprintf(m, sizeof(m), "Volumen 100%% +%d", lv - SysVolume::LEVELS);
+            else if (lv == SysVolume::LEVELS) snprintf(m, sizeof(m), "Volumen 100%%");
             else snprintf(m, sizeof(m), "Volumen %d%%", lv * 100 / SysVolume::LEVELS);
             _currentView->SetNotification(m);
             _currentView->SetDirty(true);

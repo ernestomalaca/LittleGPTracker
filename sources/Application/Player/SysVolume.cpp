@@ -35,7 +35,25 @@ static int card() {
 	return 0 ;
 }
 
-static int rawOf(int l) { return l<=0 ? 0 : 255-(SysVolume::LEVELS-l)*6 ; }
+static int rawOf(int l) { return l<=0 ? 0 : (l>=SysVolume::LEVELS ? 255 : 255-(SysVolume::LEVELS-l)*6) ; }
+static int hpOf(int l) { return l>SysVolume::LEVELS ? l-SysVolume::LEVELS : 0 ; }
+
+// la ganancia de los audífonos (0..3), o -1
+static int readHp() {
+	char cmd[80] ;
+	snprintf(cmd,sizeof(cmd),"amixer -c %d sget 'HP Output Gain' 2>/dev/null",card()) ;
+	FILE *f=popen(cmd,"r") ;
+	if (!f) return -1 ;
+	char line[256] ;
+	int hp=-1 ;
+	while (fgets(line,sizeof(line),f)) {
+		const char *p=strstr(line,"Mono: ") ;
+		int v ;
+		if (hp<0 && p && sscanf(p,"Mono: %d",&v)==1) hp=v ;
+	}
+	pclose(f) ;
+	return hp ;
+}
 
 static int readLevel() {
 	char cmd[64] ;
@@ -52,6 +70,10 @@ static int readLevel() {
 	pclose(f) ;
 	if (raw<0) return -1 ;
 	if (raw==0) return 0 ;
+	if (raw>=255) {   // al máximo: ¿también la ganancia de los audífonos?
+		int hp=readHp() ;
+		if (hp>0) return SysVolume::LEVELS+(hp>SysVolume::EXTRA?SysVolume::EXTRA:hp) ;
+	}
 	int l=SysVolume::LEVELS-((255-raw)+3)/6 ;
 	return l<1 ? 1 : (l>SysVolume::LEVELS ? SysVolume::LEVELS : l) ;
 }
@@ -66,13 +88,21 @@ static void apply() {
 		int l=readLevel() ;
 		level_=l<0 ? SysVolume::LEVELS : l ;
 	}
+	int old=level_ ;
 	int l=level_+d ;
 	if (l<0) l=0 ;
-	if (l>SysVolume::LEVELS) l=SysVolume::LEVELS ;
+	if (l>SysVolume::TOP) l=SysVolume::TOP ;
 	level_=l ;
-	char cmd[80] ;
-	snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset DAC %d >/dev/null 2>&1",card(),rawOf(l)) ;
-	int r=system(cmd) ;
+	char cmd[96] ;
+	int r ;
+	if (rawOf(l)!=rawOf(old)) {
+		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset DAC %d >/dev/null 2>&1",card(),rawOf(l)) ;
+		r=system(cmd) ;
+	}
+	if (hpOf(l)!=hpOf(old) || hpOf(l)>0) {
+		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset 'HP Output Gain' %d >/dev/null 2>&1",card(),hpOf(l)) ;
+		r=system(cmd) ;
+	}
 	(void)r ;
 	seq_++ ;
 }
