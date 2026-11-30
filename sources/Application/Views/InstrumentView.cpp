@@ -2040,6 +2040,8 @@ void InstrumentView::DrawView() {
     // Draw fields
     // trk2als: lo automatizado se ve con el valor que va sonando
     std::vector<Variable *> tmpVar ;
+    std::vector<Variable *> stickVar ;   // trk2als: las que mueve una palanca (se ponen y se quitan en silencio)
+    std::vector<int> stickOld ;
     std::vector<int> tmpOld ;
     autoShown_.clear() ;
     if (current_ && current_->GetType()==IT_SAMPLE && Player::GetInstance()->IsRunning()) {
@@ -2070,8 +2072,10 @@ void InstrumentView::DrawView() {
             Variable &v=((UIIntVarField &)f).GetVariable() ;
             int sv ;
             if (!si->StickMoving(v.GetID(),sv)) continue ;
-            tmpVar.push_back(&v) ;
-            tmpOld.push_back(v.GetInt()) ;
+            // (sin avisarle a nadie, ni al ponerlo ni al quitarlo: cada aviso
+            // reacomodaba el sinte, 15 a 30 veces por segundo, y tronaba)
+            stickVar.push_back(&v) ;
+            stickOld.push_back(v.GetInt()) ;
             v.SetInt(sv,false) ;
             stickAnyShown_=true ;
         }
@@ -2080,6 +2084,7 @@ void InstrumentView::DrawView() {
         if (GetFocus()==0) SetFocus(T_SimpleList<UIField>::GetFirst()) ;
         drawGrid() ;
     } else FieldView::Redraw();
+    for (size_t k=stickVar.size();k-->0;) stickVar[k]->SetInt(stickOld[k],false) ;   // (las de las palancas: en silencio)
     for (size_t k=tmpVar.size();k-->0;) tmpVar[k]->SetInt(tmpOld[k]) ;   // (al revés: si una lo tocó dos veces, queda el de verdad)
     recShown_=Player::GetInstance()->AutoRecState() ;
     if (tapPending_>=0) recShown_=0 ;   // precuenta para rebanar: no graba nada
