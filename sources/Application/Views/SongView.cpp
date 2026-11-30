@@ -28,6 +28,7 @@
 #include <string>
 #include "Services/Audio/AudioOutDriver.h"
 #include "Application/Model/Config.h"
+#include "Application/Views/MidiCapture.h"
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -1785,6 +1786,72 @@ void SongView::handleButtonMask(unsigned short mask, bool pressed) {
     }
 }
 
+// trk2als: Y + Start: arma la grabación en la celda del cursor; otra vez:
+// esperando la cancela, grabando termina en el siguiente compás
+void SongView::recToggle() {
+    const char *m;
+    if (MidiCapture::RecState()) {
+        m = MidiCapture::RecPress(viewData_);
+    } else {
+        int ch = viewData_->songX_, row = viewData_->songY_ + viewData_->songOffset_;
+        CaptureBegin();   // lo grabado (y la celda nueva) se deshace de un jalón
+        bool made;
+        m = MidiCapture::RecStart(viewData_, ch, row, made);
+    }
+    takeSesSnap(sesNow_);   // (la celda nueva no va sola a la historia)
+    sesNowValid_ = true;
+    if (m) View::SetNotification(m);
+    isDirty_ = true;
+}
+
+// trk2als: X + Y en un clip MIDI: sus notas se acercan a la rejilla, lo que
+// diga el Proyecto (CUANTIZAR), como en el clip
+void SongView::quantizeCell() {
+    int ch = viewData_->songX_, row = viewData_->songY_ + viewData_->songOffset_;
+    unsigned char d = viewData_->song_->data_[ch + SONG_CHANNEL_COUNT * row];
+    isDirty_ = true;
+    if (d == 0xFF || isAudioColumn(ch)) { View::SetNotification(d == 0xFF ? "aquí no hay clip" : "se cuantizan clips MIDI"); return; }
+    Clip &c = viewData_->song_->clips_->Get(d);
+    if (c.notes.empty()) { View::SetNotification("No hay notas"); return; }
+    int amt = viewData_->project_->FindVariable(VAR_QUANTIZE)->GetInt();
+    int t = c.Steps(), moved = 0, left = 0;
+    Clip after = c;
+    for (size_t k = 0; k < after.notes.size(); k++) {
+        ClipNote &n = after.notes[k];
+        if (!n.tick) continue;
+        int pos = n.start * CLIP_TICKS + n.tick;
+        int target = n.tick < CLIP_TICKS / 2 ? n.start * CLIP_TICKS : (n.start + 1) * CLIP_TICKS;
+        int np = pos + ((target - pos) * amt + (target > pos ? 50 : -50)) / 100;
+        if (np > (t - n.len) * CLIP_TICKS) np = (t - n.len) * CLIP_TICKS;   // no se sale del clip
+        if (np < 0) np = 0;
+        if (np != pos) moved++;
+        n.start = np / CLIP_TICKS;
+        n.tick = np % CLIP_TICKS;
+        if (n.tick) left++;
+    }
+    if (!moved) { View::SetNotification(left ? "Cuantizar: ya no se acerca más" : "Ya está en la rejilla"); return; }
+    // la misma (paso y altura) dos veces: queda una
+    std::vector<ClipNote> uniq;
+    for (size_t k = 0; k < after.notes.size(); k++) {
+        bool dup = false;
+        for (size_t j = 0; j < uniq.size(); j++)
+            if (uniq[j].start == after.notes[k].start && uniq[j].pitch == after.notes[k].pitch) { uniq[j] = after.notes[k]; dup = true; }
+        if (!dup) uniq.push_back(after.notes[k]);
+    }
+    for (size_t i = 1; i < uniq.size(); i++)   // en orden
+        for (size_t j = i; j > 0 && uniq[j - 1].start > uniq[j].start; j--) std::swap(uniq[j - 1], uniq[j]);
+    after.notes = uniq;
+    CaptureBegin();
+    MixerService::GetInstance()->Lock();
+    c = after;
+    MixerService::GetInstance()->Unlock();
+    CaptureCommit();
+    char m[40];
+    if (left) snprintf(m, sizeof(m), "Cuantizado %d%%", amt);
+    else snprintf(m, sizeof(m), "Cuantizado: en la rejilla");
+    View::SetNotification(m);
+}
+
 /******************************************************
  processNormalButtonMask:
         process button mask in the case there is no
@@ -1793,9 +1860,21 @@ void SongView::handleButtonMask(unsigned short mask, bool pressed) {
 
 void SongView::processNormalButtonMask(unsigned int mask) {
 
+    // trk2als: Y + Start: grabar en vivo en la celda (N compases; encima, si ya hay clip)
+    if ((mask & EPBM_Y) && (mask & EPBM_START) && !headerMode_ && !rowMode_ &&
+        !(mask & (EPBM_A | EPBM_B | EPBM_L | EPBM_R | EPBM_X))) {
+        recToggle();
+        return;
+    }
+    // trk2als: X + Y: cuantizar el clip (como en el clip)
+    if ((mask & EPBM_Y) && (mask & EPBM_X) && !headerMode_ && !rowMode_ &&
+        !(mask & (EPBM_START | EPBM_A | EPBM_B | EPBM_L | EPBM_R))) {
+        quantizeCell();
+        return;
+    }
     // trk2als: Y + flechas sobre un clip: sus vueltas y su stop, para cuando lo
     // lanzas solo (lanzado con su escena, manda la escena)
-    if ((mask & EPBM_Y) && !headerMode_ && !rowMode_ &&
+    if ((mask & EPBM_Y) && !headerMode_ && !rowMode_ && !(mask & EPBM_X) &&
         !(mask & (EPBM_START | EPBM_A | EPBM_B | EPBM_L | EPBM_R))) {
         {
             Player *pl = Player::GetInstance();
@@ -2687,7 +2766,7 @@ void SongView::DrawView() {
             drawHelpBar("suelta A:pegar;flechas:acomodar;B:cancelar");
         else
             drawHelpBar(headerMode_ ? "A:sonido / agregar;B+A:borrar pista;<>:pista;v:a los clips"
-                                    : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                                    : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
         return;
     }
 
@@ -2834,7 +2913,7 @@ void SongView::DrawView() {
         drawHelpBar("A:lanzar la escena;Y+^v:vueltas;Y+<:y se detiene;Y+>:sin stop;SEL+START:detener todo;B+Y:vueltas sí / no;>:a las pistas");
     else
     drawHelpBar(headerMode_ ? "A:sonido / agregar;B+A:borrar pista;<>:pista;v:a los clips"
-                            : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                            : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
 };
 
 /******************************************************
@@ -3119,6 +3198,8 @@ void SongView::drawBlockGrid() {
     GUIColor dim = Mix(bg, fg, 50);
     // en fondos claros los grises suaves se pierden: la rejilla se marca más
     bool lightBg = bg._r * 77 + bg._g * 151 + bg._b * 28 > 150 * 256;
+    int recCh = -1, recRow = -1, recFrac = 0;
+    int recState = MidiCapture::RecState(&recCh, &recRow, &recFrac);   // trk2als: grabando en vivo
     GUIColor cellBg = Mix(bg, fg, gridPct(lightBg, 6));
     GUIColor panel = Mix(bg, fg, gridPct(lightBg, 10));
 
@@ -3326,6 +3407,17 @@ void SongView::drawBlockGrid() {
                 FrameRect(x, y, w, h, muted ? dim : fg, 3, 3);
             }
             else if (queuedHere && queueBlink()) FrameRect(x, y, w, h, hi1, 3, 3);
+            // trk2als: grabando aquí: marco rojo (esperando: parpadea) y la
+            // barrita roja de abajo es lo grabado de la vuelta
+            if (recState && i == recCh && row == recRow) {
+                GUIColor red(0xD0, 0x30, 0x30);
+                if (recState == 2 || queueBlink()) FrameRect(x, y, w, h, red, 3, 3);
+                if (recState == 2) {
+                    int lw = w - 10;
+                    FillRect(x + 5, y + h - 7, lw, 3, Mix(tc, bg, 45));
+                    if (lw * recFrac / 1000 > 0) FillRect(x + 5, y + h - 7, lw * recFrac / 1000, 3, red);
+                }
+            }
             // trk2als: la esquina del clip dice qué pasa después de sonar, sin
             // texto (las vueltas exactas van arriba, en la barra, al pararte en
             // él): triángulo hueco = tiene vueltas y sigue el de abajo;
@@ -3353,7 +3445,7 @@ void SongView::drawBlockGrid() {
                 }
             }
             // la línea de abajo: cuánto lleva el loop (lo blanco es lo que falta)
-            if (playingHere && !empty) {
+            if (playingHere && !empty && !(recState == 2 && i == recCh && row == recRow)) {
                 int total;
                 int fr = playFraction(i, total);
                 if (fr >= 0) {

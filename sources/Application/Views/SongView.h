@@ -126,6 +126,8 @@ class SongView : public View, public LaunchHost {
     // trk2als: Y + flechas: las vueltas (↑ ↓) y el stop (← lo pone, → lo quita)
     bool followEdit(int &f, unsigned int mask);
     void followNotice(int f);
+    void recToggle();      // trk2als: Y + Start: grabar en vivo
+    void quantizeCell();   // trk2als: X + Y: cuantizar el clip
     void drawFollow(int x, int y, int room, int f, GUIColor c);
     void sceneLaunched();
     void processHeaderButtonMask(unsigned int mask);

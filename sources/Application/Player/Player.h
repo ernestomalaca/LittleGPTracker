@@ -76,6 +76,7 @@ public:
 	void Transport() ;
 	// 0 apagado, 1 esperando (precuenta o el siguiente compás), 2 grabando
 	int AutoRecState() { return autoRec_ ? 2 : ((autoRecPending_ || countIn_) ? 1 : 0) ; }
+	bool InCountIn() { return countIn_ || (countInRequest_ && !isRunning_) ; }   // trk2als: en la precuenta (nada suena todavía)
 
 	void Reset() ;
 	void Close() ;

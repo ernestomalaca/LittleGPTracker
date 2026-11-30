@@ -4,6 +4,8 @@
 #include "Application/Model/Song.h"
 #include "Application/Model/Clip.h"
 #include "Application/Player/Player.h"
+#include "Application/Mixer/MixerService.h"
+#include "Application/Model/Config.h"
 #include "System/System/System.h"
 #include <vector>
 #include <algorithm>
@@ -21,9 +23,11 @@ struct Ev {
 	double song ;          // paso de la canción (si sonaba)
 	int clip ;             // el clip MIDI que tocaba la pista (o -1)
 	double clipStep ;      // en qué paso de ese clip
+	unsigned long seq ;    // el número de la nota (para grabar: cuáles ya se vieron)
 } ;
 
 std::vector<Ev> evs ;
+unsigned long evSeq=0 ;
 unsigned long capturedUpTo=0 ;   // lo anterior ya se capturó
 char msg[96] ;
 
@@ -175,6 +179,7 @@ void MidiCapture::Note(int ch,int pitch,int vel) {
 	e.ch=ch ; e.pitch=pitch ; e.vel=vel ;
 	e.clip=-1 ; e.song=-1 ; e.clipStep=0 ;
 	e.running=Player::GetInstance()->CapturePos(ch,e.song,e.clip,e.clipStep) ;
+	e.seq=++evSeq ;
 	evs.push_back(e) ;
 	// lo de hace más de un minuto (o demasiado) se olvida
 	size_t drop=0 ;
@@ -374,4 +379,305 @@ const char *MidiCapture::Capture(ViewData *d,int &beforeClip,Clip &before,int &p
 	else
 		snprintf(msg,sizeof(msg),"Capturado: %d compas%s",loopBars,loopBars==1?"":"es") ;
 	return msg ;
+}
+
+// ---------------------------------------------------------------------------
+// trk2als: grabar en vivo (Y + Start en la Session)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct RecOpen { int pitch, step ; double on ; } ;   // una tecla que sigue apretada
+
+struct Rec {
+	int state ;              // 0 nada, 1 esperando, 2 grabando
+	int ch, row, id ;
+	bool isNew ;             // el clip lo puso la grabación (si se cancela, se quita)
+	bool startedTransport ;  // arrancó la canción (con precuenta)
+	bool startKnown ;        // ya se sabe en qué paso de la canción empieza
+	double startSong ;       // el paso de la canción donde empieza la vuelta
+	unsigned long startMs ;
+	double posAtStart ;      // en qué paso del clip va al empezar
+	int L, L0 ;              // largo de la vuelta y dónde empieza su loop (pasos)
+	unsigned long procSeq ;  // las notas hasta aquí ya se vieron
+	std::vector<RecOpen> open ;
+	int notes ;
+	double nowRel ;          // cuánto va (pasos desde el inicio)
+	Clip before ;
+	Rec():state(0),ch(-1),row(-1),id(-1),isNew(false),startedTransport(false),startKnown(false),
+	      startSong(0),startMs(0),posAtStart(0),L(16),L0(0),procSeq(0),notes(0),nowRel(0) {}
+} rec ;
+
+char recMsg[96] ;
+
+double stepMsNow(ViewData *d) {
+	int t=d->project_->GetTempo() ;
+	if (t<20) t=120 ;
+	return 15000.0/t ;
+}
+
+double wrapPos(double x) {
+	double r=fmod(x-rec.L0,(double)rec.L) ;
+	if (r<0) r+=rec.L ;
+	return rec.L0+r ;
+}
+
+void loopOf(const Clip &c,int &L0,int &L) {
+	int ls=0, le=c.pages-1 ;
+	if (c.loopStart>=0 && c.loopEnd>=c.loopStart && c.loopEnd<c.pages) { ls=c.loopStart ; le=c.loopEnd ; }
+	L0=ls*CLIP_STEPS_PER_PAGE ;
+	L=(le-ls+1)*CLIP_STEPS_PER_PAGE ;
+}
+
+// el largo de la nota que empieza en 'step' (con su altura)
+void setLen(Clip &c,int step,int pitch,int len) {
+	if (len<1) len=1 ;
+	if (step+len>c.Steps()) len=c.Steps()-step ;
+	if (len<1) len=1 ;
+	for (size_t k=0;k<c.notes.size();k++)
+		if (c.notes[k].start==step && c.notes[k].pitch==pitch) { c.notes[k].len=len ; return ; }
+}
+
+// las notas que llegaron (de la pista que graba) van al clip
+void recProcess(ViewData *d) {
+	Clip &c=d->song_->clips_->Get(rec.id) ;
+	double sm=stepMsNow(d) ;
+	MixerService *ms=MixerService::GetInstance() ;
+	for (size_t i=0;i<evs.size();i++) {
+		const Ev &e=evs[i] ;
+		if (e.seq<=rec.procSeq) continue ;
+		rec.procSeq=e.seq ;
+		if (e.ch!=rec.ch) continue ;
+		double rel=(e.running && e.song>=0 && e.ms>=rec.startMs) ? e.song-rec.startSong
+		                                                          : (double(e.ms)-double(rec.startMs))/sm ;
+		if (e.vel>0) {
+			if (rel<-0.5 || rel>=rec.L) continue ;   // (un poquito antes del 1: va en el 1)
+			double pos=rel<0 ? rec.posAtStart : wrapPos(rec.posAtStart+rel) ;
+			int step, tick ;
+			splitPos(pos,step,tick) ;
+			if (step>=rec.L0+rec.L) { step=rec.L0 ; tick=0 ; }
+			ms->Lock() ;
+			addNote(c,step,tick,1,e.pitch,e.vel) ;
+			ms->Unlock() ;
+			RecOpen o ;
+			o.pitch=e.pitch ; o.step=step ; o.on=rel<0?0:rel ;
+			rec.open.push_back(o) ;
+			rec.notes++ ;
+		} else {
+			for (size_t k=rec.open.size();k>0;k--) {
+				RecOpen &o=rec.open[k-1] ;
+				if (o.pitch!=e.pitch) continue ;
+				int len=int(floor(rel-o.on+0.5)) ;
+				if (len>rec.L) len=rec.L ;
+				ms->Lock() ;
+				setLen(c,o.step,o.pitch,len) ;
+				ms->Unlock() ;
+				rec.open.erase(rec.open.begin()+(k-1)) ;
+				break ;
+			}
+		}
+	}
+}
+
+// termina: las teclas que siguen apretadas llegan hasta aquí
+void recClose(ViewData *d,double endRel) {
+	Clip &c=d->song_->clips_->Get(rec.id) ;
+	MixerService *ms=MixerService::GetInstance() ;
+	ms->Lock() ;
+	for (size_t k=0;k<rec.open.size();k++) {
+		int len=int(floor(endRel-rec.open[k].on+0.5)) ;
+		if (len>rec.L) len=rec.L ;
+		setLen(c,rec.open[k].step,rec.open[k].pitch,len) ;
+	}
+	ms->Unlock() ;
+	rec.open.clear() ;
+	rec.state=0 ;
+}
+
+// esperando, se canceló (o se paró la canción): el clip nuevo vacío se quita
+void recCancel(ViewData *d,bool stopTransport) {
+	Player *pl=Player::GetInstance() ;
+	if (stopTransport && rec.startedTransport && pl->IsRunning()) pl->Transport() ;
+	if (rec.isNew) {
+		Song *song=d->song_ ;
+		unsigned char &cell=song->data_[rec.ch+SONG_CHANNEL_COUNT*rec.row] ;
+		if (cell==rec.id) {
+			if (pl->IsRunning()) pl->StopTrack(rec.ch) ;
+			MixerService::GetInstance()->Lock() ;
+			cell=0xFF ;
+			song->clips_->Get(rec.id).Clear() ;
+			MixerService::GetInstance()->Unlock() ;
+		}
+	}
+	rec.open.clear() ;
+	rec.state=0 ;
+}
+
+}
+
+int MidiCapture::RecBars() {
+	const char *v=Config::GetInstance()->GetValue("GRABAR") ;
+	int n=v?atoi(v):4 ;
+	if (n!=1 && n!=2 && n!=8 && n!=16) n=4 ;
+	return n ;
+}
+
+int MidiCapture::RecState(int *ch,int *row,int *frac) {
+	if (ch) *ch=rec.ch ;
+	if (row) *row=rec.row ;
+	if (frac) {
+		int f=rec.state==2 && rec.L>0 ? int(rec.nowRel*1000.0/rec.L) : 0 ;
+		*frac=f<0?0:(f>1000?1000:f) ;
+	}
+	return rec.state ;
+}
+
+const char *MidiCapture::RecStart(ViewData *d,int ch,int row,bool &made) {
+	made=false ;
+	Project *project=d->project_ ;
+	Song *song=d->song_ ;
+	Player *pl=Player::GetInstance() ;
+	if (rec.state) return 0 ;
+	if (ch<0 || ch>=SONG_CHANNEL_COUNT || row<0 || row>=SONG_ROW_COUNT || !project->TrackExists(ch)) return 0 ;
+	if (project->GetTrackInstrument(ch)<0) {
+		snprintf(recMsg,sizeof(recMsg),"Se graba en una pista MIDI") ;
+		return recMsg ;
+	}
+	unsigned char &cell=song->data_[ch+SONG_CHANNEL_COUNT*row] ;
+	int bars=RecBars() ;
+	rec=Rec() ;
+	rec.ch=ch ; rec.row=row ;
+	if (cell==0xFF) {
+		unsigned short id=song->clips_->GetNext(song->data_,SONG_CHANNEL_COUNT*SONG_ROW_COUNT) ;
+		if (id==NO_MORE_CLIP) { snprintf(recMsg,sizeof(recMsg),"No quedan clips libres") ; return recMsg ; }
+		MixerService::GetInstance()->Lock() ;
+		Clip &c=song->clips_->Get(id) ;
+		c.Clear() ;
+		c.pages=bars ;
+		cell=(unsigned char)id ;
+		MixerService::GetInstance()->Unlock() ;
+		rec.id=id ;
+		rec.isNew=made=true ;
+	} else {
+		rec.id=cell ;
+		Clip &c=song->clips_->Get(rec.id) ;
+		if (c.IsEmpty()) { MixerService::GetInstance()->Lock() ; c.pages=bars ; MixerService::GetInstance()->Unlock() ; }
+	}
+	Clip &c=song->clips_->Get(rec.id) ;
+	rec.before=c ;
+	loopOf(c,rec.L0,rec.L) ;
+	// las notas de hace un momento (si lo apretaste justo pasado el 1) también cuentan
+	unsigned long now=System::GetInstance()->GetClock() ;
+	rec.procSeq=0 ;
+	for (size_t i=0;i<evs.size();i++) if (evs[i].ms+1000<now) rec.procSeq=evs[i].seq ;
+	int lb=rec.L/CLIP_STEPS_PER_PAGE ;
+	double songNow, cs ;
+	int playing ;
+	if (pl->CapturePos(ch,songNow,playing,cs) && playing==rec.id) {
+		// ya suena: encima, desde el siguiente compás (o este, si apenas pasó el 1)
+		double bar=floor(songNow/CLIP_STEPS_PER_PAGE)*CLIP_STEPS_PER_PAGE ;
+		rec.startSong=(songNow-bar<0.5) ? bar : bar+CLIP_STEPS_PER_PAGE ;
+		rec.startKnown=true ;
+		snprintf(recMsg,sizeof(recMsg),"Graba encima: %d compas%s",lb,lb==1?"":"es") ;
+	} else if (pl->IsRunning()) {
+		pl->LaunchClip(ch,row) ;   // entra en el siguiente compás y ahí empieza
+		snprintf(recMsg,sizeof(recMsg),"Graba %d compas%s en el siguiente compás",lb,lb==1?"":"es") ;
+	} else {
+		pl->RequestCountIn(false) ;   // 4 tiempos de metrónomo y graba desde el 1
+		pl->LaunchClip(ch,row) ;
+		rec.startedTransport=true ;
+		snprintf(recMsg,sizeof(recMsg),"Precuenta: graba %d compas%s",lb,lb==1?"":"es") ;
+	}
+	rec.state=1 ;
+	if (getenv("TRK_LOADLOG")) fprintf(stderr,"[GRABAR] armado: pista %d fila %d clip %02X, %d pasos desde %d%s\n",ch,row,rec.id,rec.L,rec.L0,rec.isNew?" (nuevo)":"") ;
+	return recMsg ;
+}
+
+const char *MidiCapture::RecPress(ViewData *d) {
+	if (rec.state==1) {
+		recCancel(d,true) ;
+		snprintf(recMsg,sizeof(recMsg),"Grabación cancelada") ;
+		return recMsg ;
+	}
+	if (rec.state!=2) return 0 ;
+	// grabando: termina al terminar este compás (un clip nuevo queda de ese largo)
+	int endRel=(int(floor(rec.nowRel/CLIP_STEPS_PER_PAGE))+1)*CLIP_STEPS_PER_PAGE ;
+	if (endRel>=rec.L) {
+		snprintf(recMsg,sizeof(recMsg),"Termina al final de la vuelta") ;
+		return recMsg ;
+	}
+	rec.L=endRel ;
+	Clip &c=d->song_->clips_->Get(rec.id) ;
+	if (rec.isNew && c.loopStart<0) {
+		MixerService::GetInstance()->Lock() ;
+		c.pages=endRel/CLIP_STEPS_PER_PAGE ;
+		MixerService::GetInstance()->Unlock() ;
+	}
+	int b=endRel/CLIP_STEPS_PER_PAGE ;
+	if (rec.isNew) snprintf(recMsg,sizeof(recMsg),"Termina en este compás: %d compas%s",b,b==1?"":"es") ;
+	else snprintf(recMsg,sizeof(recMsg),"Termina en este compás") ;
+	return recMsg ;
+}
+
+bool MidiCapture::RecTick(ViewData *d,const char *&msg,int &beforeClip,Clip &before) {
+	msg=0 ;
+	beforeClip=-1 ;
+	if (!rec.state) return false ;
+	Player *pl=Player::GetInstance() ;
+	Song *song=d->song_ ;
+	// se borró la celda (o la pista) mientras tanto: ya no hay dónde grabar
+	if (song->data_[rec.ch+SONG_CHANNEL_COUNT*rec.row]!=rec.id) {
+		bool was=rec.state==2 ;
+		rec.open.clear() ;
+		rec.state=0 ;
+		if (!was) return false ;
+		snprintf(recMsg,sizeof(recMsg),"Grabación detenida") ;
+		msg=recMsg ;
+		return true ;
+	}
+	if (rec.state==1 && pl->InCountIn()) return false ;   // (en la precuenta, la posición es la de antes)
+	double songNow, cs ;
+	int clip ;
+	bool run=pl->CapturePos(rec.ch,songNow,clip,cs) ;
+	unsigned long now=System::GetInstance()->GetClock() ;
+	double sm=stepMsNow(d) ;
+	if (!run) {   // se paró la canción
+		if (rec.state==1) { recCancel(d,false) ; return false ; }
+		recProcess(d) ;
+		recClose(d,rec.nowRel) ;
+		snprintf(recMsg,sizeof(recMsg),rec.notes==1?"Grabada 1 nota (se paró)":"Grabadas %d notas (se paró)",rec.notes) ;
+		msg=recMsg ;
+		if (!rec.isNew) { beforeClip=rec.id ; before=rec.before ; }
+		return true ;
+	}
+	if (rec.state==1) {
+		if (!rec.startKnown) {   // esperando a que el clip entre (precuenta o el compás)
+			if (clip!=rec.id) return false ;
+			if (rec.startedTransport && songNow>=CLIP_STEPS_PER_PAGE) return false ;   // (lo de antes de arrancar)
+			rec.startSong=floor((songNow+0.01)/CLIP_STEPS_PER_PAGE)*CLIP_STEPS_PER_PAGE ;
+			rec.startKnown=true ;
+		}
+		if (songNow<rec.startSong) return false ;
+		rec.state=2 ;
+		rec.startMs=now-(unsigned long)((songNow-rec.startSong)*sm) ;
+		rec.posAtStart=(clip==rec.id) ? wrapPos(cs-(songNow-rec.startSong)) : rec.L0 ;
+		// (en la rejilla: un clip que entró en el compás está en su paso 0)
+		double r=floor(rec.posAtStart+0.5) ;
+		if (fabs(rec.posAtStart-r)<0.35) rec.posAtStart=wrapPos(r) ;
+		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[GRABAR] empieza: canción %.2f, clip en %.2f\n",rec.startSong,rec.posAtStart) ;
+	}
+	rec.nowRel=songNow-rec.startSong ;
+	recProcess(d) ;
+	if (rec.nowRel<rec.L) return false ;
+	recClose(d,rec.L) ;
+	if (rec.isNew) snprintf(recMsg,sizeof(recMsg),"Grabado: %d compas%s, %d nota%s",rec.L/CLIP_STEPS_PER_PAGE,rec.L==CLIP_STEPS_PER_PAGE?"":"es",rec.notes,rec.notes==1?"":"s") ;
+	else snprintf(recMsg,sizeof(recMsg),rec.notes==1?"Grabada 1 nota encima":"Grabadas %d notas encima",rec.notes) ;
+	if (getenv("TRK_LOADLOG")) {
+		fprintf(stderr,"[GRABAR] %s (clip de %d compases)\n",recMsg,song->clips_->Get(rec.id).pages) ;
+		const Clip &c=song->clips_->Get(rec.id) ;
+		for (size_t k=0;k<c.notes.size();k++) fprintf(stderr,"[GRABAR]   paso %d+%d/24 largo %d nota %d vel %d\n",c.notes[k].start,c.notes[k].tick,c.notes[k].len,c.notes[k].pitch,c.notes[k].vel) ;
+	}
+	msg=recMsg ;
+	if (!rec.isNew) { beforeClip=rec.id ; before=rec.before ; }
+	return true ;
 }

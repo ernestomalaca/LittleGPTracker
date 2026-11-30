@@ -39,6 +39,24 @@ public:
 	// el pianito de la barra de arriba: por cada nota de la octava (C..B), la
 	// pista que la toca ahora (la última), o -1
 	static void HeldClasses(int out[12]) ;
+
+	// trk2als: grabar en vivo (Y + Start en la Session), como el live looping:
+	//  - celda vacía: un clip nuevo de N compases (el menú); celda con clip:
+	//    encima de lo que tiene, con su largo (una vuelta de su loop)
+	//  - sin nada sonando: precuenta y graba desde el 1; sonando: desde el
+	//    siguiente compás (o este, si lo apretaste justo pasado el 1)
+	//  - termina y el clip sigue sonando con lo grabado
+	static int RecBars() ;   // del menú (config GRABAR): 1, 2, 4, 8 o 16
+	// arma la grabación en esa celda; 'made' = puso un clip nuevo en la celda
+	static const char *RecStart(ViewData *d,int ch,int row,bool &made) ;
+	// Y + Start otra vez: esperando = cancela; grabando = termina en el siguiente compás
+	static const char *RecPress(ViewData *d) ;
+	// cada cuadro. true = terminó ahora: 'msg' el aviso; 'beforeClip' >= 0 y
+	// 'before' = cómo estaba el clip (para deshacer en el clip)
+	static bool RecTick(ViewData *d,const char *&msg,int &beforeClip,Clip &before) ;
+	// 0 nada, 1 esperando (precuenta o el compás), 2 grabando; la celda; frac:
+	// cuánto va de la vuelta (0..1000)
+	static int RecState(int *ch=0,int *row=0,int *frac=0) ;
 } ;
 
 #endif

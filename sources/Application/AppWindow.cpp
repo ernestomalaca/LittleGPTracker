@@ -61,6 +61,8 @@ void AppWindow::DispatchMidi() {
             for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
                 if (project->GetTrackInstrument(k) == d->currentInstrument_) { ch = k; break; }
         }
+        int recCh;   // trk2als: grabando en vivo: todo va a la pista que graba
+        if (MidiCapture::RecState(&recCh)) ch = recCh;
         if (ch < 0 || ch >= SONG_CHANNEL_COUNT || !project->TrackExists(ch)) continue;
         MidiCapture::Note(ch, e.d1, hi == 0x80 ? 0 : e.d2);   // trk2als: para R2
         notes = true;
@@ -1041,6 +1043,19 @@ void AppWindow::onUpdate() {
 
     // Call AnimationUpdate periodically (~10-25Hz depending on frame rate)
     static unsigned int animTick = 0;
+    // trk2als: grabar en vivo (Y + Start en la Session): las notas van al clip
+    if (_viewData && _viewData->project_ && MidiCapture::RecState()) {
+        const char *m;
+        int bc;
+        Clip before;
+        if (MidiCapture::RecTick(_viewData, m, bc, before)) {
+            if (_songView) _songView->CaptureCommit();   // Select + L en la Session lo quita
+            if (bc >= 0 && _clipView) _clipView->PushUndo(bc, before);
+            if (m && _currentView) _currentView->SetNotification(m);
+            if (_currentView) _currentView->SetDirty(true);
+            _isDirty = true;
+        }
+    }
     if ((animTick++ % 2) == 0) {  // every 2nd call, roughly 25Hz at 50Hz main loop
         stickTick();
         if (_currentView) {
