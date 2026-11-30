@@ -1,0 +1,154 @@
+#include "MidiOut.h"
+#include "Application/Model/Config.h"
+#include "System/Console/Trace.h"
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+static int clockOn_ = -1 ;   // -1 = aún no se lee del config
+
+bool MidiOut::ClockOn() {
+	if (clockOn_<0) {
+		const char *v=Config::GetInstance()->GetValue("RELOJMIDI") ;
+		clockOn_=(v && !strcasecmp(v,"SALE")) ? 1 : 0 ;
+	}
+	return clockOn_==1 ;
+}
+
+void MidiOut::SetClockOn(bool on) {
+	clockOn_=on ? 1 : 0 ;
+	Config::GetInstance()->SetPersistent("RELOJMIDI",on ? "SALE" : "NO") ;
+}
+
+#if defined(__linux__)
+#include <pthread.h>
+#include <glob.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <time.h>
+#include <deque>
+#include <vector>
+#include <string>
+
+namespace {
+
+struct Msg { unsigned long long due ; unsigned char b[3] ; int n ; } ;
+pthread_mutex_t lock_=PTHREAD_MUTEX_INITIALIZER ;
+pthread_cond_t cond_ ;
+std::deque<Msg> q_ ;
+bool started_=false ;
+
+unsigned long long nowUs() {
+	struct timespec ts ;
+	clock_gettime(CLOCK_MONOTONIC,&ts) ;
+	return (unsigned long long)ts.tv_sec*1000000ULL+ts.tv_nsec/1000 ;
+}
+
+struct Port { std::string path ; int fd ; } ;
+
+void *outThread(void *) {
+	std::vector<Port> ports ;
+	unsigned long long lastScan=0 ;
+	pthread_mutex_lock(&lock_) ;
+	for (;;) {
+		unsigned long long now=nowUs() ;
+		if (now-lastScan>1000000ULL || lastScan==0) {   // conectados nuevos
+			lastScan=now ;
+			pthread_mutex_unlock(&lock_) ;
+			std::vector<std::string> found ;
+			glob_t g ;
+			if (glob("/dev/snd/midiC*D*",0,0,&g)==0) {
+				for (size_t i=0;i<g.gl_pathc;i++) found.push_back(g.gl_pathv[i]) ;
+				globfree(&g) ;
+			}
+			// para probar sin aparatos: TRK_MIDI_OUT = una fifo
+			if (getenv("TRK_MIDI_OUT")) found.push_back(getenv("TRK_MIDI_OUT")) ;
+			for (size_t i=0;i<found.size();i++) {
+				bool open_=false ;
+				for (size_t k=0;k<ports.size();k++) if (ports[k].path==found[i]) open_=true ;
+				if (open_) continue ;
+				int fd=open(found[i].c_str(),O_WRONLY|O_NONBLOCK) ;
+				if (fd<0) continue ;
+				Port p ;
+				p.path=found[i] ;
+				p.fd=fd ;
+				ports.push_back(p) ;
+				Trace::Log("MIDI","salida: %s",found[i].c_str()) ;
+			}
+			pthread_mutex_lock(&lock_) ;
+			continue ;
+		}
+		if (q_.empty() || q_.front().due>now) {
+			unsigned long long until=q_.empty() ? now+200000ULL : q_.front().due ;
+			if (until>now+200000ULL) until=now+200000ULL ;
+			// (el reloj de cond_ es CLOCK_MONOTONIC)
+			struct timespec ts ;
+			ts.tv_sec=until/1000000ULL ;
+			ts.tv_nsec=(until%1000000ULL)*1000 ;
+			pthread_cond_timedwait(&cond_,&lock_,&ts) ;
+			continue ;
+		}
+		Msg m=q_.front() ;
+		q_.pop_front() ;
+		pthread_mutex_unlock(&lock_) ;
+		for (size_t k=0;k<ports.size();) {
+			int r=write(ports[k].fd,m.b,m.n) ;
+			if (r<0 && errno!=EAGAIN && errno!=EINTR) {   // se desconectó
+				Trace::Log("MIDI","salida cerrada: %s",ports[k].path.c_str()) ;
+				close(ports[k].fd) ;
+				ports.erase(ports.begin()+k) ;
+				continue ;
+			}
+			k++ ;
+		}
+		pthread_mutex_lock(&lock_) ;
+	}
+	return 0 ;
+}
+
+}
+
+void MidiOut::Start() {
+	if (started_) return ;
+	started_=true ;
+	pthread_condattr_t a ;
+	pthread_condattr_init(&a) ;
+	pthread_condattr_setclock(&a,CLOCK_MONOTONIC) ;
+	pthread_cond_init(&cond_,&a) ;
+	pthread_t t ;
+	if (pthread_create(&t,0,outThread,0)==0) pthread_detach(t) ;
+}
+
+double MidiOut::NowSec() { return nowUs()/1e6 ; }
+
+void MidiOut::Send(const unsigned char *b,int n,double delaySecs) {
+	if (delaySecs<0) delaySecs=0 ;
+	SendAt(b,n,NowSec()+delaySecs) ;
+}
+
+void MidiOut::SendAt(const unsigned char *b,int n,double atSecs) {
+	if (!started_ || n<1 || n>3) return ;
+	Msg m ;
+	m.n=n ;
+	memcpy(m.b,b,n) ;
+	m.due=atSecs>0 ? (unsigned long long)(atSecs*1e6) : 0 ;
+	pthread_mutex_lock(&lock_) ;
+	// en orden de hora (el retraso puede cambiar un poco entre mensajes)
+	if (q_.size()<1024) {
+		std::deque<Msg>::iterator it=q_.end() ;
+		while (it!=q_.begin() && (it-1)->due>m.due) --it ;
+		q_.insert(it,m) ;
+	}
+	pthread_cond_signal(&cond_) ;
+	pthread_mutex_unlock(&lock_) ;
+}
+
+#else
+
+void MidiOut::Start() {}
+void MidiOut::Send(const unsigned char *,int,double) {}
+void MidiOut::SendAt(const unsigned char *,int,double) {}
+double MidiOut::NowSec() { return 0 ; }
+
+#endif

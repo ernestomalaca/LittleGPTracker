@@ -306,6 +306,9 @@ private:
 	int autoLastPos_[SONG_CHANNEL_COUNT] ;
 	// trk2als: Ableton Link
 	double linkLatency() ;
+	double midiLatency() ;   // trk2als: el retraso del MIDI que sale (el del audio)
+	bool midiClockRunning_ ; // trk2als: el reloj MIDI mandó Start
+	double midiAnchor_ ;     // trk2als: hora de pared menos muestras (para los pulsos)
 	void linkStart() ;
 	bool linkSlice(class SyncMaster *sync) ;
 	bool linkWait_ ;

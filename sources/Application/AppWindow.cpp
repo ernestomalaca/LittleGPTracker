@@ -35,6 +35,7 @@
 #include "Application/Views/MidiCapture.h"
 #include "Application/Player/SysVolume.h"
 #include "Application/Player/MidiMap.h"
+#include "Application/Player/MidiOut.h"
 #include "Application/Instruments/Sticks.h"
 #include "Application/Instruments/SampleInstrument.h"
 
@@ -330,6 +331,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
         _l2Solo = false;
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
+        MidiOut::Start();   // trk2als: el MIDI que sale (reloj)
         {   // trk2als: los botones de volumen de la consola (y el volumen de la vez pasada)
             const char *v = Config::GetInstance()->GetValue("VOLUMEN");
             SysVolume::Start(v ? atoi(v) : -1);

@@ -1,4 +1,5 @@
 #include "Player.h"
+#include "MidiOut.h"
 #include "Application/Views/UIController.h"
 #include "Services/Link/LinkBridge.h"
 extern double g_renderedSamples;   // AudioOut.cpp
@@ -52,6 +53,8 @@ Player::Player() {
     autoRec_ = false;
     autoRecPending_ = false;
     countInRequest_ = false;
+    midiClockRunning_ = false;
+    midiAnchor_ = 0;
     countInRec_ = true;
     for (int i = 0; i < SONG_CHANNEL_COUNT; i++) { launched_[i] = -1; stopCell_[i] = -1; }
     sceneRow_ = scenePending_ = -1; sceneStart_ = 0;
@@ -267,6 +270,11 @@ void Player::Stop() {
     autoRecPending_ = false;
     countIn_ = false;
 
+    if (midiClockRunning_) {   // trk2als: reloj MIDI: Stop (cuando se oye el final)
+        static const unsigned char fc = 0xFC;
+        MidiOut::Send(&fc, 1, midiLatency());
+        midiClockRunning_ = false;
+    }
     SyncMaster::GetInstance()->Stop();
     isRunning_ = false;
     linkWait_ = false;
@@ -689,6 +697,26 @@ void Player::Update(Observable &o,I_ObservableData *d) {
             }
             countIn_ = false;   // este es el uno: arranca (grabando, si era para eso)
             if (countInRec_) autoRec_ = true;
+        }
+
+        // trk2als: reloj MIDI hacia afuera: cada rebanada es 1/24 de negra (lo
+        // que pide el reloj MIDI); sale cuando se oye (el retraso del audio).
+        // En el primer pulso, Start
+        if (MidiOut::ClockOn()) {
+            // la hora en que se oye esta rebanada: su muestra exacta + un
+            // ancla (reloj de pared - muestras) que se ajusta despacito, para
+            // que los pulsos salgan parejos aunque el audio se calcule a ratos
+            double sr = Audio::GetInstance()->GetSampleRate();
+            if (sr <= 0) sr = 44100;
+            double now = MidiOut::NowSec();
+            double S = g_renderedSamples / sr;
+            double est = now + midiLatency() - S;
+            if (!midiClockRunning_ || fabs(est - midiAnchor_) > 0.05) midiAnchor_ = est;
+            else midiAnchor_ += 0.1 * (est - midiAnchor_);
+            static const unsigned char fa = 0xFA, f8 = 0xF8;
+            if (firstPlayCycle_) MidiOut::SendAt(&fa, 1, S + midiAnchor_);
+            MidiOut::SendAt(&f8, 1, S + midiAnchor_);
+            midiClockRunning_ = true;
         }
 
         if (!firstPlayCycle_) {
@@ -1914,6 +1942,20 @@ int Player::ClipTickPos(int channel) {
  ************************************************************/
 
 // lo que tarda en oírse lo que se calcula ahora (segundos)
+// trk2als: lo que tarda en oírse lo que se calcula ahora, para el MIDI que sale
+// (el de Link, sin su desfase a mano; RELOJOFS en config.xml, en ms, por si hace falta)
+double Player::midiLatency() {
+    double l = linkLatency();
+    if (project_) l -= project_->FindVariable(VAR_LINKOFS)->GetInt() / 1000.0;
+    static double ofs = -1e9;
+    if (ofs < -1e8) {
+        const char *o = Config::GetInstance()->GetValue("RELOJOFS");
+        ofs = o ? atof(o) / 1000.0 : 0.0;
+    }
+    l += ofs;
+    return l < 0 ? 0 : l;
+}
+
 double Player::linkLatency() {
     // lo que tarda en oírse lo que se calcula ahora: la fila del driver
     // (medida, suavizada) + un bloque del dispositivo + el desfase a mano.
