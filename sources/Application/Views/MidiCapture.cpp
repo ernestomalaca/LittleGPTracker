@@ -651,7 +651,21 @@ bool MidiCapture::RecTick(ViewData *d,const char *&msg,int &beforeClip,Clip &bef
 		if (rec.state==1) { recCancel(d,false) ; return false ; }
 		recProcess(d) ;
 		recClose(d,rec.nowRel) ;
-		snprintf(recMsg,sizeof(recMsg),rec.notes==1?"Grabada 1 nota (se paró)":"Grabadas %d notas (se paró)",rec.notes) ;
+		// un clip nuevo (o libre) queda de los compases que alcanzó a grabar
+		Clip &c=d->song_->clips_->Get(rec.id) ;
+		if ((rec.isNew || rec.libre) && c.loopStart<0) {
+			int b=int(ceil(rec.nowRel/CLIP_STEPS_PER_PAGE-0.01)) ;
+			if (b<1) b=1 ;
+			if (b<c.pages) {
+				MixerService::GetInstance()->Lock() ;
+				c.pages=b ;
+				for (size_t k=c.notes.size();k>0;k--) if (c.notes[k-1].start>=c.Steps()) c.notes.erase(c.notes.begin()+(k-1)) ;
+				MixerService::GetInstance()->Unlock() ;
+			}
+		}
+		if ((rec.isNew || rec.libre) && c.loopStart<0)
+			snprintf(recMsg,sizeof(recMsg),"Se paró: %d compas%s, %d nota%s",c.pages,c.pages==1?"":"es",rec.notes,rec.notes==1?"":"s") ;
+		else snprintf(recMsg,sizeof(recMsg),rec.notes==1?"Grabada 1 nota (se paró)":"Grabadas %d notas (se paró)",rec.notes) ;
 		msg=recMsg ;
 		if (!rec.isNew) { beforeClip=rec.id ; before=rec.before ; }
 		return true ;

@@ -1804,6 +1804,35 @@ void SongView::recToggle() {
     isDirty_ = true;
 }
 
+// trk2als: la perilla del controlador: pistas (← → como las flechas; desde la
+// primera, a la columna de escenas) y escenas (↑ ↓, sin subir a la cabecera)
+void SongView::MidiMove(int dx, int dy) {
+    if (headerMode_) { headerMode_ = false; isDirty_ = true; }
+    if (dy < 0 && viewData_->songY_ == 0 && viewData_->songOffset_ == 0) return;
+    unsigned short m = dx > 0 ? EPBM_RIGHT : dx < 0 ? EPBM_LEFT : dy > 0 ? EPBM_DOWN : dy < 0 ? EPBM_UP : 0;
+    if (!m) return;
+    ProcessButtonMask(m, true);
+    isDirty_ = true;
+}
+
+// trk2als: el botón de la perilla: como A en la Session (el clip entra en el
+// siguiente compás; en una celda vacía, su stop; en la columna de escenas, la escena)
+void SongView::MidiLaunch() {
+    if (headerMode_) return;
+    Player *player = Player::GetInstance();
+    int row = viewData_->songY_ + viewData_->songOffset_;
+    if (rowMode_) {
+        viewData_->chainRow_ = 0;
+        player->LaunchScene(row);
+        sceneLaunched();
+    } else {
+        int ci = viewData_->songX_ + SONG_CHANNEL_COUNT * row;
+        if (viewData_->song_->data_[ci] != 0xFF) player->LaunchClip(viewData_->songX_, row);
+        else if (!viewData_->song_->noStop_[ci]) player->StopTrack(viewData_->songX_, row);
+    }
+    isDirty_ = true;
+}
+
 // trk2als: X + Y en un clip MIDI: sus notas se acercan a la rejilla, lo que
 // diga el Proyecto (CUANTIZAR), como en el clip
 void SongView::quantizeCell() {

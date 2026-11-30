@@ -27,6 +27,10 @@ class SongView : public View, public LaunchHost {
     // trk2als: la captura de R2 (AppWindow): antes y, si cambió algo, a la historia
     void CaptureBegin();
     void CaptureCommit();
+    // trk2als: el controlador MIDI (Proyecto > Controlador)
+    void RecToggle() { recToggle(); }   // como Y + Start
+    void MidiMove(int dx, int dy);      // pistas / escenas, de una en una
+    void MidiLaunch();                  // como A: el clip (o la escena, en su columna)
     void openVirtualClip();
     virtual bool InterceptButton(unsigned short phys, unsigned short v, bool pressed,
                                  bool repeat);

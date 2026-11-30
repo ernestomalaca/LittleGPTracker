@@ -19,6 +19,10 @@ public:
 	virtual bool Tick() ;
 	// trk2als: los avisos de esta pantalla van abajo, en el espacio libre
 	void notify(const char *msg) ;
+	// trk2als: la página del controlador MIDI (Tempo y MIDI > Controlador):
+	// abierta, lo que se toca se marca aquí en vez de hacerse
+	bool CtlOpen() const { return ctlOpen_ ; }
+	void CtlFlash(int action) ;
 
 	// Observer for action callback
 
@@ -56,7 +60,7 @@ private:
   // trk2als: el Proyecto como las Settings de Live: secciones a la izquierda,
   // sus ajustes a la derecha, todo con letra grande
   struct MItem { const char *label; Variable *v; int kind, min, max, small, big, action; };
-  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS };
+  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS, MK_CTRL };
   enum { MSECS = 10, MITEMS = 8 };
   MItem mItem_[MSECS][MITEMS];
   int mCount_[MSECS];
@@ -68,6 +72,11 @@ private:
   std::string menuValue(const MItem &it);
   void menuAction(int fourcc);
   void menuChange(MItem &it, int delta);
+  bool ctlOpen_;
+  int ctlRow_, ctlFlash_;
+  unsigned long ctlFlashAt_;
+  void ctlInput(unsigned short mask);
+  void drawCtl();
   UIField *btnField_[7];
   std::string msg_;
   unsigned long msgAt_;

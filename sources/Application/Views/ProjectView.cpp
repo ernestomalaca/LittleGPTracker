@@ -1,5 +1,6 @@
 #include "ProjectView.h"
 #include "Application/Views/MidiCapture.h"
+#include "Application/Player/MidiMap.h"
 #include "Application/Instruments/SamplePool.h"
 #include "Application/Utils/ProjectName.h"
 #include "Application/Utils/Latin1.h"
@@ -268,6 +269,10 @@ ProjectView::ProjectView(GUIWindow &w,ViewData *data):FieldView(w,data) {
         btnName_[k] = btns[k].name;
     }
     SetFocus(tempoField_);
+    ctlOpen_ = false;
+    ctlRow_ = 0;
+    ctlFlash_ = -1;
+    ctlFlashAt_ = 0;
     buildMenu();
 }
 
@@ -281,6 +286,8 @@ void ProjectView::ProcessButtonMask(unsigned short mask,bool pressed) {
 
     // trk2als: el menú (como las Settings de Live); con R/L/Select, lo de siempre
     bool menu = SupportsShapes() && !(mask & (EPBM_R | EPBM_L | EPBM_SELECT | EPBM_START));
+    if (menu && ctlOpen_) { ctlInput(mask); return; }
+    if (!menu && ctlOpen_) { ctlOpen_ = false; MidiMap::Learn(-1); }
     if (menu) menuInput(mask);
     else FieldView::ProcessButtonMask(mask);
 
@@ -724,6 +731,12 @@ bool ProjectView::Tick() {
         shownTempo = t;
         return true;
     }
+    if (ctlOpen_ && (MidiMap::Learning() >= 0 || ctlFlash_ >= 0)) {   // parpadea / se apaga la marca
+        static unsigned long last = 0;
+        unsigned long t = SDL_GetTicks();
+        if (ctlFlash_ >= 0 && t - ctlFlashAt_ > 500) ctlFlash_ = -1;
+        if (t - last >= 250) { last = t; return true; }
+    }
     if (!msg_.empty() && SDL_GetTicks() - msgAt_ >= 2000) {
         msg_.clear();
         return true;
@@ -771,6 +784,7 @@ void ProjectView::buildMenu() {
     add(4, "Desfase", p->FindVariable(VAR_LINKOFS), MK_VAR, -250, 250, 5, 25);
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
     add(5, "Grabar MIDI", 0, MK_RECBARS, 0, 4, 1, 1);   // trk2als: Y + Start en la Session: cuántos compases (o libre)
+    add(5, "Controlador", 0, MK_CTRL, 0, 0, 0, 0);   // trk2als: grabar, play, pistas... desde el MIDI
     add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
     add(5, "Sensibilidad", 0, MK_STICKSENS, 10, 100, 5, 25);   // trk2als: de las palancas
 #ifdef WEBSERVER
@@ -798,6 +812,12 @@ std::string ProjectView::menuValue(const MItem &it) {
         return (sn && !strcasecmp(sn, "YES")) ? "sí" : "no";
     }
     if (it.kind == MK_STICKSENS) { snprintf(b, sizeof(b), "%d%%", chanchoStickSensPct()); return b; }
+    if (it.kind == MK_CTRL) {
+        int n = MidiMap::Count();
+        if (!n) return "sin asignar";
+        snprintf(b, sizeof(b), "%d de %d", n, (int)MidiMap::COUNT);
+        return b;
+    }
     if (it.kind == MK_RECBARS) {
         int n = MidiCapture::RecBars();
         if (n == 0) return "libre";
@@ -938,7 +958,8 @@ bool ProjectView::menuInput(unsigned short mask) {
         else if (mask & EPBM_UP) d = it.big;
         if (d) menuChange(it, d);
         else if (mask == EPBM_A) {
-            if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
+            if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
+            else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
             else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS) menuChange(it, 1);
         }
         return true;
@@ -951,7 +972,65 @@ bool ProjectView::menuInput(unsigned short mask) {
     return true;
 }
 
+// trk2als: la página del controlador: ↑↓ la acción, A aprende (toca el
+// control), B + A la borra, B o ← sale
+void ProjectView::ctlInput(unsigned short mask) {
+    isDirty_ = true;
+    if ((mask & EPBM_B) && (mask & EPBM_A)) {
+        MidiMap::Learn(-1);
+        MidiMap::Clear(ctlRow_);
+        notify("borrado");
+        return;
+    }
+    if (mask == EPBM_UP) { ctlRow_ = (ctlRow_ + MidiMap::COUNT - 1) % MidiMap::COUNT; MidiMap::Learn(-1); }
+    else if (mask == EPBM_DOWN) { ctlRow_ = (ctlRow_ + 1) % MidiMap::COUNT; MidiMap::Learn(-1); }
+    else if (mask == EPBM_A) MidiMap::Learn(MidiMap::Learning() == ctlRow_ ? -1 : ctlRow_);
+    else if (mask == EPBM_LEFT || mask == EPBM_B) {
+        if (MidiMap::Learning() >= 0) MidiMap::Learn(-1);
+        else ctlOpen_ = false;
+    }
+}
+
+void ProjectView::CtlFlash(int action) {
+    ctlFlash_ = action;
+    ctlFlashAt_ = SDL_GetTicks();
+    if (action >= 0 && action < MidiMap::COUNT) ctlRow_ = action;
+    isDirty_ = true;
+}
+
+void ProjectView::drawCtl() {
+    GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL);
+    GUIColor acc = ColorOf(CD_HILITE2);
+    GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));
+    GUIColor dim = Mix(bg, fg, 50);
+    const int X = 12, W = 616;
+    DrawText(X + 8, 44, "CONTROLADOR MIDI", dim, 1);
+    int learn = MidiMap::Learning();
+    bool blink = (SDL_GetTicks() / 250) % 2 == 0;
+    for (int a = 0; a < MidiMap::COUNT; a++) {
+        // botones, perillas y faders, con un respiro entre grupos
+        int y = 72 + a * 31 + (a >= MidiMap::TRACKS ? 8 : 0) + (a >= MidiMap::PAD0 ? 8 : 0);
+        bool here = a == ctlRow_;
+        if (here) FillRect(X, y, W, 28, card, 6);
+        if (here) FrameRect(X, y, W, 28, acc, 6, 2);
+        if (a == ctlFlash_) FillRect(X + 4, y + 4, 6, 20, acc, 2);   // lo que acabas de tocar
+        DrawText(X + 16, y + 6, MidiMap::Name(a), here ? fg : dim, 1);
+        std::string v;
+        GUIColor vc = fg;
+        if (a == learn) { v = "toca un control"; vc = blink ? acc : dim; }
+        else {
+            v = MidiMap::Describe(a);
+            if (v.empty()) { v = "-"; vc = dim; }
+        }
+        int vx = X + W - 12 - 16 * TextLen(v.c_str());
+        DrawText(vx, y + 6, v.c_str(), vc, 1);
+    }
+    FillRect(12, 432, 616, 2, rule);
+    DrawText(16, 446, learn >= 0 ? "toca el control  B cancela" : "A aprende  B+A borra  < sale", dim, 1);
+}
+
 void ProjectView::drawMenu() {
+    if (ctlOpen_) { drawCtl(); return; }
     GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL);
     GUIColor acc = ColorOf(CD_HILITE2);
     GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));

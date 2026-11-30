@@ -95,6 +95,7 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     bool _selectFirst;   // Select se sostuvo antes que B
     void joyButton(unsigned short v, bool pressed, bool repeat);
     void captureNow();   // trk2als: R2 o Y + Select
+    void midiAction(int action, int value);   // trk2als: el controlador (Proyecto > Controlador)
     unsigned short joyLegacy(unsigned short phys);
     void joyStep(unsigned short dir);
     ViewData *_viewData;

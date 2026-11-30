@@ -34,6 +34,7 @@
 #include "Application/Player/MidiKeys.h"
 #include "Application/Views/MidiCapture.h"
 #include "Application/Player/SysVolume.h"
+#include "Application/Player/MidiMap.h"
 #include "Application/Instruments/Sticks.h"
 #include "Application/Instruments/SampleInstrument.h"
 
@@ -53,9 +54,23 @@ void AppWindow::DispatchMidi() {
     Player *player = Player::GetInstance();
     MixerService *ms = MixerService::GetInstance();
     bool redraw = false, notes = false;
+    // trk2als: lo que es del controlador (grabar, play, pistas...) se hace
+    // después de soltar el candado del audio
+    std::vector<std::pair<int, int> > acts;
+    bool learned = false;
     ms->Lock();
+    // (aprender es solo con la página del controlador abierta)
+    if (MidiMap::Learning() >= 0 && !(w->_currentView == (View *)w->_projectView && w->_projectView->CtlOpen()))
+        MidiMap::Learn(-1);
     while (MidiKeys::GetInstance()->Pop(e)) {
         unsigned char hi = e.status & 0xF0;
+        {
+            int act = -1, val = 0;
+            int r = MidiMap::Handle(e.status, e.d1, e.d2, act, val);
+            if (r == 2) acts.push_back(std::make_pair(act, val));
+            if (r == 3) learned = true;
+            if (r) continue;
+        }
         if (hi != 0x90 && hi != 0x80) continue;   // perillas: después
         int ch = d->songX_;
         if (w->_currentView == (View *)w->_instrumentView) {
@@ -78,11 +93,73 @@ void AppWindow::DispatchMidi() {
         player->LiveNoteOn(ch, instr, e.d1, e.d2);
     }
     ms->Unlock();
+    for (size_t k = 0; k < acts.size(); k++) w->midiAction(acts[k].first, acts[k].second);
+    if ((learned || !acts.empty()) && w->_currentView) {
+        w->_currentView->SetDirty(true);
+        w->_isDirty = true;
+        redraw = true;
+    }
     if (notes && w->_currentView && !w->_overlayOn) {   // el pianito de la barra de arriba
         w->_currentView->RefreshTopBar();
         redraw = true;
     }
     if (redraw && !w->_overlayOn) w->Redraw();   // (no pasa por onEvent)
+}
+
+// trk2als: el controlador para navegar y grabar (Proyecto > Controlador)
+void AppWindow::midiAction(int action, int value) {
+    if (!_viewData || !_viewData->project_ || !_currentView || _currentView->HasModal()) return;
+    // en la página del controlador: solo se marca qué tocaste (para probarlo)
+    if (_currentView == (View *)_projectView && _projectView->CtlOpen()) {
+        _projectView->CtlFlash(action);
+        _isDirty = true;
+        return;
+    }
+    Player *player = Player::GetInstance();
+    bool inSession = _currentView == (View *)_songView;
+    switch (action) {
+    case MidiMap::REC:   // como Y + Start en la Session (en la celda del cursor)
+        if (_songView) {
+            _songView->RecToggle();
+            if (!inSession) {   // (el aviso sale donde estás)
+                int st = MidiCapture::RecState();
+                _currentView->SetNotification(st ? "grabando en la Session" : "grabación: listo");
+            }
+        }
+        break;
+    case MidiMap::STOP:
+        if (player->IsRunning()) player->Transport();
+        break;
+    case MidiMap::PLAY:
+        if (!player->IsRunning()) player->Transport();
+        break;
+    case MidiMap::CAPTURE:
+        if (!_overlayOn) captureNow();
+        break;
+    case MidiMap::TRACKS:
+    case MidiMap::SCENES:
+    case MidiMap::LAUNCH:
+        // moverse y lanzar es en la Session (en otra pantalla, te lleva a ella)
+        if (!_songView) break;
+        if (!inSession) {
+            ViewType vt = VT_SONG;
+            ViewEvent ve(VET_SWITCH_VIEW, &vt);
+            Update(*_currentView, &ve);
+            if (action == MidiMap::LAUNCH) break;
+        }
+        if (action == MidiMap::LAUNCH) _songView->MidiLaunch();
+        else if (action == MidiMap::TRACKS) _songView->MidiMove(value, 0);
+        else _songView->MidiMove(0, value);
+        break;
+    default:
+        if (MidiMap::IsFader(action)) {   // como las palancas: el centro no mueve nada
+            float f = (value - 63.5f) / 63.5f;
+            if (f > -0.03f && f < 0.03f) f = 0;
+            chanchoStick[action - MidiMap::PAD0] = f;
+        }
+        break;
+    }
+    _isDirty = true;
 }
 
 // trk2als: las palancas mueven el instrumento seleccionado, con la misma
