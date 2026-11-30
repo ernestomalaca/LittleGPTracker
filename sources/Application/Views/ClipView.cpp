@@ -227,14 +227,11 @@ void ClipView::putNote() {
     std::vector<Note> notes;
     readNotes(notes);
     int i = noteAt(notes, cursorStep_, cursorPitch_);
-    if (i >= 0 && notes[i].start == cursorStep_) {   // ya está: la elige
+    if (i >= 0) {   // ya está (al inicio o en cualquier parte de su largo): la elige, sin partirla
         lastLen_ = notes[i].len;
         lastVel_ = notes[i].vel;
         audition(notes[i].start);
         return;
-    }
-    if (i >= 0) {     // la misma nota sonando desde antes: la parte en dos
-        notes[i].len = cursorStep_ - notes[i].start;
     }
     // con otras alturas sonando: acorde (hasta 4 notas a la vez)
     int instr = 0xFF;
