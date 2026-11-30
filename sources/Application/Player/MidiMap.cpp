@@ -46,9 +46,17 @@ void MidiMap::Load() {
 	}
 }
 
+static const int order_[MidiMap::COUNT]={MidiMap::REC,MidiMap::STOP,MidiMap::PLAY,MidiMap::METRO,MidiMap::CAPTURE,
+	MidiMap::TRACKS,MidiMap::SCENES,MidiMap::LAUNCH,MidiMap::PAD0,MidiMap::PAD1,MidiMap::PAD2,MidiMap::PAD3} ;
+int MidiMap::Order(int row) { return (row>=0 && row<COUNT) ? order_[row] : 0 ; }
+int MidiMap::RowOf(int action) {
+	for (int r=0;r<COUNT;r++) if (order_[r]==action) return r ;
+	return 0 ;
+}
+
 const char *MidiMap::Name(int a) {
 	static const char *n[COUNT]={"Grabar","Detener","Tocar","Capturar","Pistas","Escenas","Lanzar",
-	                             "Pad izq X","Pad izq Y","Pad der X","Pad der Y"} ;
+	                             "Pad izq X","Pad izq Y","Pad der X","Pad der Y","Metrónomo"} ;
 	return (a>=0 && a<COUNT) ? n[a] : "" ;
 }
 

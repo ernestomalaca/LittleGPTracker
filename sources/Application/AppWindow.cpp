@@ -136,6 +136,15 @@ void AppWindow::midiAction(int action, int value) {
     case MidiMap::CAPTURE:
         if (!_overlayOn) captureNow();
         break;
+    case MidiMap::METRO: {   // prende / apaga el metrónomo (el del Proyecto)
+        Variable *mv = _viewData->project_->FindVariable(VAR_METRONOME);
+        if (mv) {
+            mv->SetInt(mv->GetInt() ? 0 : 1);
+            _currentView->SetNotification(mv->GetInt() ? "Metrónomo: sí" : "Metrónomo: no");
+            _currentView->SetDirty(true);
+        }
+        break;
+    }
     case MidiMap::TRACKS:
     case MidiMap::SCENES:
     case MidiMap::LAUNCH:

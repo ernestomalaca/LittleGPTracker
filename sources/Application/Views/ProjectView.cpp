@@ -978,13 +978,16 @@ void ProjectView::ctlInput(unsigned short mask) {
     isDirty_ = true;
     if ((mask & EPBM_B) && (mask & EPBM_A)) {
         MidiMap::Learn(-1);
-        MidiMap::Clear(ctlRow_);
+        MidiMap::Clear(MidiMap::Order(ctlRow_));
         notify("borrado");
         return;
     }
     if (mask == EPBM_UP) { ctlRow_ = (ctlRow_ + MidiMap::COUNT - 1) % MidiMap::COUNT; MidiMap::Learn(-1); }
     else if (mask == EPBM_DOWN) { ctlRow_ = (ctlRow_ + 1) % MidiMap::COUNT; MidiMap::Learn(-1); }
-    else if (mask == EPBM_A) MidiMap::Learn(MidiMap::Learning() == ctlRow_ ? -1 : ctlRow_);
+    else if (mask == EPBM_A) {
+        int a = MidiMap::Order(ctlRow_);
+        MidiMap::Learn(MidiMap::Learning() == a ? -1 : a);
+    }
     else if (mask == EPBM_LEFT || mask == EPBM_B) {
         if (MidiMap::Learning() >= 0) MidiMap::Learn(-1);
         else ctlOpen_ = false;
@@ -994,7 +997,7 @@ void ProjectView::ctlInput(unsigned short mask) {
 void ProjectView::CtlFlash(int action) {
     ctlFlash_ = action;
     ctlFlashAt_ = SDL_GetTicks();
-    if (action >= 0 && action < MidiMap::COUNT) ctlRow_ = action;
+    if (action >= 0 && action < MidiMap::COUNT) ctlRow_ = MidiMap::RowOf(action);
     isDirty_ = true;
 }
 
@@ -1007,14 +1010,15 @@ void ProjectView::drawCtl() {
     DrawText(X + 8, 44, "CONTROLADOR MIDI", dim, 1);
     int learn = MidiMap::Learning();
     bool blink = (SDL_GetTicks() / 250) % 2 == 0;
-    for (int a = 0; a < MidiMap::COUNT; a++) {
+    for (int r = 0; r < MidiMap::COUNT; r++) {
+        int a = MidiMap::Order(r);
         // botones, perillas y faders, con un respiro entre grupos
-        int y = 72 + a * 31 + (a >= MidiMap::TRACKS ? 8 : 0) + (a >= MidiMap::PAD0 ? 8 : 0);
-        bool here = a == ctlRow_;
-        if (here) FillRect(X, y, W, 28, card, 6);
-        if (here) FrameRect(X, y, W, 28, acc, 6, 2);
-        if (a == ctlFlash_) FillRect(X + 4, y + 4, 6, 20, acc, 2);   // lo que acabas de tocar
-        DrawText(X + 16, y + 6, MidiMap::Name(a), here ? fg : dim, 1);
+        int y = 70 + r * 28 + (r >= 5 ? 8 : 0) + (r >= 8 ? 8 : 0);
+        bool here = r == ctlRow_;
+        if (here) FillRect(X, y, W, 26, card, 6);
+        if (here) FrameRect(X, y, W, 26, acc, 6, 2);
+        if (a == ctlFlash_) FillRect(X + 4, y + 4, 6, 18, acc, 2);   // lo que acabas de tocar
+        DrawText(X + 16, y + 5, MidiMap::Name(a), here ? fg : dim, 1);
         std::string v;
         GUIColor vc = fg;
         if (a == learn) { v = "toca un control"; vc = blink ? acc : dim; }
@@ -1023,7 +1027,7 @@ void ProjectView::drawCtl() {
             if (v.empty()) { v = "-"; vc = dim; }
         }
         int vx = X + W - 12 - 16 * TextLen(v.c_str());
-        DrawText(vx, y + 6, v.c_str(), vc, 1);
+        DrawText(vx, y + 5, v.c_str(), vc, 1);
     }
     FillRect(12, 432, 616, 2, rule);
     DrawText(16, 446, learn >= 0 ? "toca el control  B cancela" : "A aprende  B+A borra  < sale", dim, 1);

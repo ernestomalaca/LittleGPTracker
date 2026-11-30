@@ -14,8 +14,12 @@ public:
 		TRACKS, SCENES,             // perillas (de un paso por vez)
 		LAUNCH,                     // botón
 		PAD0, PAD1, PAD2, PAD3,     // faders: las 4 direcciones de los pads XY (como las palancas)
+		METRO,                      // botón (va al final: config.xml guarda en este orden)
 		COUNT
 	} ;
+	// en la pantalla: botones, perillas, faders
+	static int Order(int row) ;   // la acción de ese renglón
+	static int RowOf(int action) ;
 	static const char *Name(int a) ;
 	static bool IsKnob(int a) { return a==TRACKS || a==SCENES ; }
 	static bool IsFader(int a) { return a>=PAD0 && a<=PAD3 ; }
