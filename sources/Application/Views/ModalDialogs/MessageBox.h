@@ -37,7 +37,13 @@ public:
 	// mensaje de varias líneas hace de título) y nombres propios a los botones
 	MessageBox &Title(const char *t) { title_=t ; return *this ; }
 	MessageBox &Label(int which,const char *text) ;
+	// trk2als: elegir un valor con ← → (el texto de en medio lo da 'text');
+	// A es Ok (el primer botón) y B el último (volver)
+	MessageBox &Picker(int value,int lo,int hi,std::string (*text)(int)) ;
+	int PickedValue() { return pickVal_ ; }
 private:
+	int pickVal_, pickLo_, pickHi_ ;
+	std::string (*pickText_)(int) ;
 	void drawShapes() ;
 	std::string title_ ;
 	std::string label_[MBL_LAST] ;

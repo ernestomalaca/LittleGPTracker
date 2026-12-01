@@ -135,13 +135,11 @@ class SongView : public View, public LaunchHost {
     void drawFollow(int x, int y, int room, int f, GUIColor c);
     void sceneLaunched();
     void processHeaderButtonMask(unsigned int mask);
-    // trk2als: enviar MIDI (Select + A en la cabecera): abajo se elige el canal
-    bool midiPick_;
-    int midiPickVal_, midiPickCh_;
-    bool midiPickButton(unsigned short v, bool pressed, bool repeat);
+    // trk2als: enviar MIDI (Select + A en la cabecera): la ventanita del canal
+    int midiPickCh_;
     void openMidiPick();
 public:
-    virtual bool NoticeText(std::string &out);
+    void OnMidiSend(bool ok, int value);
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync
     unsigned char freeClip(); // .primer instrumento que no usa ninguna phrase ni pista de audio

@@ -24,11 +24,21 @@ MessageBox::MessageBox(View &view,const char *message,int btnFlags):
 	}
 	selected_=buttonCount_-1 ;
 	NAssert(buttonCount_!=0) ;
+	pickVal_=pickLo_=pickHi_=0 ;
+	pickText_=0 ;
 	for (int i=0;i<MBL_LAST;i++) label_[i]=buttonText[i] ;
 } ;
 
 MessageBox &MessageBox::Label(int which,const char *text) {
 	if (which>=0 && which<MBL_LAST) label_[which]=text ;
+	return *this ;
+}
+
+MessageBox &MessageBox::Picker(int value,int lo,int hi,std::string (*text)(int)) {
+	pickLo_=lo ; pickHi_=hi ; pickText_=text ;
+	pickVal_=value<lo?lo:(value>hi?hi:value) ;
+	if (pickText_) message_=pickText_(pickVal_) ;
+	selected_=0 ;   // (A: Ok)
 	return *this ;
 }
 
@@ -87,6 +97,19 @@ void MessageBox::OnFocus() {
 } ;
 void MessageBox::ProcessButtonMask(unsigned short mask,bool pressed) {
 	if (!pressed) return ; // trk2als: soltar botones que abrieron el diálogo no lo cierra
+	if (pickText_) {   // trk2als: ← → cambian el valor; A Ok, B volver
+		if (mask&EPBM_A) { EndModal(button_[0]) ; return ; }
+		if (mask&EPBM_B) { EndModal(button_[buttonCount_-1]) ; return ; }
+		int d=(mask&(EPBM_RIGHT|EPBM_UP))?1:(mask&(EPBM_LEFT|EPBM_DOWN))?-1:0 ;
+		if (d) {
+			pickVal_+=d ;
+			if (pickVal_<pickLo_) pickVal_=pickLo_ ;
+			if (pickVal_>pickHi_) pickVal_=pickHi_ ;
+			message_=pickText_(pickVal_) ;
+			isDirty_=true ;
+		}
+		return ;
+	}
 	if (mask&EPBM_A) {
 		EndModal(button_[selected_]) ;
 	}
