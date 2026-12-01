@@ -459,6 +459,8 @@ private:
 	   bool IsKit() { return GetSimpler(SIP_S_KIT)!=0 && (IsZoned() || ZoneCount()==0) ; }
 	   // trk2als: el sinte con el motor acid (la 303: una sola, monofónica)
 	   bool IsAcid() ;
+	   // trk2als: en un kit, ¿esa nota tiene pad con sonido? (las demás no hacen nada)
+	   bool KitHasPad(int note) ;
 	   class AcidVoice *acid_ ;
 	   void MakeEmptyKit() ;   // trk2als: un kit nuevo, sin pads
 	   int KitBase() ;         // la nota del primer pad de los 16 (36 = C1, como en Live)

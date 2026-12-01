@@ -1418,6 +1418,13 @@ int Player::GetAudioPreBufferCount() {
  trk2als: nudge y subdivisiones
  ********************************************************/
 
+// trk2als: ¿es un kit y esa nota no tiene pad?
+static bool kitMiss(I_Instrument *instr, int note) {
+    if (!instr || instr->GetType() != IT_SAMPLE) return false;
+    SampleInstrument *si = (SampleInstrument *)instr;
+    return si->IsKit() && !si->KitHasPad(note);
+}
+
 // los golpes programados (nudge y subdivisiones) que ya tocan
 void Player::fireTimed() {
     for (int ch = 0; ch < SONG_CHANNEL_COUNT; ch++) {
@@ -1432,6 +1439,7 @@ void Player::fireTimed() {
                 continue;
             }
             if (!h.instr) continue;
+            if (kitMiss(h.instr, h.note)) continue;
             if (h.voice == 0) {
                 // trk2als: las subdivisiones del acid se vuelven a tocar (no se deslizan)
                 if (h.retrig) SampleInstrument::SetChannelEnded(mixer_->Phys(ch), true);
@@ -1834,6 +1842,9 @@ void Player::playClipStep(int channel) {
 
 void Player::startClipNote(int channel, int voice, I_Instrument *instrument,
                            unsigned char note, int vel, bool newInstrument) {
+    // trk2als: una nota sin pad en un kit no hace nada (antes cortaba el golpe
+    // que sonaba: un click chiquito en el bombo)
+    if (kitMiss(instrument, note)) return;
     SampleInstrument::SetChannelSync(mixer_->Phys(channel), false);
     if (voice != 0) {
         mixer_->StartVoice(channel, instrument, voice, note, vel);
