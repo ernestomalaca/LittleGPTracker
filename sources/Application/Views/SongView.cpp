@@ -3237,6 +3237,8 @@ std::string SongView::blockState() {
     return st;
 }
 
+static int lpSurf_ = 0;   // trk2als: Launchpads conectados (sus luces: al final del archivo)
+
 static unsigned char trackColors[8][3] = {   // tema Lavanda
     {0xE6, 0xC0, 0x7A}, {0xE8, 0xA0, 0x7E}, {0x8F, 0xA0, 0xF0}, {0xB7, 0xA4, 0xF0}, {0xE2, 0x8D, 0xB8}, {0x7F, 0xC9, 0x8E}, {0x74, 0xC2, 0xC8}, {0xB2, 0xD5, 0x8A}};
 
@@ -3556,6 +3558,14 @@ void SongView::drawBlockGrid() {
         }
     }
 
+    // trk2als: con el Launchpad conectado, el recuadro de lo que tiene en su
+    // rejilla de 8 x 8 (como el aro de colores de Live)
+    if (lpSurf_ > 0 && trackCount > 0) {
+        int nt = trackCount < 8 ? trackCount : 8, nr = rows < 8 ? rows : 8;
+        GUIColor ring(0xF0, 0x7A, 0x1E);
+        FrameRect(X0 - 6, GY - 6, nt * COLW - GAP + 12, nr * ROWH - GAP + 12, ring, 6, 3);
+    }
+
     // abajo: el aviso de lo que acaba de pasar, en lugar de los medidores
     if (noticeOn()) {
         std::string m = displayNotification_;
@@ -3635,7 +3645,6 @@ void SongView::LaunchNotify(const char *msg) { View::SetNotification(msg); isDir
  ******************************************************/
 
 static int lpSent_[112];   // lo que tiene cada luz (r<<12 | g<<6 | b; -1 = no se sabe)
-static int lpSurf_ = 0;
 
 static int lpRGB(int r, int g, int b) {
     r = r < 0 ? 0 : r > 63 ? 63 : r; g = g < 0 ? 0 : g > 63 ? 63 : g; b = b < 0 ? 0 : b > 63 ? 63 : b;
@@ -3672,6 +3681,7 @@ void SongView::LaunchpadTick() {
     int n = MidiOut::SurfaceCount();
     if (n != lpSurf_) {   // se conectó (o se fue): modo Session y todo apagado
         lpSurf_ = n;
+        isDirty_ = true;   // (el recuadro de la Session)
         for (int i = 0; i < 112; i++) lpSent_[i] = -1;
         if (n > 0) {
             static const unsigned char layout[2] = {0x22, 0x00}, off[2] = {0x0E, 0x00};
@@ -3776,11 +3786,6 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     }
     int c = col - 1;
     if (!project->TrackExists(c)) return false;
-    // el cursor de Chancho va a esa celda (si se ve)
-    headerMode_ = false;
-    rowMode_ = false;
-    viewData_->songX_ = c;
-    if (r < View::songRowCount_) viewData_->songY_ = r;
     int ci = c + SONG_CHANNEL_COUNT * row;
     if (viewData_->song_->data_[ci] != 0xFF) player->LaunchClip(c, row);
     else if (!viewData_->song_->noStop_[ci]) player->StopTrack(c, row);
