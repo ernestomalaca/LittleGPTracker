@@ -40,6 +40,11 @@ int AcidVoice::Note() const { return impl_->note ; }
 void AcidVoice::Render(float note,short *out,int frames,int stride) {
 	AcidVoiceImpl &v=*impl_ ;
 	if (v.note>=0) v.s.setPitchBend(note-v.note) ;
+	Hold(out,frames,stride) ;
+}
+
+void AcidVoice::Hold(short *out,int frames,int stride) {
+	AcidVoiceImpl &v=*impl_ ;
 	for (int i=0;i<frames;i++) {
 		double x=v.s.getSample() ;
 		// la resonancia y el acento pegan fuerte: un limitador suave

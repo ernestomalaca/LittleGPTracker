@@ -73,6 +73,7 @@ static float acidEnv_[SONG_CHANNEL_COUNT] ;       // y la envolvente de Chancho 
 static unsigned long acidMs_[SONG_CHANNEL_COUNT] ; // y cuándo
 static fixed acidVol_[SONG_CHANNEL_COUNT] ;       // trk2als: el volumen del acid, en rampa (la velocity cambia en cada nota)
 static bool acidVolOk_[SONG_CHANNEL_COUNT] ;
+static const int ACID_RAMP=132 ;                  // trk2als: 3 ms
 void SampleInstrument::SetChannelEnded(int channel, bool ended) {
 	if (channel>=0 && channel<SONG_CHANNEL_COUNT) endedRequest_[channel]=ended ;
 }
@@ -180,6 +181,7 @@ SampleInstrument::SampleInstrument() {
 		 renderParams_[ch].declickOut_=renderParams_[ch].declickOutLen_=0 ;
 		 renderParams_[ch].declickDelay_=0 ;
 		 renderParams_[ch].chokeMs_=0 ; renderParams_[ch].padDecay_=0 ; renderParams_[ch].padClock_=0 ; renderParams_[ch].padChoke_=0 ; renderParams_[ch].startDelay_=0 ;
+		 renderParams_[ch].acidHeld_=false ; renderParams_[ch].acidDelay_=0 ; renderParams_[ch].acidRampLeft_=0 ; renderParams_[ch].acidRampFrom_=1 ;
 	 }
 
 
@@ -501,6 +503,11 @@ bool SampleInstrument::Start(int channel, unsigned char midinote, int flags) {
          endedRequest_[channel]=false ;
      }
      rp->acidHeld_=false ;
+     // trk2als: acid: el nivel que llevaba la nota que sonaba, antes de que rp
+     // se vuelva la nota nueva (si esa nota duró un solo bloque, el dato que
+     // deja renderAcid todavía es el de antes de ella)
+     if (channel>=0 && channel<SONG_CHANNEL_COUNT && !rp->synthTrig_ && IsAcid())
+         acidEnv_[channel]=(rp->simpler_ && !rp->finished_ && rp->envStage_<4)?rp->envLevel_:0.0f ;
      {
          static int dbgG = -1 ;
          if (dbgG < 0) dbgG = getenv("DBGTAIL") ? 1 : 0 ;
@@ -1407,6 +1414,22 @@ bool SampleInstrument::renderVoiceDelayed(int channel, fixed *buffer, int size, 
     renderParams *rp = renderParams_ + channel;
     int d = rp->startDelay_;
     if (d <= 0) return renderVoiceNow(channel, buffer, size, flags);
+    // trk2als: el acid es una sola 303: si la nota anterior todavía suena, la
+    // espera no puede ser silencio (la cortaba en seco y luego la nueva
+    // entraba de golpe: dos clicks en cada nota con nudge encimada o pegada a
+    // otra). La anterior sigue sonando hasta la muestra donde entra la nueva
+    if (channel < SONG_CHANNEL_COUNT && rp->synthTrig_ && IsAcid() &&
+        System::GetInstance()->GetClock() - acidMs_[channel] < 40 &&
+        acidPeak_[channel] * acidEnv_[channel] > 0.01f) {
+        rp->startDelay_ = 0;
+        rp->acidDelay_ = d;
+        rp->acidRampFrom_ = acidEnv_[channel];
+        rp->acidRampLeft_ = ACID_RAMP;
+        rp->envStage_ = 2;
+        rp->envLevel_ = 1.0f;
+        rp->envClock_ = 0;
+        return renderVoiceNow(channel, buffer, size, flags);
+    }
     if (d >= size) { rp->startDelay_ -= size; return false; }
     rp->startDelay_ = 0;
     bool r = renderVoiceNow(channel, buffer + 2 * d, size - d, flags);
@@ -2525,7 +2548,15 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 	float note=rp->synthNote_+rp->modNote_ ;
 	unsigned long nowMs=System::GetInstance()->GetClock() ;
 	if (!rp->synthTrig_) acidEnv_[channel]=rp->envLevel_ ;   // (al disparar ya volvió a 0)
-	if (rp->synthTrig_) {
+	// la nota nueva entra a media vuelta (nudge) y la anterior sigue sonando:
+	// la 303 sigue con ella hasta esa muestra (ver renderVoiceDelayed)
+	int pre=0 ;
+	if (rp->synthTrig_ && rp->acidDelay_>0) {
+		pre=rp->acidDelay_<size?rp->acidDelay_:size ;
+		rp->acidDelay_-=pre ;
+		acid_->Hold(&warpOut_[0],pre,ch) ;
+	}
+	if (rp->synthTrig_ && rp->acidDelay_<=0) {
 		rp->synthTrig_=false ;
 		int n=int(floorf(rp->synthNote_+0.5f)) ;
 		// lo que se oía justo antes (si la voz dejó de sonar hace rato: nada)
@@ -2539,6 +2570,12 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 		// click). Desde el silencio, sí entra en 1.5 ms: la 303 arranca la onda
 		// de golpe y eso también es un click
 		if (sl || was>0.01f) {
+			// (si la envolvente de Chancho ya venía bajando, sube al nivel
+			// entero en 3 ms, no de golpe)
+			if (rp->envStage_!=2) {
+				rp->acidRampFrom_=(nowMs-acidMs_[channel]<40)?acidEnv_[channel]:1.0f ;
+				rp->acidRampLeft_=ACID_RAMP ;
+			}
 			rp->envStage_=2 ;
 			rp->envLevel_=1.0f ;
 			rp->envClock_=0 ;
@@ -2551,7 +2588,16 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 		rp->acidHeld_=false ;
 		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[ACID] suelta\n") ;
 	}
-	acid_->Render(note,&warpOut_[0],size,ch) ;
+	if (size>pre) acid_->Render(note,&warpOut_[pre*ch],size-pre,ch) ;
+	if (rp->acidRampLeft_>0) {
+		float from=rp->acidRampFrom_ ;
+		if (!(from>=0 && from<1)) rp->acidRampLeft_=0 ;
+		for (int i=0;i<size && rp->acidRampLeft_>0;i++,rp->acidRampLeft_--) {
+			float t=1.0f-float(rp->acidRampLeft_)/ACID_RAMP ;
+			float g=from+(1.0f-from)*0.5f*(1.0f-cosf(3.14159265f*t)) ;
+			warpOut_[i*ch]=short(float(warpOut_[i*ch])*g) ;
+		}
+	}
 	{   // el volumen que mueven las fuentes (velocity, trémolo...), en rampa
 		float g1=rp->modGain_ ;
 		if (!(g1>=0 && g1<=1.01f)) g1=1 ;
@@ -3265,6 +3311,8 @@ bool SampleInstrument::startSimpler(renderParams *rp,int channel,unsigned char n
 			rp->synthNote_=float(note)+offset ;
 			rp->synthTrig_=true ;
 			rp->acidSlide_=(channel>=0 && channel<SONG_CHANNEL_COUNT) ? acidSlideNext_[channel] : false ;
+			rp->acidDelay_=0 ;
+			rp->acidRampLeft_=0 ;
 			rp->modEnvMs_=0 ;
 			rp->modVel_=100.0f/127.0f ;   // (si trae otra, llega con I_CMD_MVEL)
 			rp->modGainPrev_=-1 ;

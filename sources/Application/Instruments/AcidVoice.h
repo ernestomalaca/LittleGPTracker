@@ -19,6 +19,8 @@ public:
 	// la nota de ahora con decimales (lo de la MOD / transponer): lo que no es
 	// entero va como pitch bend. Deja 'frames' samples de 16 bits (uno cada 'stride')
 	void Render(float note,short *out,int frames,int stride) ;
+	// lo mismo sin tocar la afinación: la nota que sonaba, tal cual
+	void Hold(short *out,int frames,int stride) ;
 	int Note() const ;   // la que está sonando (-1 ninguna)
 private:
 	AcidVoiceImpl *impl_ ;
