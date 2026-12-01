@@ -65,6 +65,9 @@ SongView::SongView(GUIWindow &w, ViewData *viewData, const char *song)
     lastClip_ = 0xFF; // trk2als: sin loop todavía
     headerMode_ = false;
     rowMode_ = false;
+    midiPick_ = false;
+    midiPickVal_ = 0;
+    midiPickCh_ = -1;
     pendingTypeCh_ = -1;
     presetCh_ = -1;
     newTrack_ = false;
@@ -1452,6 +1455,11 @@ bool SongView::sceneButton(unsigned short phys, unsigned short v, bool pressed, 
 }
 
 bool SongView::InterceptButton(unsigned short phys, unsigned short v, bool pressed, bool repeat) {
+    if (midiPick_) return midiPickButton(v, pressed, repeat);   // trk2als: enviar MIDI: todo es suyo
+    if (headerMode_ && !(phys & EPBM_B)) {   // trk2als: Select en la cabecera espera la A (Select + A)
+        if (v == EPBM_SELECT) return true;
+        if (pressed && !repeat && v == EPBM_A && (phys & EPBM_SELECT)) { openMidiPick(); return true; }
+    }
     // trk2als: L / R tocados solos (sin otro botón en medio), como la octava en
     // el clip: L baja una página (las filas que se ven), R sube; R tres veces
     // rápido va a la cabecera de la pista (su sonido, su tipo). L + algo sigue
@@ -2450,6 +2458,57 @@ void SongView::processRowButtonMask(unsigned int mask) {
     isDirty_ = true;
 }
 
+void SongView::openMidiPick() {   // trk2als: Select + A en la cabecera: enviar MIDI (pistas de instrumento)
+    int ch = viewData_->songX_;
+    Project *project = viewData_->project_;
+    if (!project->TrackExists(ch)) return;
+    if (project->GetTrackInstrument(ch) < 0) {
+        View::SetNotification("pista de audio: no manda MIDI");
+        return;
+    }
+    midiPick_ = true;
+    midiPickCh_ = ch;
+    midiPickVal_ = project->GetTrackMidiOut(ch);
+    if (midiPickVal_ == 0) midiPickVal_ = 1;   // (desde apagado se empieza en el 1)
+    isDirty_ = true;
+}
+
+// trk2als: enviar MIDI: ← → (o ↑ ↓) cambian el canal (antes del 1: apagado),
+// A confirma, B cancela. Lo demás no hace nada mientras se elige
+bool SongView::midiPickButton(unsigned short v, bool pressed, bool repeat) {
+    if (!pressed) return true;
+    if (v == EPBM_LEFT || v == EPBM_DOWN) { if (midiPickVal_ > 0) midiPickVal_--; isDirty_ = true; }
+    else if (v == EPBM_RIGHT || v == EPBM_UP) { if (midiPickVal_ < 16) midiPickVal_++; isDirty_ = true; }
+    else if (v == EPBM_A && !repeat) {
+        Project *project = viewData_->project_;
+        int ch = midiPickCh_;
+        midiPick_ = false;
+        if (project->TrackExists(ch)) {
+            project->SetTrackMidiOut(ch, midiPickVal_);
+            char m[64];
+            if (midiPickVal_) snprintf(m, sizeof(m), "%s manda MIDI por el canal %d", project->GetTrackName(ch), midiPickVal_);
+            else snprintf(m, sizeof(m), "%s ya no manda MIDI", project->GetTrackName(ch));
+            View::SetNotification(m);
+        }
+        isDirty_ = true;
+    } else if (v == EPBM_B && !repeat) {
+        midiPick_ = false;
+        isDirty_ = true;
+    }
+    return true;
+}
+
+bool SongView::NoticeText(std::string &out) {
+    if (midiPick_) {
+        char b[64];
+        if (midiPickVal_) snprintf(b, sizeof(b), "enviar MIDI: canal %d\n<> canal  A confirma  B cancela", midiPickVal_);
+        else snprintf(b, sizeof(b), "enviar MIDI: apagado\n<> canal  A confirma  B cancela");
+        out = ToLatin1(b);
+        return true;
+    }
+    return View::NoticeText(out);
+}
+
 void SongView::processHeaderButtonMask(unsigned int mask) {
     // trk2als: B+A borra la pista (B solo espera a la A)
     if (mask == (EPBM_A | EPBM_B)) {
@@ -2799,7 +2858,7 @@ void SongView::DrawView() {
         else if (sesPasting_)
             drawHelpBar("suelta A:pegar;flechas:acomodar;B:cancelar");
         else
-            drawHelpBar(headerMode_ ? "A:sonido / agregar;B+A:borrar pista;<>:pista;v:a los clips"
+            drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
                                     : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
         return;
     }
@@ -2946,7 +3005,7 @@ void SongView::DrawView() {
     if (rowMode_)
         drawHelpBar("A:lanzar la escena;Y+^v:vueltas;Y+<:y se detiene;Y+>:sin stop;SEL+START:detener todo;B+Y:vueltas sí / no;>:a las pistas");
     else
-    drawHelpBar(headerMode_ ? "A:sonido / agregar;B+A:borrar pista;<>:pista;v:a los clips"
+    drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
                             : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
 };
 

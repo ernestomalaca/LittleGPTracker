@@ -90,6 +90,8 @@ tempoNudge_(0)
         this->Insert(new Variable(name, VAR_TRACKINSTR(ch), ch < 4 ? ch : -1, 0));
         sprintf(name, "trackcolor%d", ch + 1);   // -1: el de su columna (proyectos de antes)
         this->Insert(new Variable(name, VAR_TRACKCOLOR(ch), -1, 0));
+        sprintf(name, "trackmidi%d", ch + 1);   // trk2als: enviar MIDI (0 = no)
+        this->Insert(new Variable(name, VAR_TRACKMIDI(ch), 0, 0));
     }
     // proyectos de antes de los tipos guardaban cuántas pistas de audio había
     Variable *audioTracks = new Variable("audiotracks", VAR_AUDIOTRACKS, 0, 8);
@@ -321,6 +323,7 @@ int Project::AddTrack(TrackType type) {
     for (int r = 0; r < 256; r++) data[r * SONG_CHANNEL_COUNT + ch] = 0xFF;
     FindVariable(VAR_TRACKTYPE(ch))->SetInt(type == TT_AUDIO ? TT_AUDIO : TT_MIDI);
     FindVariable(VAR_TRACKNAME(ch))->SetString("");
+    FindVariable(VAR_TRACKMIDI(ch))->SetInt(0);
     int owner = -1;
     if (type != TT_AUDIO) {
         // un instrumento de sample que nadie usa: ni otra pista ni un loop
@@ -350,6 +353,19 @@ int Project::AddTrack(TrackType type) {
         FindVariable(VAR_TRACKCOLOR(ch))->SetInt(col < 0 ? ch % 8 : col);
     }
     return ch;
+}
+
+int Project::GetTrackMidiOut(int channel) {
+    if (!TrackExists(channel) || IsAudioChannel(channel)) return 0;
+    Variable *v = FindVariable(VAR_TRACKMIDI(channel));
+    int m = v ? v->GetInt() : 0;
+    return (m >= 1 && m <= 16) ? m : 0;
+}
+
+void Project::SetTrackMidiOut(int channel, int midiChannel) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return;
+    Variable *v = FindVariable(VAR_TRACKMIDI(channel));
+    if (v) v->SetInt(midiChannel >= 1 && midiChannel <= 16 ? midiChannel : 0);
 }
 
 int Project::GetTrackColor(int channel) {
@@ -408,6 +424,7 @@ void Project::DeleteTrack(int channel) {
         FindVariable(VAR_TRACKNAME(c))->SetString(n.c_str());
         FindVariable(VAR_TRACKINSTR(c))->SetInt(FindVariable(VAR_TRACKINSTR(c + 1))->GetInt());
         FindVariable(VAR_TRACKCOLOR(c))->SetInt(GetTrackColor(c + 1));   // su color va con ella
+        FindVariable(VAR_TRACKMIDI(c))->SetInt(FindVariable(VAR_TRACKMIDI(c + 1))->GetInt());   // y su MIDI
     }
     // trk2als: y lo de su canal en el mezclador (volumen, bus, filtros)
     Mixer *mx = Mixer::GetInstance();
@@ -423,6 +440,7 @@ void Project::DeleteTrack(int channel) {
     FindVariable(VAR_TRACKNAME(SONG_CHANNEL_COUNT - 1))->SetString("");
     FindVariable(VAR_TRACKINSTR(SONG_CHANNEL_COUNT - 1))->SetInt(-1);
     FindVariable(VAR_TRACKCOLOR(SONG_CHANNEL_COUNT - 1))->SetInt(-1);
+    FindVariable(VAR_TRACKMIDI(SONG_CHANNEL_COUNT - 1))->SetInt(0);
 }
 
 bool Project::IsAudioChannel(int channel) {

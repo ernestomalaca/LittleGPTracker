@@ -55,6 +55,13 @@ Player::Player() {
     countInRequest_ = false;
     midiClockRunning_ = false;
     midiAnchor_ = 0;
+    midiAnchorOk_ = false;
+    liveCall_ = false;
+    memset(liveMidi_, 0, sizeof(liveMidi_));
+    for (int ch = 0; ch < SONG_CHANNEL_COUNT; ch++) {
+        for (int v = 0; v < VOICE_COUNT; v++) { midiOn_[ch][v] = -1; midiOnCh_[ch][v] = 0; }
+        midiLastNote_[ch] = -1; midiLastVel_[ch] = 0; midiSerial_[ch] = 0;
+    }
     countInRec_ = true;
     for (int i = 0; i < SONG_CHANNEL_COUNT; i++) { launched_[i] = -1; stopCell_[i] = -1; }
     sceneRow_ = scenePending_ = -1; sceneStart_ = 0;
@@ -270,6 +277,8 @@ void Player::Stop() {
     autoRecPending_ = false;
     countIn_ = false;
 
+    for (int i = 0; i < SONG_CHANNEL_COUNT; i++) midiAllOff(i, false);   // trk2als: MIDI externo: nada pegado
+    midiAnchorOk_ = false;
     if (midiClockRunning_) {   // trk2als: reloj MIDI: Stop (cuando se oye el final)
         static const unsigned char fc = 0xFC;
         MidiOut::Send(&fc, 1, midiLatency());
@@ -702,20 +711,11 @@ void Player::Update(Observable &o,I_ObservableData *d) {
         // trk2als: reloj MIDI hacia afuera: cada rebanada es 1/24 de negra (lo
         // que pide el reloj MIDI); sale cuando se oye (el retraso del audio).
         // En el primer pulso, Start
+        midiAnchorTick();   // (también para las notas del MIDI externo)
         if (MidiOut::ClockOn()) {
-            // la hora en que se oye esta rebanada: su muestra exacta + un
-            // ancla (reloj de pared - muestras) que se ajusta despacito, para
-            // que los pulsos salgan parejos aunque el audio se calcule a ratos
-            double sr = Audio::GetInstance()->GetSampleRate();
-            if (sr <= 0) sr = 44100;
-            double now = MidiOut::NowSec();
-            double S = g_renderedSamples / sr;
-            double est = now + midiLatency() - S;
-            if (!midiClockRunning_ || fabs(est - midiAnchor_) > 0.05) midiAnchor_ = est;
-            else midiAnchor_ += 0.1 * (est - midiAnchor_);
             static const unsigned char fa = 0xFA, f8 = 0xF8;
-            if (firstPlayCycle_) MidiOut::SendAt(&fa, 1, S + midiAnchor_);
-            MidiOut::SendAt(&f8, 1, S + midiAnchor_);
+            if (firstPlayCycle_) MidiOut::SendAt(&fa, 1, midiAt(0));
+            MidiOut::SendAt(&f8, 1, midiAt(0));
             midiClockRunning_ = true;
         }
 
@@ -751,6 +751,7 @@ void Player::Update(Observable &o,I_ObservableData *d) {
             }
         }
         fireTimed();   // trk2als: los golpes con nudge o subdivisiones
+        midiHousekeep();   // trk2als: MIDI externo: lo que ya no debe sonar
         sliceAtMs_ = System::GetInstance()->GetClock();
         updateAutomation();   // trk2als: las lanes de los clips
         sliceCount_++;
@@ -1371,12 +1372,19 @@ void Player::LiveNoteOn(int channel, I_Instrument *instr, int note, int vel) {
         liveAge_[channel][v] = ++liveClock_;
     }
     bool newInstrument = (v == 0) && (mixer_->GetLastInstrument(channel) != instr);
+    liveCall_ = true;   // trk2als: (enviar MIDI: sale ya, sin esperar al audio)
     startClipNote(channel, v, instr, (unsigned char)note, vel, newInstrument);
+    liveCall_ = false;
 }
 
 void Player::LiveNoteOff(int channel, int note) {
     if (!project_ || channel < 0 || channel >= SONG_CHANNEL_COUNT) return;
     note += project_->GetTranspose();
+    if (note >= 0 && note < 128 && liveMidi_[channel][note]) {   // trk2als: MIDI externo
+        unsigned char off[3] = {(unsigned char)(0x80 | (liveMidi_[channel][note] - 1)), (unsigned char)note, 0};
+        MidiOut::Send(off, 3, 0);
+        liveMidi_[channel][note] = 0;
+    }
     for (int v = 0; v < VOICE_COUNT; v++) {
         if (liveNote_[channel][v] != note) continue;
         liveNote_[channel][v] = -1;
@@ -1433,12 +1441,16 @@ void Player::fireTimed() {
             if (q[k].at > sliceCount_) { k++; continue; }
             TimedHit h = q[k];
             q.erase(q.begin() + k);
+            if (h.note == 0xFF && midiOn_[ch][h.voice] >= 0)   // trk2als: enviar MIDI: su note off
+                midiNoteOff(ch, h.voice, h.delay);
             if (h.note == 0xFF) {   // el final recorrido de una nota con nudge
                 if (h.voice == 0) mixer_->StopInstrument(ch);
                 else mixer_->StopVoice(ch, h.voice);
                 continue;
             }
             if (!h.instr) continue;
+            if (midiTrackCh(ch) >= 0)   // trk2als: enviar MIDI
+                midiNoteOn(ch, h.voice, midiTrackCh(ch), h.note, h.vel < 0 ? 100 : h.vel, h.delay);
             if (kitMiss(h.instr, h.note)) continue;
             if (h.voice == 0) {
                 // trk2als: las subdivisiones del acid se vuelven a tocar (no se deslizan)
@@ -1842,6 +1854,20 @@ void Player::playClipStep(int channel) {
 
 void Player::startClipNote(int channel, int voice, I_Instrument *instrument,
                            unsigned char note, int vel, bool newInstrument) {
+    {   // trk2als: enviar MIDI: la nota sale también por MIDI (y suena aquí)
+        int mch = midiTrackCh(channel);
+        if (mch >= 0) {
+            if (liveCall_) {   // tocada en el teclado: sale ya
+                if (liveMidi_[channel][note]) {
+                    unsigned char off[3] = {(unsigned char)(0x80 | (liveMidi_[channel][note] - 1)), note, 0};
+                    MidiOut::Send(off, 3, 0);
+                }
+                unsigned char on[3] = {(unsigned char)(0x90 | mch), note, (unsigned char)(vel < 1 ? 1 : vel > 127 ? 127 : vel)};
+                MidiOut::Send(on, 3, 0);
+                liveMidi_[channel][note] = (unsigned char)(mch + 1);
+            } else midiNoteOn(channel, voice, mch, note, vel, 0);
+        }
+    }
     // trk2als: una nota sin pad en un kit no hace nada (antes cortaba el golpe
     // que sonaba: un click chiquito en el bombo)
     if (kitMiss(instrument, note)) return;
@@ -1965,6 +1991,89 @@ int Player::ClipTickPos(int channel) {
 // lo que tarda en oírse lo que se calcula ahora (segundos)
 // trk2als: lo que tarda en oírse lo que se calcula ahora, para el MIDI que sale
 // (el de Link, sin su desfase a mano; RELOJOFS en config.xml, en ms, por si hace falta)
+// trk2als: la hora en que se oye esta rebanada: su muestra exacta + un ancla
+// (reloj de pared - muestras) que se ajusta despacito, para que el MIDI salga
+// parejo aunque el audio se calcule a ratos
+void Player::midiAnchorTick() {
+    double sr = Audio::GetInstance()->GetSampleRate();
+    if (sr <= 0) sr = 44100;
+    double now = MidiOut::NowSec();
+    double S = g_renderedSamples / sr;
+    double est = now + midiLatency() - S;
+    if (!midiAnchorOk_ || fabs(est - midiAnchor_) > 0.05) midiAnchor_ = est;
+    else midiAnchor_ += 0.1 * (est - midiAnchor_);
+    midiAnchorOk_ = true;
+}
+
+double Player::midiAt(int delaySamples) {
+    double sr = Audio::GetInstance()->GetSampleRate();
+    if (sr <= 0) sr = 44100;
+    if (!midiAnchorOk_) midiAnchorTick();
+    return (g_renderedSamples + (delaySamples > 0 ? delaySamples : 0)) / sr + midiAnchor_;
+}
+
+int Player::midiTrackCh(int channel) {
+    if (!project_) return -1;
+    return project_->GetTrackMidiOut(channel) - 1;
+}
+
+void Player::midiNoteOn(int channel, int voice, int mch, int note, int vel, int delay) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT || voice < 0 || voice >= VOICE_COUNT) return;
+    if (note < 0 || note > 127) return;
+    midiNoteOff(channel, voice, delay);   // (la voz que se reusa: su nota se suelta)
+    if (mixer_->IsChannelMuted(channel)) return;   // pista callada: no sale
+    if (mch < 0 || mch > 15) return;
+    if (vel < 1) vel = 1;
+    if (vel > 127) vel = 127;
+    unsigned char on[3] = {(unsigned char)(0x90 | mch), (unsigned char)note, (unsigned char)vel};
+    MidiOut::SendAt(on, 3, midiAt(delay));
+    midiOn_[channel][voice] = note;
+    midiOnCh_[channel][voice] = (unsigned char)(mch + 1);
+    midiLastNote_[channel] = note; midiLastVel_[channel] = vel; midiSerial_[channel]++;
+}
+
+void Player::midiNoteOff(int channel, int voice, int delay) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT || voice < 0 || voice >= VOICE_COUNT) return;
+    if (midiOn_[channel][voice] < 0) return;
+    unsigned char off[3] = {(unsigned char)(0x80 | (midiOnCh_[channel][voice] - 1)),
+                            (unsigned char)midiOn_[channel][voice], 0};
+    MidiOut::SendAt(off, 3, midiAt(delay));
+    midiOn_[channel][voice] = -1;
+    midiOnCh_[channel][voice] = 0;
+}
+
+// now: ya (al parar se manda cuando se oye el final, como el Stop del reloj)
+void Player::midiAllOff(int channel, bool now) {
+    for (int v = 0; v < VOICE_COUNT; v++) {
+        if (midiOn_[channel][v] < 0) continue;
+        unsigned char off[3] = {(unsigned char)(0x80 | (midiOnCh_[channel][v] - 1)),
+                                (unsigned char)midiOn_[channel][v], 0};
+        if (now) MidiOut::SendAt(off, 3, midiAt(0));
+        else MidiOut::Send(off, 3, midiLatency());
+        midiOn_[channel][v] = -1;
+        midiOnCh_[channel][v] = 0;
+    }
+}
+
+// cada rebanada: una pista callada, detenida o que ya no es MIDI externo
+// suelta sus notas (si no, se quedaban pegadas en el aparato)
+void Player::midiHousekeep() {
+    for (int ch = 0; ch < SONG_CHANNEL_COUNT; ch++) {
+        bool any = false;
+        for (int v = 0; v < VOICE_COUNT; v++) if (midiOn_[ch][v] >= 0) any = true;
+        if (!any) continue;
+        bool keep = mixer_->IsChannelPlaying(ch) && !mixer_->IsChannelMuted(ch);
+        if (keep && midiTrackCh(ch) < 0) keep = false;   // se le quitó enviar MIDI
+        if (!keep) midiAllOff(ch, true);
+    }
+}
+
+bool Player::MidiLastNote(int channel, int &note, int &vel, unsigned long &serial) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return false;
+    note = midiLastNote_[channel]; vel = midiLastVel_[channel]; serial = midiSerial_[channel];
+    return note >= 0;
+}
+
 double Player::midiLatency() {
     double l = linkLatency();
     if (project_) l -= project_->FindVariable(VAR_LINKOFS)->GetInt() / 1000.0;

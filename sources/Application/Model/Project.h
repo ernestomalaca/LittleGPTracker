@@ -36,6 +36,7 @@ enum TrackType { TT_TRACKER = 0, TT_AUDIO = 1, TT_MIDI = 2, TT_OFF = 3 }; // OFF
 #define VAR_TRACKNAME(ch) MAKE_FOURCC('T', 'N', 'M', '0' + (ch))
 #define VAR_TRACKINSTR(ch) MAKE_FOURCC('T', 'I', 'N', '0' + (ch))
 #define VAR_TRACKCOLOR(ch) MAKE_FOURCC('T', 'C', 'L', '0' + (ch))   // trk2als: el color viaja con la pista
+#define VAR_TRACKMIDI(ch) MAKE_FOURCC('T', 'M', 'O', '0' + (ch))    // trk2als: manda sus notas por MIDI: 0 no, 1..16 el canal
 
 #define PROJECT_NUMBER "1"
 #define PROJECT_RELEASE "6"
@@ -89,6 +90,9 @@ public:
   int GetTrackInstrument(int channel);
   // trk2als: cuál de los 8 colores tiene la pista (va con ella al borrar otras)
   int GetTrackColor(int channel);
+  // trk2als: enviar MIDI: el canal (1..16) por el que la pista manda sus notas, o 0
+  int GetTrackMidiOut(int channel);
+  void SetTrackMidiOut(int channel, int midiChannel);
   int AddTrack(TrackType type);      // canal nuevo, o -1 si ya hay 8
   void DeleteTrack(int channel);     // con sus chains, phrases e instrumentos que nadie más usa
   void Trigger();

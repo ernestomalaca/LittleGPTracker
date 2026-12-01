@@ -130,6 +130,9 @@ public:
 	// velocity; suena parado o con la canción andando
 	void LiveNoteOn(int channel, I_Instrument *instr, int note, int vel) ;
 	void LiveNoteOff(int channel, int note) ;
+	// trk2als: MIDI externo: la última nota que salió de esa pista (para su
+	// pantalla); 'serial' cambia con cada nota nueva
+	bool MidiLastNote(int channel, int &note, int &vel, unsigned long &serial) ;
 	// trk2als: para capturar lo tocado (R2): dónde va la canción (en pasos,
 	// con fracción) y, si la pista toca un clip MIDI, cuál y en qué paso
 	bool CapturePos(int channel, double &songStep, int &clip, double &clipStep) ;
@@ -310,6 +313,22 @@ private:
 	double midiLatency() ;   // trk2als: el retraso del MIDI que sale (el del audio)
 	bool midiClockRunning_ ; // trk2als: el reloj MIDI mandó Start
 	double midiAnchor_ ;     // trk2als: hora de pared menos muestras (para los pulsos)
+	bool midiAnchorOk_ ;
+	void midiAnchorTick() ;          // cada rebanada
+	double midiAt(int delaySamples) ; // la hora en que se oye la muestra de ahora + delay
+	// trk2als: MIDI externo: las notas de los clips que siguen prendidas (por
+	// voz) y las del teclado (por nota); el canal de cada una + 1 (0 = apagada)
+	int midiOn_[SONG_CHANNEL_COUNT][VOICE_COUNT] ;
+	unsigned char midiOnCh_[SONG_CHANNEL_COUNT][VOICE_COUNT] ;
+	unsigned char liveMidi_[SONG_CHANNEL_COUNT][128] ;
+	int midiLastNote_[SONG_CHANNEL_COUNT], midiLastVel_[SONG_CHANNEL_COUNT] ;
+	unsigned long midiSerial_[SONG_CHANNEL_COUNT] ;
+	bool liveCall_ ;
+	int midiTrackCh(int channel) ;   // enviar MIDI: el canal (0..15) de esa pista, o -1
+	void midiNoteOn(int channel, int voice, int mch, int note, int vel, int delay) ;
+	void midiNoteOff(int channel, int voice, int delay) ;
+	void midiAllOff(int channel, bool now) ;
+	void midiHousekeep() ;
 	void linkStart() ;
 	bool linkSlice(class SyncMaster *sync) ;
 	bool linkWait_ ;
