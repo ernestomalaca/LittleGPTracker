@@ -64,6 +64,12 @@ void SampleInstrument::SetChannelSync(int channel, bool sync) {
 	if (channel>=0 && channel<SONG_CHANNEL_COUNT) syncRequest_[channel]=sync ;
 }
 
+static bool endedRequest_[SONG_CHANNEL_COUNT] ;   // trk2als (ver SetChannelEnded)
+static bool acidSlideNext_[SONG_CHANNEL_COUNT] ;  // trk2als: lo que decidió Start para el acid
+void SampleInstrument::SetChannelEnded(int channel, bool ended) {
+	if (channel>=0 && channel<SONG_CHANNEL_COUNT) endedRequest_[channel]=ended ;
+}
+
 SampleInstrumentLoopMode SampleInstrument::effectiveLoopMode(renderParams *rp) {
 	if (rp->forceSync_) return SILM_LOOPSYNC ;
 	if (rp->simpler_) return (SampleInstrumentLoopMode)rp->simplerLoop_ ;
@@ -481,13 +487,17 @@ bool SampleInstrument::Start(int channel, unsigned char midinote, int flags) {
                  (rp->stopsSinceStart_==2 && sliceClock_-rp->stopSlice_<=1 &&
                   System::GetInstance()->GetClock()-rp->stopMs_<=60) ;
      rp->stopsSinceStart_=0 ;
-     // trk2als: acid: encimada con la que sonaba = slide (como la 303)
-     rp->acidSlide_=wasSounding && legato ;
+     // trk2als: acid: solo la nota ENCIMADA con la que sonaba se desliza (como
+     // la 303); las pegadas (una acaba donde empieza la otra) vuelven a disparar
+     if (channel>=0 && channel<SONG_CHANNEL_COUNT) {
+         acidSlideNext_[channel]=wasSounding && legato && !endedRequest_[channel] ;
+         endedRequest_[channel]=false ;
+     }
      rp->acidHeld_=false ;
      {
          static int dbgG = -1 ;
          if (dbgG < 0) dbgG = getenv("DBGTAIL") ? 1 : 0 ;
-         if (dbgG && channel<SONG_CHANNEL_COUNT) fprintf(stderr,"[DIAG] glide: sonaba=%d legato=%d\n",(int)wasSounding,(int)legato) ;
+         if (dbgG && channel<SONG_CHANNEL_COUNT) fprintf(stderr,"[DIAG] glide: sonaba=%d legato=%d acid=%d\n",(int)wasSounding,(int)legato,(int)acidSlideNext_[channel]) ;
      }
      // trk2als: con 2 voces, la nota que sonaba sigue como cola (su release,
      // o completa en trigger) en vez de cortarse; con glide no: se desliza
@@ -2495,8 +2505,9 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 	if (rp->synthTrig_) {
 		rp->synthTrig_=false ;
 		int n=int(floorf(rp->synthNote_+0.5f)) ;
-		bool accent=rp->modVel_*127.0f>=99.5f ;   // como la 303: velocity de 100 para arriba
-		if (rp->acidSlide_ && acid_->Note()>=0) {
+		bool accent=rp->modVel_*127.0f>=100.5f ;   // como la 303: arriba de 100 (100 es la de siempre)
+		bool sl=rp->acidSlide_ && acid_->Note()>=0 ;
+		if (sl) {
 			acid_->Slide(n,accent) ;
 			// se desliza: el volumen sigue entero (sin volver a entrar desde 0)
 			rp->envStage_=2 ;
@@ -2504,7 +2515,7 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 			rp->envClock_=0 ;
 		} else acid_->Trigger(n,accent) ;
 		rp->acidHeld_=true ;
-		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[ACID] %s nota %d acento %d\n",rp->acidSlide_?"slide":"nota",n,(int)accent) ;
+		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[ACID] %s %d acento %d\n",sl?"slide":"nota",n,(int)accent) ;
 	}
 	if (rp->acidHeld_ && rp->envStage_>=3) {   // se soltó la nota
 		acid_->Release() ;
@@ -3213,6 +3224,7 @@ bool SampleInstrument::startSimpler(renderParams *rp,int channel,unsigned char n
 		case SM_SYNTH:   // trk2als: el sinte: el "sample" lo va escribiendo él (nunca se acaba)
 			rp->synthNote_=float(note)+offset ;
 			rp->synthTrig_=true ;
+			rp->acidSlide_=(channel>=0 && channel<SONG_CHANNEL_COUNT) ? acidSlideNext_[channel] : false ;
 			rp->modEnvMs_=0 ;
 			rp->modVel_=100.0f/127.0f ;   // (si trae otra, llega con I_CMD_MVEL)
 			rp->modGainPrev_=-1 ;

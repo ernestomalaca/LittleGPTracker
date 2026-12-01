@@ -1772,10 +1772,16 @@ void Player::playClipStep(int channel) {
         // rebanada le quita la voz a la anterior (también en el mismo paso)
         if (nv <= 1) v = 0;
         // lo pendiente de esa voz desde aquí ya no va
+        bool endsHere = false;   // trk2als: la anterior acaba justo donde empieza esta (pegadas)
         for (size_t j = 0; j < q.size();) {
-            if (q[j].voice == v && q[j].at >= startSlice) q.erase(q.begin() + j);
-            else j++;
+            if (q[j].voice == v && q[j].at >= startSlice) {
+                if (q[j].note == 0xFF && q[j].at == startSlice) endsHere = true;
+                q.erase(q.begin() + j);
+            } else j++;
         }
+        // trk2als: pegadas, no encimadas: el acid vuelve a disparar en vez de
+        // deslizarse (el glide las sigue tomando como legato, igual que antes)
+        if (v == 0) SampleInstrument::SetChannelEnded(mixer_->Phys(channel), endsHere);
         bool newInstrument = (v == 0) && (mixer_->GetLastInstrument(channel) != instrument);
         for (int h = 0; h < n.rat; h++) {
             double at = start + span * h / n.rat;
