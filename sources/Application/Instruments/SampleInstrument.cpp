@@ -66,6 +66,9 @@ void SampleInstrument::SetChannelSync(int channel, bool sync) {
 
 static bool endedRequest_[SONG_CHANNEL_COUNT] ;   // trk2als (ver SetChannelEnded)
 static bool acidSlideNext_[SONG_CHANNEL_COUNT] ;  // trk2als: lo que decidió Start para el acid
+static float acidPeak_[SONG_CHANNEL_COUNT] ;      // trk2als: cuánto sonaba el acid al final del último bloque
+static float acidEnv_[SONG_CHANNEL_COUNT] ;       // y la envolvente de Chancho entonces
+static unsigned long acidMs_[SONG_CHANNEL_COUNT] ; // y cuándo
 void SampleInstrument::SetChannelEnded(int channel, bool ended) {
 	if (channel>=0 && channel<SONG_CHANNEL_COUNT) endedRequest_[channel]=ended ;
 }
@@ -2502,19 +2505,26 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 	acid_->Set(mac[0],mac[1],mac[2],GetSimpler(SIP_S_ADEC)/100.0f,GetSimpler(SIP_S_AACC)/100.0f,
 	           GetSimpler(SIP_S_ASLD)/100.0f,GetSimpler(SIP_S_AWAV)) ;
 	float note=rp->synthNote_+rp->modNote_ ;
+	unsigned long nowMs=System::GetInstance()->GetClock() ;
+	if (!rp->synthTrig_) acidEnv_[channel]=rp->envLevel_ ;   // (al disparar ya volvió a 0)
 	if (rp->synthTrig_) {
 		rp->synthTrig_=false ;
 		int n=int(floorf(rp->synthNote_+0.5f)) ;
+		// lo que se oía justo antes (si la voz dejó de sonar hace rato: nada)
+		float was=(nowMs-acidMs_[channel]<40) ? acidPeak_[channel]*acidEnv_[channel] : 0.0f ;
 		bool accent=rp->modVel_*127.0f>=100.5f ;   // como la 303: arriba de 100 (100 es la de siempre)
 		bool sl=rp->acidSlide_ && acid_->Note()>=0 ;
 		if (sl) acid_->Slide(n,accent) ;
 		else acid_->Trigger(n,accent) ;
-		// el volumen sigue entero (sin volver a entrar desde 0): la entrada y
-		// la caída son las de la 303 (con su anticlicks). Antes, en cada nota
-		// la envolvente de Chancho bajaba a 0 y subía en 1.5 ms: un click
-		rp->envStage_=2 ;
-		rp->envLevel_=1.0f ;
-		rp->envClock_=0 ;
+		// sonando: el volumen sigue entero (sin volver a entrar desde 0; antes,
+		// en cada nota la envolvente de Chancho bajaba a 0 y subía en 1.5 ms: un
+		// click). Desde el silencio, sí entra en 1.5 ms: la 303 arranca la onda
+		// de golpe y eso también es un click
+		if (sl || was>0.01f) {
+			rp->envStage_=2 ;
+			rp->envLevel_=1.0f ;
+			rp->envClock_=0 ;
+		}
 		rp->acidHeld_=true ;
 		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[ACID] %s %d acento %d\n",sl?"slide":"nota",n,(int)accent) ;
 	}
@@ -2535,6 +2545,12 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 				warpOut_[i*ch]=short(float(warpOut_[i*ch])*g) ;
 			}
 		rp->modGainPrev_=g1 ;
+	}
+	{   // cuánto suena al final del bloque (para la siguiente nota)
+		int pk=0 ;
+		for (int i=(size>64?size-64:0);i<size;i++) { int a=abs((int)warpOut_[i*ch]) ; if (a>pk) pk=a ; }
+		acidPeak_[channel]=pk/32768.0f ;
+		acidMs_[channel]=nowMs ;
 	}
 	for (int i=0;i<size;i++) for (int c=1;c<ch;c++) warpOut_[i*ch+c]=warpOut_[i*ch] ;
 	for (int c=0;c<ch;c++) {
