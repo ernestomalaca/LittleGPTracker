@@ -3242,6 +3242,10 @@ std::string SongView::blockState() {
 static int lpSurf_ = 0;   // trk2als: Launchpads conectados (sus luces: al final del archivo)
 static int lpMode_ = 0;   // 0 = Session, 1 = Mixer
 static int lpSub_ = 0;    // en la Mixer: 0 volumen, 1 eco, 2 rev, 3 stop, 4 mute, 5 solo
+// "toque de primera" (como el Push): un botón de modo que se mantiene y se usa
+// regresa al soltarlo a donde estaba; tocado y soltado, se queda
+struct LpHold { int btn, prev; unsigned long t; bool used; };
+static LpHold lpHoldMode_ = {-1, 0, 0, false}, lpHoldSub_ = {-1, 0, 0, false};
 
 static unsigned char trackColors[8][3] = {   // tema Lavanda
     {0xE6, 0xC0, 0x7A}, {0xE8, 0xA0, 0x7E}, {0x8F, 0xA0, 0xF0}, {0xB7, 0xA4, 0xF0}, {0xE2, 0x8D, 0xB8}, {0x7F, 0xC9, 0x8E}, {0x74, 0xC2, 0xC8}, {0xB2, 0xD5, 0x8A}};
@@ -3567,12 +3571,10 @@ void SongView::drawBlockGrid() {
     if (lpSurf_ > 0 && trackCount > 0) {
         int nt = trackCount < 8 ? trackCount : 8, nr = rows < 8 ? rows : 8;
         GUIColor ring(0xF0, 0x7A, 0x1E);
-        if (lpMode_ == 1 && lpSub_ < 3)   // faders: lo que tiene son las pistas
+        if (lpMode_ == 1)   // Mixer: lo que tiene son las pistas
             FrameRect(X0 - 6, HY - 6, nt * COLW - GAP + 12, HH + 12, ring, 6, 3);
-        else {
-            if (lpMode_ == 1 && nr > 7) nr = 7;   // stop / mute / solo: la fila de abajo es de la pista
+        else
             FrameRect(X0 - 6, GY - 6, nt * COLW - GAP + 12, nr * ROWH - GAP + 12, ring, 6, 3);
-        }
     }
 
     // abajo: el aviso de lo que acaba de pasar, en lugar de los medidores
@@ -3741,7 +3743,7 @@ void SongView::LaunchpadTick() {
     const int WHITE = lpRGB(12, 12, 12);
     bool mixer = (lpMode_ == 1);
     bool faders = mixer && lpSub_ < 3;
-    int clipRows = !mixer ? 8 : faders ? 0 : 7;
+    int clipRows = mixer ? 0 : 8;
     for (int r = 0; r < clipRows; r++) {   // los clips (Session, o arriba en stop / mute / solo)
         int row = offset + r;
         if (row >= SONG_ROW_COUNT) continue;
@@ -3777,14 +3779,16 @@ void SongView::LaunchpadTick() {
                 int lv = lpLevel(lpSub_, c);
                 int col = lpRGB(trackColors[tci][0] / 4, trackColors[tci][1] / 4, trackColors[tci][2] / 4);
                 for (int l = 1; l <= lv; l++) want[l * 10 + (c + 1)] = col;
-            } else {        // la fila de abajo: la pista
-                int led = 10 + (c + 1);
+            } else {        // stop / mute / solo: toda la columna es el botón de la pista
+                int dim = lpRGB(int(trackColors[tci][0] / 4 * 0.3f), int(trackColors[tci][1] / 4 * 0.3f), int(trackColors[tci][2] / 4 * 0.3f));
+                int v = dim;
                 if (lpSub_ == 3) {   // stop: rojo si suena (parpadea si ya se va a detener)
                     bool playing = player->IsRunning() && player->IsChannelPlaying(c);
                     bool stopping = playing && player->GetQueueingMode(c) == QM_PHRASESTOP;
-                    want[led] = !playing ? WHITE : (stopping && !blink) ? WHITE : lpRGB(63, 4, 4);
-                } else if (lpSub_ == 4) want[led] = player->IsChannelMuted(c) ? lpRGB(63, 40, 0) : WHITE;
-                else want[led] = soloed_[c] ? lpRGB(0, 24, 63) : WHITE;
+                    if (playing && !(stopping && !blink)) v = lpRGB(63, 4, 4);
+                } else if (lpSub_ == 4) { if (player->IsChannelMuted(c)) v = lpRGB(63, 40, 0); }
+                else if (soloed_[c]) v = lpRGB(0, 24, 63);
+                for (int l = 1; l <= 8; l++) want[l * 10 + (c + 1)] = v;
             }
         }
         for (int k = 0; k < 6; k++) want[lpSubLed_[k]] = (k == lpSub_) ? lpRGB(63, 22, 0) : WHITE;
@@ -3813,41 +3817,55 @@ void SongView::LaunchpadTick() {
     if (k > 1) lpSysex(body, k);
 }
 
-// solo en el Launchpad: varias pistas a la vez (como Live); la última que
-// se quita regresa los mutes de antes
+// solo en el Launchpad: como B + Start en Chancho, una pista a la vez. Otra
+// pista: el solo se pasa a esa; la misma: se quita (regresan los mutes de antes)
 void SongView::lpSolo(int c) {
     UIController *ui = UIController::GetInstance();
-    Player *player = Player::GetInstance();
-    bool any = false;
+    bool was = soloed_[c], any = false;
     for (int i = 0; i < SONG_CHANNEL_COUNT; i++) any |= soloed_[i];
-    if (!any) {
+    if (any) ui->SwitchSoloMode(c, c, false);   // primero se quita el que había
+    for (int i = 0; i < SONG_CHANNEL_COUNT; i++) soloed_[i] = false;
+    if (!was) {
         ui->SwitchSoloMode(c, c, true);
         soloed_[c] = true;
-    } else if (!soloed_[c]) {
-        soloed_[c] = true;
-        player->SetChannelMute(c, false);
-    } else {
-        soloed_[c] = false;
-        bool left = false;
-        for (int i = 0; i < SONG_CHANNEL_COUNT; i++) left |= soloed_[i];
-        if (left) player->SetChannelMute(c, true);
-        else ui->SwitchSoloMode(c, c, false);
     }
-    any = false;
-    for (int i = 0; i < SONG_CHANNEL_COUNT; i++) any |= soloed_[i];
-    viewMode_ = any ? VM_SOLOON : VM_NORMAL;
+    if (viewMode_ == VM_SOLOON) viewMode_ = VM_NORMAL;   // (fijo, como al soltar B)
+}
+
+static std::string lpModeText() {
+    return lpMode_ == 0 ? std::string("Launchpad: Session") : std::string("Launchpad: Mixer, ") + lpSubName_[lpSub_];
 }
 
 bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2) {
     unsigned char hi = status & 0xF0;
-    if (!viewData_ || !viewData_->project_ || d2 == 0) return false;   // (soltar: nada)
+    if (!viewData_ || !viewData_->project_) return false;
+    unsigned long now = System::GetInstance()->GetClock();
+    if (hi == 0x80 || d2 == 0) {   // soltar: solo importa el toque de primera
+        int key = (hi == 0xB0 ? 1000 : 0) + d1;
+        bool changed = false;
+        if (key == lpHoldMode_.btn) {
+            if (lpHoldMode_.used || now - lpHoldMode_.t >= 400) { lpMode_ = lpHoldMode_.prev; changed = true; }
+            lpHoldMode_.btn = -1;
+        }
+        if (key == lpHoldSub_.btn) {
+            if (lpHoldSub_.used || now - lpHoldSub_.t >= 400) { lpSub_ = lpHoldSub_.prev; changed = true; }
+            lpHoldSub_.btn = -1;
+        }
+        if (changed) { SetNotification(lpModeText().c_str()); isDirty_ = true; }
+        return changed;
+    }
+    {   // otro botón mientras se mantiene uno de modo: ese ya se usó
+        int key = (hi == 0xB0 ? 1000 : 0) + d1;
+        if (lpHoldMode_.btn >= 0 && key != lpHoldMode_.btn) lpHoldMode_.used = true;
+        if (lpHoldSub_.btn >= 0 && key != lpHoldSub_.btn) lpHoldSub_.used = true;
+    }
     Project *project = viewData_->project_;
     Player *player = Player::GetInstance();
     int offset = viewData_->songOffset_;
     bool mixer = (lpMode_ == 1);
     bool faders = mixer && lpSub_ < 3;
     if (hi == 0xB0) {   // los de arriba
-        if ((d1 == 104 || d1 == 105) && !faders) {   // ▲ ▼: las escenas (la pantalla las sigue)
+        if ((d1 == 104 || d1 == 105) && !mixer) {   // ▲ ▼: las escenas (la pantalla las sigue)
             int o = offset + (d1 == 104 ? -1 : 1);
             int maxO = lpMaxOffset();
             if (o < 0) o = 0;
@@ -3861,12 +3879,11 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
                 viewData_->songY_ = abs - o;
                 clampRows();
             }
-        } else if (d1 == 108 && mixer) {
-            lpMode_ = 0;
-            View::SetNotification("Launchpad: Session");
-        } else if (d1 == 111 && !mixer) {
-            lpMode_ = 1;
-            View::SetNotification((std::string("Launchpad: Mixer, ") + lpSubName_[lpSub_]).c_str());
+        } else if ((d1 == 108 && mixer) || (d1 == 111 && !mixer)) {
+            LpHold h = {1000 + d1, lpMode_, now, false};
+            lpHoldMode_ = h;
+            lpMode_ = (d1 == 111);
+            SetNotification(lpModeText().c_str());
         } else if (d1 == 109 || d1 == 110) {
             View::SetNotification("Launchpad: User viene después");
         }
@@ -3880,8 +3897,10 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         if (col == 9) {   // botón redondo: qué hace la rejilla
             for (int k = 0; k < 6; k++)
                 if (lpSubLed_[k] == d1 && k != lpSub_) {
+                    LpHold h = {d1, lpSub_, now, false};
+                    lpHoldSub_ = h;
                     lpSub_ = k;
-                    View::SetNotification((std::string("Launchpad: Mixer, ") + lpSubName_[k]).c_str());
+                    SetNotification(lpModeText().c_str());
                 }
             isDirty_ = true;
             return true;
@@ -3895,13 +3914,12 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             isDirty_ = true;
             return true;
         }
-        if (r == 7) {   // la fila de abajo: la pista
-            if (lpSub_ == 3) player->StopTrack(c);
-            else if (lpSub_ == 4) UIController::GetInstance()->ToggleMute(c, c);
-            else lpSolo(c);
-            isDirty_ = true;
-            return true;
-        }
+        // stop / mute / solo: cualquier pad de la columna
+        if (lpSub_ == 3) player->StopTrack(c);
+        else if (lpSub_ == 4) UIController::GetInstance()->ToggleMute(c, c);
+        else lpSolo(c);
+        isDirty_ = true;
+        return true;
     }
     int row = offset + r;
     if (row >= SONG_ROW_COUNT) return false;
