@@ -281,7 +281,7 @@ void Player::Stop() {
     midiAnchorOk_ = false;
     if (midiClockRunning_) {   // trk2als: reloj MIDI: Stop (cuando se oye el final)
         static const unsigned char fc = 0xFC;
-        MidiOut::Send(&fc, 1, midiLatency());
+        MidiOut::Send(&fc, 1, midiLatency(), MidiOut::TO_ALL);
         midiClockRunning_ = false;
     }
     SyncMaster::GetInstance()->Stop();
@@ -714,8 +714,8 @@ void Player::Update(Observable &o,I_ObservableData *d) {
         midiAnchorTick();   // (también para las notas del MIDI externo)
         if (MidiOut::ClockOn()) {
             static const unsigned char fa = 0xFA, f8 = 0xF8;
-            if (firstPlayCycle_) MidiOut::SendAt(&fa, 1, midiAt(0));
-            MidiOut::SendAt(&f8, 1, midiAt(0));
+            if (firstPlayCycle_) MidiOut::SendAt(&fa, 1, midiAt(0), MidiOut::TO_ALL);
+            MidiOut::SendAt(&f8, 1, midiAt(0), MidiOut::TO_ALL);
             midiClockRunning_ = true;
         }
 

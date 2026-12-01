@@ -31,6 +31,9 @@ public:
 	static void Connected(std::vector<std::string> &names) ;   // los que están ahora
 	// (cada cuadro) se escogió solo el primero que se conectó: true y su nombre
 	static bool TakeAutoPick(std::string &name) ;
+	// trk2als: lo que llega de la superficie de control (Launchpad): aparte,
+	// sin pasar por MIDI in
+	static bool PopSurface(MidiKeyEvent &e) ;
 	enum { EVENT_CODE = 0x4D49 } ;    // SDL_USEREVENT: hay MIDI en la cola
 	// para el hilo
 	void run() ;

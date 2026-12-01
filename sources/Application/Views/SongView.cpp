@@ -14,6 +14,7 @@
 #include "System/Console/Trace.h"
 #include "System/System/System.h"
 #include "Application/Utils/Latin1.h"
+#include "Application/Player/MidiOut.h"
 #include "Application/Views/ModalDialogs/MessageBox.h"
 #include "Application/Views/ModalDialogs/TrackTypeDialog.h"
 #include "Application/Views/ModalDialogs/PresetDialog.h"
@@ -3624,3 +3625,165 @@ void SongView::LaunchPurged() {
 }
 
 void SongView::LaunchNotify(const char *msg) { View::SetNotification(msg); isDirty_ = true; }
+
+/******************************************************
+ trk2als: Launchpad MK2 como superficie de control (modo Session): la
+ rejilla son las celdas que se ven (columnas = pistas, filas = escenas), los
+ botones redondos de la derecha lanzan la escena y ▲ ▼ recorren las escenas
+ (la pantalla las sigue). Las luces se mandan en RGB (SysEx), solo las que
+ cambian
+ ******************************************************/
+
+static int lpSent_[112];   // lo que tiene cada luz (r<<12 | g<<6 | b; -1 = no se sabe)
+static int lpSurf_ = 0;
+
+static int lpRGB(int r, int g, int b) {
+    r = r < 0 ? 0 : r > 63 ? 63 : r; g = g < 0 ? 0 : g > 63 ? 63 : g; b = b < 0 ? 0 : b > 63 ? 63 : b;
+    return (r << 12) | (g << 6) | b;
+}
+
+static void lpSysex(const unsigned char *body, int n) {
+    unsigned char m[400];
+    static const unsigned char hdr[6] = {0xF0, 0x00, 0x20, 0x29, 0x02, 0x18};
+    if (n + 7 > (int)sizeof(m)) return;
+    memcpy(m, hdr, 6);
+    memcpy(m + 6, body, n);
+    m[6 + n] = 0xF7;
+    MidiOut::Send(m, 7 + n, 0, MidiOut::TO_SURFACE);
+}
+
+// hasta dónde se puede bajar (como clampRows: la última escena con algo, y una más)
+int SongView::lpMaxOffset() {
+    const int rows = View::songRowCount_;
+    Project *project = viewData_->project_;
+    int last = -1;
+    for (int r = SONG_ROW_COUNT - 1; r >= 0 && last < 0; r--)
+        for (int i = 0; i < SONG_CHANNEL_COUNT; i++)
+            if (project->TrackExists(i) && viewData_->song_->data_[i + SONG_CHANNEL_COUNT * r] != 0xFF) { last = r; break; }
+    int maxRow = last + 1;
+    if (maxRow < rows - 1) maxRow = rows - 1;
+    if (maxRow > SONG_ROW_COUNT - 1) maxRow = SONG_ROW_COUNT - 1;
+    int m = maxRow - rows + 1;
+    return m < 0 ? 0 : m;
+}
+
+void SongView::LaunchpadTick() {
+    loadTrackColors();
+    int n = MidiOut::SurfaceCount();
+    if (n != lpSurf_) {   // se conectó (o se fue): modo Session y todo apagado
+        lpSurf_ = n;
+        for (int i = 0; i < 112; i++) lpSent_[i] = -1;
+        if (n > 0) {
+            static const unsigned char layout[2] = {0x22, 0x00}, off[2] = {0x0E, 0x00};
+            lpSysex(layout, 2);
+            lpSysex(off, 2);
+            for (int i = 0; i < 112; i++) lpSent_[i] = 0;
+        }
+    }
+    if (n <= 0 || !viewData_ || !viewData_->project_) return;
+    Project *project = viewData_->project_;
+    Player *player = Player::GetInstance();
+    int want[112];
+    for (int i = 0; i < 112; i++) want[i] = 0;
+    int offset = viewData_->songOffset_;
+    bool blink = queueBlink();
+    const int GREEN = lpRGB(4, 63, 12);
+    for (int r = 0; r < 8; r++) {
+        int row = offset + r;
+        if (row >= SONG_ROW_COUNT) continue;
+        bool rowHas = false, rowPlay = false, rowQueued = false;
+        for (int c = 0; c < 8 && c < SONG_CHANNEL_COUNT; c++) {
+            if (!project->TrackExists(c)) continue;
+            int led = (8 - r) * 10 + (c + 1);
+            unsigned char d = viewData_->song_->data_[c + SONG_CHANNEL_COUNT * row];
+            QueueingMode q = player->GetQueueingMode(c);
+            bool playing = player->IsRunning() && player->IsChannelPlaying(c) &&
+                           viewData_->currentPlayChain_[c] != 0xFF && viewData_->songPlayPos_[c] == row;
+            bool queued = player->IsRunning() && q != QM_NONE && player->GetQueuePosition(c) == row &&
+                          q != QM_PHRASESTOP && q != QM_CHAINSTOP;
+            int tci = project->GetTrackColor(c);
+            float f = player->IsChannelMuted(c) ? 0.12f : 0.45f;
+            int dim = lpRGB(int(trackColors[tci][0] / 4 * f), int(trackColors[tci][1] / 4 * f), int(trackColors[tci][2] / 4 * f));
+            if (d != 0xFF) rowHas = true;
+            if (playing) { want[led] = GREEN; rowPlay = true; }
+            else if (queued) { want[led] = blink ? GREEN : dim; rowQueued = true; }
+            else if (d != 0xFF) want[led] = dim;
+        }
+        int sled = (8 - r) * 10 + 9;
+        if (rowQueued) want[sled] = blink ? GREEN : lpRGB(12, 12, 12);
+        else if (rowPlay) want[sled] = GREEN;
+        else if (rowHas) want[sled] = lpRGB(12, 12, 12);
+    }
+    if (offset > 0) want[104] = lpRGB(24, 24, 24);                          // ▲
+    if (offset < lpMaxOffset()) want[105] = lpRGB(24, 24, 24);             // ▼
+    want[108] = lpRGB(63, 22, 0);                                           // Session (el modo)
+    // lo que cambió, en un solo SysEx (hasta 80 luces por mensaje)
+    unsigned char body[1 + 4 * 80];
+    int k = 0;
+    body[k++] = 0x0B;
+    for (int i = 11; i < 112; i++) {
+        if (want[i] == lpSent_[i]) continue;
+        if (i % 10 == 0 && i < 100) continue;   // (no hay luces en 10, 20...)
+        if (i > 89 && i < 104) continue;
+        body[k++] = (unsigned char)i;
+        body[k++] = (unsigned char)((want[i] >> 12) & 63);
+        body[k++] = (unsigned char)((want[i] >> 6) & 63);
+        body[k++] = (unsigned char)(want[i] & 63);
+        lpSent_[i] = want[i];
+        if (k >= 1 + 4 * 80) { lpSysex(body, k); k = 0; body[k++] = 0x0B; }
+    }
+    if (k > 1) lpSysex(body, k);
+}
+
+bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2) {
+    unsigned char hi = status & 0xF0;
+    if (!viewData_ || !viewData_->project_ || d2 == 0) return false;   // (soltar: nada)
+    Project *project = viewData_->project_;
+    Player *player = Player::GetInstance();
+    int offset = viewData_->songOffset_;
+    if (hi == 0xB0) {   // los de arriba
+        if (d1 == 104 || d1 == 105) {   // ▲ ▼: las escenas (la pantalla las sigue)
+            int o = offset + (d1 == 104 ? -1 : 1);
+            int maxO = lpMaxOffset();
+            if (o < 0) o = 0;
+            if (o > maxO) o = maxO;
+            if (o != offset) {   // el cursor se queda en su escena si sigue a la vista
+                int rows = View::songRowCount_;
+                int abs = viewData_->songY_ + offset;
+                if (abs < o) abs = o;
+                if (abs > o + rows - 1) abs = o + rows - 1;
+                viewData_->songOffset_ = o;
+                viewData_->songY_ = abs - o;
+                clampRows();
+            }
+        } else if (d1 == 109 || d1 == 110 || d1 == 111) {
+            View::SetNotification(d1 == 111 ? "Launchpad: la Mixer viene después" : "Launchpad: User viene después");
+        }
+        isDirty_ = true;
+        return true;
+    }
+    if (hi != 0x90) return false;
+    int r = 8 - d1 / 10, col = d1 % 10;
+    if (r < 0 || r > 7 || col < 1 || col > 9) return false;
+    int row = offset + r;
+    if (row >= SONG_ROW_COUNT) return false;
+    if (col == 9) {   // botón redondo de la derecha: la escena
+        viewData_->chainRow_ = 0;
+        player->LaunchScene(row);
+        sceneLaunched();
+        isDirty_ = true;
+        return true;
+    }
+    int c = col - 1;
+    if (!project->TrackExists(c)) return false;
+    // el cursor de Chancho va a esa celda (si se ve)
+    headerMode_ = false;
+    rowMode_ = false;
+    viewData_->songX_ = c;
+    if (r < View::songRowCount_) viewData_->songY_ = r;
+    int ci = c + SONG_CHANNEL_COUNT * row;
+    if (viewData_->song_->data_[ci] != 0xFF) player->LaunchClip(c, row);
+    else if (!viewData_->song_->noStop_[ci]) player->StopTrack(c, row);
+    isDirty_ = true;
+    return true;
+}

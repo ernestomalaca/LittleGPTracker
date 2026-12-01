@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <stdio.h>
 
 static int clockOn_ = -1 ;   // -1 = aún no se lee del config
 
@@ -33,7 +34,8 @@ void MidiOut::SetClockOn(bool on) {
 
 namespace {
 
-struct Msg { unsigned long long due ; unsigned char b[3] ; int n ; } ;
+struct Msg { unsigned long long due ; unsigned char b[400] ; int n ; int to ; } ;
+volatile int surfaces_=0 ;
 pthread_mutex_t lock_=PTHREAD_MUTEX_INITIALIZER ;
 pthread_cond_t cond_ ;
 std::deque<Msg> q_ ;
@@ -45,7 +47,7 @@ unsigned long long nowUs() {
 	return (unsigned long long)ts.tv_sec*1000000ULL+ts.tv_nsec/1000 ;
 }
 
-struct Port { std::string path ; int fd ; } ;
+struct Port { std::string path ; int fd ; bool surface ; } ;
 
 void *outThread(void *) {
 	std::vector<Port> ports ;
@@ -64,6 +66,7 @@ void *outThread(void *) {
 			}
 			// para probar sin aparatos: TRK_MIDI_OUT = una fifo
 			if (getenv("TRK_MIDI_OUT")) found.push_back(getenv("TRK_MIDI_OUT")) ;
+			if (getenv("TRK_LP_OUT")) found.push_back(getenv("TRK_LP_OUT")) ;
 			for (size_t i=0;i<found.size();i++) {
 				bool open_=false ;
 				for (size_t k=0;k<ports.size();k++) if (ports[k].path==found[i]) open_=true ;
@@ -73,9 +76,11 @@ void *outThread(void *) {
 				Port p ;
 				p.path=found[i] ;
 				p.fd=fd ;
+				p.surface=MidiOut::IsSurface(found[i].c_str()) ;
 				ports.push_back(p) ;
-				Trace::Log("MIDI","salida: %s",found[i].c_str()) ;
+				Trace::Log("MIDI","salida: %s%s",found[i].c_str(),p.surface?" (Launchpad)":"") ;
 			}
+			{ int s=0 ; for (size_t k=0;k<ports.size();k++) if (ports[k].surface) s++ ; surfaces_=s ; }
 			pthread_mutex_lock(&lock_) ;
 			continue ;
 		}
@@ -93,6 +98,7 @@ void *outThread(void *) {
 		q_.pop_front() ;
 		pthread_mutex_unlock(&lock_) ;
 		for (size_t k=0;k<ports.size();) {
+			if ((m.to==MidiOut::TO_DEVICES && ports[k].surface) || (m.to==MidiOut::TO_SURFACE && !ports[k].surface)) { k++ ; continue ; }
 			int r=write(ports[k].fd,m.b,m.n) ;
 			if (r<0 && errno!=EAGAIN && errno!=EINTR) {   // se desconectó
 				Trace::Log("MIDI","salida cerrada: %s",ports[k].path.c_str()) ;
@@ -102,6 +108,7 @@ void *outThread(void *) {
 			}
 			k++ ;
 		}
+		{ int s=0 ; for (size_t k=0;k<ports.size();k++) if (ports[k].surface) s++ ; surfaces_=s ; }
 		pthread_mutex_lock(&lock_) ;
 	}
 	return 0 ;
@@ -122,15 +129,18 @@ void MidiOut::Start() {
 
 double MidiOut::NowSec() { return nowUs()/1e6 ; }
 
-void MidiOut::Send(const unsigned char *b,int n,double delaySecs) {
+void MidiOut::Send(const unsigned char *b,int n,double delaySecs,int to) {
 	if (delaySecs<0) delaySecs=0 ;
-	SendAt(b,n,NowSec()+delaySecs) ;
+	SendAt(b,n,NowSec()+delaySecs,to) ;
 }
 
-void MidiOut::SendAt(const unsigned char *b,int n,double atSecs) {
-	if (!started_ || n<1 || n>3) return ;
+int MidiOut::SurfaceCount() { return surfaces_ ; }
+
+void MidiOut::SendAt(const unsigned char *b,int n,double atSecs,int to) {
+	if (!started_ || n<1 || n>(int)sizeof(((Msg *)0)->b)) return ;
 	Msg m ;
 	m.n=n ;
+	m.to=to ;
 	memcpy(m.b,b,n) ;
 	m.due=atSecs>0 ? (unsigned long long)(atSecs*1e6) : 0 ;
 	pthread_mutex_lock(&lock_) ;
@@ -144,11 +154,35 @@ void MidiOut::SendAt(const unsigned char *b,int n,double atSecs) {
 	pthread_mutex_unlock(&lock_) ;
 }
 
+bool MidiOut::IsSurface(const char *path) {
+	if (!path) return false ;
+	const char *e1=getenv("TRK_LP"), *e2=getenv("TRK_LP_OUT") ;
+	if ((e1 && !strcmp(e1,path)) || (e2 && !strcmp(e2,path))) return true ;
+	int card=-1, d=-1 ;
+	if (sscanf(path,"/dev/snd/midiC%dD%d",&card,&d)!=2) return false ;
+	char p[64], b[64] ;
+	const char *files[2]={"usbid","id"} ;
+	for (int k=0;k<2;k++) {
+		snprintf(p,sizeof(p),"/proc/asound/card%d/%s",card,files[k]) ;
+		int fd=open(p,O_RDONLY) ;
+		if (fd<0) continue ;
+		int n=read(fd,b,sizeof(b)-1) ;
+		close(fd) ;
+		if (n<=0) continue ;
+		b[n]=0 ;
+		if (k==0 && !strncasecmp(b,"1235:0069",9)) return true ;   // Launchpad MK2
+		if (k==1 && (strcasestr(b,"launchpad") || !strncasecmp(b,"MK2",3))) return true ;
+	}
+	return false ;
+}
+
 #else
 
 void MidiOut::Start() {}
-void MidiOut::Send(const unsigned char *,int,double) {}
-void MidiOut::SendAt(const unsigned char *,int,double) {}
+void MidiOut::Send(const unsigned char *,int,double,int) {}
+void MidiOut::SendAt(const unsigned char *,int,double,int) {}
+bool MidiOut::IsSurface(const char *) { return false ; }
+int MidiOut::SurfaceCount() { return 0 ; }
 double MidiOut::NowSec() { return 0 ; }
 
 #endif

@@ -1,6 +1,7 @@
 #include "MidiKeys.h"
 #include "System/Console/Trace.h"
 #include "Application/Model/Config.h"
+#include "MidiOut.h"
 
 #if defined(__linux__)
 #include <pthread.h>
@@ -57,6 +58,8 @@ void MidiKeys::Start() {
 // los nombres de los controladores que se han conectado (solo crece)
 static std::vector<std::string> names_ ;
 static std::vector<int> open_ ;          // los que están conectados ahora (índices)
+static bool surface_[256] ;              // ese aparato es una superficie de control (Launchpad)
+static std::deque<MidiKeyEvent> surfQ_ ; // lo que llega de ella
 static std::string input_ ;              // MIDI in: de cuál se escucha ("" = aún nadie)
 static bool inputLoaded_ = false, autoPick_ = false ;
 
@@ -88,6 +91,7 @@ void MidiKeys::Connected(std::vector<std::string> &names) {
 	names.clear() ;
 	pthread_mutex_lock(&qLock) ;
 	for (size_t k = 0; k < open_.size(); k++) {
+		if (surface_[open_[k]]) continue ;   // (el Launchpad no es MIDI in)
 		const std::string &n = names_[open_[k]] ;
 		bool dup = false ;
 		for (size_t j = 0; j < names.size(); j++) if (names[j] == n) dup = true ;
@@ -110,7 +114,7 @@ bool MidiKeys::TakeAutoPick(std::string &name) {
 static void portOpened(int dev) {
 	pthread_mutex_lock(&qLock) ;
 	open_.push_back(dev) ;
-	if (input_.empty() && dev >= 0 && dev < (int)names_.size()) { input_ = names_[dev] ; autoPick_ = true ; }
+	if (input_.empty() && dev >= 0 && dev < (int)names_.size() && !surface_[dev]) { input_ = names_[dev] ; autoPick_ = true ; }
 	pthread_mutex_unlock(&qLock) ;
 }
 static void portClosed(int dev) {
@@ -165,9 +169,13 @@ void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2, un
 	e.dev = dev ;
 	bool tell = false ;
 	pthread_mutex_lock(&qLock) ;
+	if (surface_[dev]) {   // la superficie de control: a su fila
+		if (surfQ_.size() < 256) surfQ_.push_back(e) ;
+	} else {
 	// MIDI in: solo el aparato escogido
 	if (dev >= names_.size() || names_[dev] != input_) { pthread_mutex_unlock(&qLock) ; return ; }
 	if (queue_.size() < 512) queue_.push_back(e) ;
+	}
 	if (!told_) { told_ = true ; tell = true ; }
 	pthread_mutex_unlock(&qLock) ;
 #ifdef SDL2
@@ -185,7 +193,16 @@ bool MidiKeys::Pop(MidiKeyEvent &e) {
 	pthread_mutex_lock(&qLock) ;
 	bool any = !queue_.empty() ;
 	if (any) { e = queue_.front() ; queue_.pop_front() ; }
-	else told_ = false ;   // vacía: el próximo mensaje vuelve a avisar
+	else if (surfQ_.empty()) told_ = false ;   // vacías: el próximo mensaje vuelve a avisar
+	pthread_mutex_unlock(&qLock) ;
+	return any ;
+}
+
+bool MidiKeys::PopSurface(MidiKeyEvent &e) {
+	pthread_mutex_lock(&qLock) ;
+	bool any = !surfQ_.empty() ;
+	if (any) { e = surfQ_.front() ; surfQ_.pop_front() ; }
+	else if (queue_.empty()) told_ = false ;
 	pthread_mutex_unlock(&qLock) ;
 	return any ;
 }
@@ -226,6 +243,12 @@ void MidiKeys::run() {
 					mp.path = p ;
 					mp.fd = fd ;
 					mp.dev = devIndex(p) ;
+					{
+						bool s = MidiOut::IsSurface(p.c_str()) ;
+						pthread_mutex_lock(&qLock) ;
+						surface_[mp.dev] = s ;
+						pthread_mutex_unlock(&qLock) ;
+					}
 					mp.run = 0 ;
 					mp.need = mp.have = 0 ;
 					mp.sysex = false ;
@@ -301,5 +324,6 @@ std::string MidiKeys::Input() { return "" ; }
 void MidiKeys::SetInput(const std::string &) {}
 void MidiKeys::Connected(std::vector<std::string> &n) { n.clear() ; }
 bool MidiKeys::TakeAutoPick(std::string &) { return false ; }
+bool MidiKeys::PopSurface(MidiKeyEvent &) { return false ; }
 
 #endif

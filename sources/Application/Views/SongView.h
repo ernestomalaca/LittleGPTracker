@@ -140,6 +140,11 @@ class SongView : public View, public LaunchHost {
     void openMidiPick();
 public:
     void OnMidiSend(bool ok, int value);
+    // trk2als: el Launchpad MK2 (superficie de control): sus luces (cada
+    // cuadro) y sus botones
+    void LaunchpadTick();
+    bool LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2);
+    int lpMaxOffset();
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync
     unsigned char freeClip(); // .primer instrumento que no usa ninguna phrase ni pista de audio

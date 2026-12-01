@@ -47,8 +47,19 @@ void AppWindow::DispatchMidi() {
     MidiKeyEvent e;
     AppWindow *w = instance;
     if (!w || !w->_viewData || !w->_viewData->project_) {
+        while (MidiKeys::PopSurface(e)) {}
         while (MidiKeys::GetInstance()->Pop(e)) {}
         return;
+    }
+    {   // trk2als: el Launchpad (superficie de control): sus botones
+        bool any = false;
+        while (MidiKeys::PopSurface(e))
+            if (w->_songView && w->_songView->LaunchpadEvent(e.status, e.d1, e.d2)) any = true;
+        if (any && w->_currentView) {
+            w->_currentView->SetDirty(true);
+            w->_isDirty = true;
+            if (!w->_overlayOn) w->Redraw();
+        }
     }
     ViewData *d = w->_viewData;
     Project *project = d->project_;
@@ -1151,6 +1162,7 @@ void AppWindow::onUpdate() {
             _isDirty = true;
         }
     }
+    if (_songView) _songView->LaunchpadTick();   // trk2als: las luces del Launchpad
     {   // trk2als: MIDI in: sin nada escogido, el primero que se conectó
         std::string mi;
         if (MidiKeys::TakeAutoPick(mi) && _currentView) {
