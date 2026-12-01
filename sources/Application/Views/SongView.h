@@ -145,6 +145,7 @@ public:
     void LaunchpadTick();
     bool LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2);
     int lpMaxOffset();
+    void lpSolo(int c);
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync
     unsigned char freeClip(); // .primer instrumento que no usa ninguna phrase ni pista de audio
