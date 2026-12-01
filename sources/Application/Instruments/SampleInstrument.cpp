@@ -2507,13 +2507,14 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 		int n=int(floorf(rp->synthNote_+0.5f)) ;
 		bool accent=rp->modVel_*127.0f>=100.5f ;   // como la 303: arriba de 100 (100 es la de siempre)
 		bool sl=rp->acidSlide_ && acid_->Note()>=0 ;
-		if (sl) {
-			acid_->Slide(n,accent) ;
-			// se desliza: el volumen sigue entero (sin volver a entrar desde 0)
-			rp->envStage_=2 ;
-			rp->envLevel_=1.0f ;
-			rp->envClock_=0 ;
-		} else acid_->Trigger(n,accent) ;
+		if (sl) acid_->Slide(n,accent) ;
+		else acid_->Trigger(n,accent) ;
+		// el volumen sigue entero (sin volver a entrar desde 0): la entrada y
+		// la caída son las de la 303 (con su anticlicks). Antes, en cada nota
+		// la envolvente de Chancho bajaba a 0 y subía en 1.5 ms: un click
+		rp->envStage_=2 ;
+		rp->envLevel_=1.0f ;
+		rp->envClock_=0 ;
 		rp->acidHeld_=true ;
 		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[ACID] %s %d acento %d\n",sl?"slide":"nota",n,(int)accent) ;
 	}
