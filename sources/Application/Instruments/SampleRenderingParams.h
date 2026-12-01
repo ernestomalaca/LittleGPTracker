@@ -65,6 +65,8 @@ struct renderParams {
     bool gate_ ;             // false: la nota suena completa aunque se suelte
     float synthNote_ ;       // trk2als: sinte: la nota (con transposición y desafinación)
     bool synthTrig_ ;        // sinte: nota nueva, hay que dispararlo
+    bool acidSlide_ ;        // trk2als: acid: la nota nueva se encimó con la anterior (se desliza)
+    bool acidHeld_ ;         // trk2als: acid: la 303 tiene la nota (falta soltarla)
     float modEnvMs_ ;        // trk2als: MOD: ms desde que empezó la nota (ENV 2)
     float modVel_ ;          // la velocity de la nota (0..1)
     float modMacro_[3] ;     // lo que se les suma a las macros (0..1)

@@ -48,8 +48,13 @@ MIFILES := \
 MUTABLE := $(PWD)/../sources/Externals/mutable
 SendFx.o PlaitsVoice.o $(MIFILES): CXXFLAGS += -std=gnu++11 -O2 -DTEST -include cstdio -include cmath -I$(MUTABLE) -Wno-unused -Wno-sign-compare
 
+# trk2als: el acid del sinte (Open303, de Robin Schmidt, MIT): siempre optimizado
+OPEN303 := $(PWD)/../sources/Externals/open303
+AcidVoice.o o303_all.o: CXXFLAGS += -O2 -I$(OPEN303)/DSPCode -Wno-unused -Wno-sign-compare -Wno-unused-variable -Wno-unused-but-set-variable
+
 COMMONDIRS := \
 	../sources/Externals/mutable/unidades \
+	../sources/Externals/open303 \
 	../sources/System/Console \
 	../sources/System/io \
 	../sources/Services/Midi \
@@ -297,7 +302,7 @@ COMMONFILES := \
 	AudioOut.o \
 	DummyAudioOut.o PlayerChannel.o AudioFileStreamer.o \
 	MixBus.o \
-	MixerService.o SendBus.o SendFx.o PlayerMixer.o PlaitsVoice.o $(MIFILES) MidiKeys.o MidiCapture.o SysVolume.o MidiMap.o MidiOut.o \
+	MixerService.o SendBus.o SendFx.o PlayerMixer.o PlaitsVoice.o $(MIFILES) MidiKeys.o MidiCapture.o SysVolume.o MidiMap.o MidiOut.o AcidVoice.o o303_all.o \
 	Service.o ServiceRegistry.o SubService.o \
 	Variable.o VariableContainer.o WatchedVariable.o \
 	SoundFontPreset.o SoundFontManager.o SoundFontSample.o \

@@ -121,6 +121,12 @@ enum SampleInstrumentLoopMode {
 #define SIP_S_SPATCH MAKE_FOURCC('S', 'Y', 'P', 'A')   // trk2als: dx: el patch (0..95); se elige en el navegador (Sintes / DX)
 #define SIP_S_SDET MAKE_FOURCC('S', 'Y', 'D', 'E')   // trk2als: dx: DESAFINA (0..100 = 0..50 ct, dos voces)
 #define SIP_S_SCOLOR MAKE_FOURCC('S', 'Y', 'C', 'O')
+// trk2als: el acid (la 303): DECAY, ACENTO, SLIDE (0..100) y ONDA (0 sierra, 1 cuadrada);
+// CORTE, RESO y ENV son las tres macros (SHARM, STIMB, SMORPH)
+#define SIP_S_ADEC MAKE_FOURCC('S', 'Y', 'A', 'D')
+#define SIP_S_AACC MAKE_FOURCC('S', 'Y', 'A', 'A')
+#define SIP_S_ASLD MAKE_FOURCC('S', 'Y', 'A', 'S')
+#define SIP_S_AWAV MAKE_FOURCC('S', 'Y', 'A', 'W')
 // trk2als: MOD del sinte: cuatro fuentes (0 LFO 1, 1 LFO 2, 2 ENV 2, 3 velocity),
 // cada una con su forma, su ritmo, su destino y cuánto (-100..100). En el ENV 2
 // la forma es el ataque y el ritmo la caída; la velocity solo destino y cuánto
@@ -411,6 +417,7 @@ private:
 	   void applyLive(renderParams *rp) ;     // trk2als
 	   // trk2als: warp complex; deja size cuadros estirados en warpOut_
 	   void renderComplex(int channel,renderParams *rp,int size) ;
+	   void renderAcid(int channel,renderParams *rp,int size,int ch) ;   // trk2als: el acid (la 303)
 	   void renderSynth(int channel,renderParams *rp,int size,int ch) ;   // trk2als: el sinte, a warpOut_
 	   void synthMods(renderParams *rp,int size) ;   // trk2als: MOD: lo que mueven las fuentes en este bloque
    public:
@@ -437,7 +444,7 @@ private:
 	   // trk2als: Sampler en slice: una rebanada a la vez (la nueva roba la voz)
 	   // cuántas notas a la vez (las que se enciman en el clip): slice 1; lo
 	   // demás, lo que diga VOCES (1 = mono: la nueva reemplaza, y con glide)
-	   int MaxVoices() { if (IsKit()) return 4 ; if (IsSliceMono()) return 1 ;
+	   int MaxVoices() { if (IsKit()) return 4 ; if (IsSliceMono() || IsAcid()) return 1 ;
 	                     int n=GetSimpler(SIP_S_POLY) ; return n<1?1:(n>4?4:n) ; }
 	   bool IsSliceMono() { return !IsKit() && !IsZoned() && GetSimpler(SIP_S_INIT) && GetSimpler(SIP_S_MODE)==SM_SLICE ; }
 	   // trk2als: la próxima nota (one-shot) empieza aquí y no en el inicio:
@@ -447,6 +454,9 @@ private:
 	   // trk2als: kit de batería. Cada zona es un pad (una tecla) que suena
 	   // completo; los golpes se reparten en las 5 voces del canal
 	   bool IsKit() { return GetSimpler(SIP_S_KIT)!=0 && (IsZoned() || ZoneCount()==0) ; }
+	   // trk2als: el sinte con el motor acid (la 303: una sola, monofónica)
+	   bool IsAcid() ;
+	   class AcidVoice *acid_ ;
 	   void MakeEmptyKit() ;   // trk2als: un kit nuevo, sin pads
 	   int KitBase() ;         // la nota del primer pad de los 16 (36 = C1, como en Live)
 	   std::string PadName(int note) ;   // nombre corto del sample del pad, o ""

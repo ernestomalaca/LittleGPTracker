@@ -75,6 +75,7 @@ private:
 #include "Application/Instruments/MidiInstrument.h"
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/PlaitsVoice.h"
+#include "Application/Instruments/AcidVoice.h"
 #include "Application/Instruments/Sticks.h"
 #include "Application/Model/Mixer.h"
 #include <strings.h>
@@ -510,7 +511,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	envEdit_=false ; filtEdit_=false ;
 	synthEdit_=false ; synthBox_=SIP_S_STIMB ;
 	outEdit_=false ; outBox_=SIP_S_VOL ;
-	modEdit_=false ; modSrc_=0 ; modBox_=0 ; modDrawAt_=0 ;
+	modEdit_=false ; modSrc_=0 ; builtAcid_=-1 ; modBox_=0 ; modDrawAt_=0 ;
 	for (int k=0;k<4;k++) stickShown_[k]=0 ;
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
@@ -840,6 +841,8 @@ void InstrumentView::fillSampleParameters() {
 			if (pg<0 || pg>=pageCount_) pg=0 ;
 			const char *pn=pageName_[pg] ;
 			bool fpage=!strcmp(pn,"FILTRO") ;
+			// trk2als: el acid tiene otras cajas: si cambia el motor, se rehacen
+			builtAcid_=(mode==SM_SYNTH && !sfMode_) ? (instrument->GetSimpler(SIP_S_SENG)==PlaitsVoice::ACID ? 1 : 0) : -1 ;
 			// la curva de arriba: la del filtro en FILTRO, la de volumen en lo demás
 			if (instrument->GetSimpler(SIP_S_ETAB)!=(fpage?1:0))
 				instrument->FindVariable(SIP_S_ETAB)->SetInt(fpage?1:0) ;
@@ -871,6 +874,18 @@ void InstrumentView::fillSampleParameters() {
 				v=instrument->FindVariable(SIP_S_SMORPH) ;
 				ADD(new UIIntVarField(GAT(3),*v,"MORPH: %d",0,100,1,10)) ;
 				}
+				if (instrument->GetSimpler(SIP_S_SENG)==PlaitsVoice::ACID) {
+					// trk2als: el acid (la 303) trae su envolvente: DECAY ·
+					// ACENTO · SLIDE · ONDA en vez del ADSR (y sin COLOR)
+					v=instrument->FindVariable(SIP_S_ADEC) ;
+					ADD(new UIIntVarField(GAT(4),*v,"DECAY: %d",0,100,1,10)) ;
+					v=instrument->FindVariable(SIP_S_AACC) ;
+					ADD(new UIIntVarField(GAT(5),*v,"ACENTO: %d",0,100,1,10)) ;
+					v=instrument->FindVariable(SIP_S_ASLD) ;
+					ADD(new UIIntVarField(GAT(6),*v,"SLIDE: %d",0,100,1,10)) ;
+					v=instrument->FindVariable(SIP_S_AWAV) ;
+					ADD(new UIIntVarField(GAT(7),*v,"ONDA: %s",0,1,1,1)) ;
+				} else {
 				v=instrument->FindVariable(SIP_S_ATK) ;
 				ADD(new UIIntVarField(GAT(4),*v,"ATTACK: %dms",0,5000,5,100)) ;
 				v=instrument->FindVariable(SIP_S_DEC) ;
@@ -881,6 +896,7 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIIntVarField(GAT(7),*v,"RELEASE: %dms",0,10000,10,100)) ;
 				v=instrument->FindVariable(SIP_S_SCOLOR) ;   // la envolvente también cierra el brillo
 				ADD(new UIIntVarField(GAT(8),*v,"COLOR: %d%%",0,100,1,10)) ;
+				}
 				// (lo de salida, MODO y guardar: en MÁS)
 			} else if (!strcmp(pn,"MOD") && !sfMode_ && mode==SM_SYNTH) {
 				// trk2als: MOD: la fuente elegida (L / R en su dibujo): FORMA ·
@@ -937,8 +953,10 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIIntVarField(GAT(1),*v,"PAN: %+d",-50,50,1,10)) ;
 				v=instrument->FindVariable(SIP_S_TRANSP) ;
 				ADD(new UIIntVarField(GAT(2),*v,"TRANSP: %+dst",-48,48,1,12)) ;
-				v=instrument->FindVariable(SIP_S_POLY) ;
-				ADD(new UIVoicesField(GAT(3),*v,*instrument->FindVariable(SIP_S_GLIDE))) ;
+				if (instrument->GetSimpler(SIP_S_SENG)!=PlaitsVoice::ACID) {   // (el acid es mono: su SLIDE es el glide)
+					v=instrument->FindVariable(SIP_S_POLY) ;
+					ADD(new UIVoicesField(GAT(3),*v,*instrument->FindVariable(SIP_S_GLIDE))) ;
+				}
 				// (sin MODO: un sinte se queda sinte; para un Sampler, otro preset)
 				ADD(new UIIntVarField(GAT(4),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
 			} else if (!strcmp(pn,"SAMPLER")) {
@@ -1992,6 +2010,22 @@ void InstrumentView::DrawView() {
 	// trk2als: MOD: la caja CANTIDAD es la celda del destino que se ve; si
 	// DESTINO cambió (en el dibujo o en las cajas), se rehacen las cajas para
 	// que apunte a la celda nueva (las variables de MOD no avisan al cambiar)
+	// trk2als: se cambió de motor a acid (o de acid a otro): sus cajas son otras
+	if (isSynth() && gridMode_ && builtAcid_>=0 && current_) {
+		int acidNow=((SampleInstrument *)current_)->GetSimpler(SIP_S_SENG)==PlaitsVoice::ACID ? 1 : 0 ;
+		static bool rebuildingAcid=false ;
+		if (acidNow!=builtAcid_ && !rebuildingAcid) {
+			rebuildingAcid=true ;
+			FourCC foc=focusID(*this) ;
+			onInstrumentChange() ;
+			IteratorPtr<UIField> it2(GetIterator()) ;
+			for (it2->Begin();!it2->IsDone();it2->Next()) {
+				UIField &f=it2->CurrentItem() ;
+				if (!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==foc) { SetFocus(&f) ; break ; }
+			}
+			rebuildingAcid=false ;
+		}
+	}
 	if (isSynth() && gridMode_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"MOD")) {
 		SampleInstrument *si=(SampleInstrument *)current_ ;
 		int k=modSrc_ ;
@@ -2259,7 +2293,7 @@ void InstrumentView::drawGrid() {
 		for (int k=0;k<colN;k++) {
 			const char *pn=pageName_[colPg[k]] ;
 			if (colKd[k]==2) nm[k]="SINTE" ;
-			else if (colKd[k]==3) nm[k]="ENV VOLUMEN" ;
+			else if (colKd[k]==3) nm[k]=isAcidSynth()?"303":"ENV VOLUMEN" ;
 			else if (colKd[k]==4) nm[k]="MÁS" ;
 			else if (colKd[k]==5) nm[k]="MOD" ;
 			else if (colKd[k]==6) nm[k]="PALANCAS" ;
@@ -2760,7 +2794,8 @@ void InstrumentView::drawWaveformBody() {
 	// trk2als: el sinte no tiene sample: sus envolventes (volumen en SINTE,
 	// la del corte en FILTRO) se dibujan solas, en su propia escala de tiempo
 	if (isSynth() && gridMode_ && envEdit_) {
-		drawSynthEnv(si,X,Y,W,H,envFilter_) ;
+		if (!envFilter_ && isAcidSynth()) drawAcidEnv(si,X,Y,W,H) ;   // trk2als: el acid
+		else drawSynthEnv(si,X,Y,W,H,envFilter_) ;
 		return ;
 	}
 	if (isSynth() && gridMode_ && outEdit_) {
@@ -3491,6 +3526,10 @@ FourCC InstrumentView::envID(int part) {
 	static const FourCC amp[4]={SIP_S_ATK,SIP_S_DEC,SIP_S_SUS,SIP_S_REL} ;
 	static const FourCC flt[4]={SIP_S_FATK,SIP_S_FDEC,SIP_S_FSUS,SIP_S_FREL} ;
 	if (part<0) part=0 ;
+	if (!envFilter_ && isAcidSynth()) {   // trk2als: el acid: DECAY · ACENTO · SLIDE · ONDA
+		static const FourCC acid[4]={SIP_S_ADEC,SIP_S_AACC,SIP_S_ASLD,SIP_S_AWAV} ;
+		return acid[part>3?3:part] ;
+	}
 	if (part==4 && !envFilter_ && isSynth()) return SIP_S_SCOLOR ;   // el sinte: COLOR, la quinta parte
 	if (part>3) part=3 ;
 	return envFilter_?flt[part]:amp[part] ;
@@ -3728,7 +3767,7 @@ bool InstrumentView::processEnvEdit(unsigned short mask,bool pressed) {
 		if (pageTap_ && mask==0) {
 			envSel_+=pageTap_ ;
 			if (envSel_<0) envSel_=0 ;
-			int last=(!envFilter_ && isSynth())?4:3 ;   // (el sinte: después del release, COLOR)
+			int last=(!envFilter_ && isSynth() && !isAcidSynth())?4:3 ;   // (el sinte: después del release, COLOR; el acid: cuatro)
 			if (envSel_>last) envSel_=last ;
 			pageTap_=0 ;
 			envAudition() ;
@@ -3739,6 +3778,34 @@ bool InstrumentView::processEnvEdit(unsigned short mask,bool pressed) {
 	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
 	isDirty_=true ;
 	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; isDirty_=true ; return true ; }   // play / stop, como en todas las pantallas
+	// trk2als: el acid: L / R eligen (DECAY, ACENTO, SLIDE, ONDA) y las flechas
+	// lo mueven (con A, fino); la ONDA cambia de sierra a cuadrada
+	if (!envFilter_ && isAcidSynth()) {
+		if (envSel_>3) envSel_=3 ;
+		if (mask&(EPBM_LEFT|EPBM_RIGHT|EPBM_UP|EPBM_DOWN)) {
+			FourCC id=envID(envSel_) ;
+			Variable *v=si->FindVariable(id) ;
+			int cur=v->GetInt() ;
+			int dir=(mask&(EPBM_RIGHT|EPBM_UP))?1:-1 ;
+			int nv ;
+			if (id==SIP_S_AWAV) nv=dir>0?1:0 ;
+			else {
+				nv=cur+dir*((mask&EPBM_A)?1:(drawRep_<4?2:6)) ;
+				if (nv<0) nv=0 ;
+				if (nv>100) nv=100 ;
+			}
+			if (nv!=cur) {
+				v->SetInt(nv) ;
+				drawCapture(id,cur) ;
+				char msg[32] ;
+				if (id==SIP_S_AWAV) snprintf(msg,sizeof(msg),"onda %s",nv?"cuadrada":"sierra") ;
+				else snprintf(msg,sizeof(msg),"%s %d",id==SIP_S_ADEC?"decay":id==SIP_S_AACC?"acento":"slide",nv) ;
+				View::SetNotification(msg) ;
+				envAudition() ;
+			}
+		}
+		return true ;
+	}
 	// (aquí no hay B + L / B + R: L y R ya eligen la parte y A la mueve)
 	// como en la onda y el filtro: las flechas mueven lo que se ve (el tiempo
 	// de la parte elegida); A + arriba / abajo le da forma (el sustain)
@@ -4733,14 +4800,22 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	if (eng<0) eng=0 ;
 	if (eng>=PlaitsVoice::ENGINES) eng=PlaitsVoice::ENGINES-1 ;
 	int pa=boxValue(si,SIP_S_SPATCH) ;
+	if (eng==PlaitsVoice::ACID) pa=1000+boxValue(si,SIP_S_ADEC)*2+boxValue(si,SIP_S_AWAV) ;   // (el acid: lo que cambia su onda)
 	if (key[0]!=eng || key[1]!=hr || key[2]!=tb || key[3]!=mo || key[4]!=pa || buf.empty()) {
 		if (key[0]!=eng || !scope) { delete scope ; scope=new PlaitsVoice() ; }   // motor nuevo: desde limpio
 		key[0]=eng ; key[1]=hr ; key[2]=tb ; key[3]=mo ; key[4]=pa ;
-		scope->SetDxPatch(pa) ;
+		if (eng!=PlaitsVoice::ACID) scope->SetDxPatch(pa) ;
 		buf.assign(SKIP+N,0) ;
+		if (eng==PlaitsVoice::ACID) {   // trk2als: el acid: su propia 303
+			AcidVoice av ;
+			av.Set(hr/100.0f,tb/100.0f,mo/100.0f,si->GetSimpler(SIP_S_ADEC)/100.0f,0.5f,0.1f,si->GetSimpler(SIP_S_AWAV)) ;
+			av.Trigger(36,false) ;
+			av.Render(36.0f,&buf[0],SKIP+N,1) ;
+		} else {
 		scope->Trigger() ;
 		scope->SetGate(true) ;   // (el dx: con la nota apretada)
 		scope->Render(36.0f,eng,hr/100.0f,tb/100.0f,mo/100.0f,&buf[0],SKIP+N,1) ;
+		}
 	}
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
 	const short *d=&buf[SKIP] ;
@@ -4850,7 +4925,8 @@ std::string InstrumentView::StickNameOf(SampleInstrument *si,FourCC id) {
 		{SIP_S_ATK,"ATTACK"},{SIP_S_DEC,"DECAY"},{SIP_S_SUS,"SUSTAIN"},{SIP_S_REL,"RELEASE"},
 		{SIP_S_FATK,"F ATTACK"},{SIP_S_FDEC,"F DECAY"},{SIP_S_FSUS,"F SUSTAIN"},{SIP_S_FREL,"F RELEASE"},
 		{SIP_S_SCOLOR,"COLOR"},{SIP_S_SDET,"DESAFINA"},{SIP_S_VOL,"VOLUMEN"},{SIP_S_PAN,"PAN"},
-		{SIP_S_GLIDE,"GLIDE"},{SIP_S_TRANSP,"TRANSP"}
+		{SIP_S_GLIDE,"GLIDE"},{SIP_S_TRANSP,"TRANSP"},
+		{SIP_S_ADEC,"DECAY"},{SIP_S_AACC,"ACENTO"},{SIP_S_ASLD,"SLIDE"},{SIP_S_AWAV,"ONDA"}   // trk2als: el acid
 	} ;
 	for (size_t i=0;i<sizeof(names)/sizeof(names[0]);i++) if (names[i].id==id) return names[i].n ;
 	return "" ;
@@ -4865,6 +4941,7 @@ std::string InstrumentView::stickParamValue(SampleInstrument *si,FourCC id,int v
 		else snprintf(b,sizeof(b),"%dHz",v) ;
 	} else if (id==(FourCC)SIP_S_SHARM && (eng==0 || eng==10 || eng==11)) snprintf(b,sizeof(b),"%dct",(v+1)/2) ;
 	else if (id==(FourCC)SIP_S_SDET) snprintf(b,sizeof(b),"%dct",(v+1)/2) ;
+	else if (id==(FourCC)SIP_S_AWAV) snprintf(b,sizeof(b),"%s",v?"cuadrada":"sierra") ;
 	else if (id==(FourCC)SIP_S_SMORPH && eng==11) snprintf(b,sizeof(b),"%s",PlaitsVoice::ChipShapeName(v)) ;
 	else if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1 || id==(FourCC)SIP_S_FQ || id==(FourCC)SIP_S_SCOLOR) snprintf(b,sizeof(b),"%d%%",v) ;
 	else if (id==(FourCC)SIP_S_ATK || id==(FourCC)SIP_S_DEC || id==(FourCC)SIP_S_REL || id==(FourCC)SIP_S_FATK ||
@@ -5328,6 +5405,52 @@ void InstrumentView::drawStickPad(int x,int y,int s,const char *yn,const char *y
 // detrás. La escala de tiempo se elige de una lista fija (medio segundo,
 // uno, dos...) para que no brinque con cada flechazo; la nota se suelta
 // antes del final para que quepa el release
+// trk2als: el sinte tiene el motor acid (la 303)
+bool InstrumentView::isAcidSynth() {
+	if (!isSynth() || !current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	return ((SampleInstrument *)current_)->GetSimpler(SIP_S_SENG)==PlaitsVoice::ACID ;
+}
+
+// trk2als: el acid, su segundo dibujo: cómo baja la envolvente del corte de
+// una nota normal (DECAY) y, tenue, la de una nota acentuada (corta y más
+// alta, según ACENTO); a la derecha, la ONDA. Lo elegido (L / R) se marca abajo
+void InstrumentView::drawAcidEnv(SampleInstrument *si,int X,int Y,int W,int H) {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor cc=TrackColor(viewData_->songX_), dim=Mix(bg,fg,35) ;
+	float dec=200.0f*powf(10.0f,si->GetSimpler(SIP_S_ADEC)/100.0f) ;   // ms (como la 303)
+	float acc=si->GetSimpler(SIP_S_AACC)/100.0f ;
+	const float span=2400.0f ;   // ms a lo ancho
+	int top=Y+14, hh=H-40 ;
+	int WW=W*3/4 ;
+	std::vector<int> ys, ya ;
+	for (int x=0;x<WW;x++) {
+		float t=span*x/WW ;
+		float g=expf(-t/(dec*0.45f)) ;
+		float ga=(1.0f+acc)*0.5f*expf(-t/90.0f) ;   // acentuada: 200 ms, más alta
+		if (ga>1) ga=1 ;
+		ys.push_back(top+int((1.0f-g)*hh)) ;
+		ya.push_back(top+int((1.0f-ga)*hh)) ;
+	}
+	for (int x=1;x<WW;x++) {   // la acentuada, tenue
+		int y0=ya[x-1], y1=ya[x] ;
+		FillRect(X+x,y0<y1?y0:y1,2,(y0<y1?y1-y0:y0-y1)+2,dim) ;
+	}
+	drawCurveLine(ys,X,cc,-1,-1,X,X+WW) ;
+	// la onda: un ciclo y medio de sierra o de cuadrada
+	int wave=si->GetSimpler(SIP_S_AWAV) ;
+	int ox=X+WW+16, ow=W-WW-32, oy=Y+H/2-30, oh=60 ;
+	int py=-1 ;
+	for (int x=0;x<ow;x++) {
+		float ph=fmodf(1.5f*x/ow,1.0f) ;
+		float v=wave?(ph<0.5f?1.0f:-1.0f):(1.0f-2.0f*ph) ;
+		int y=oy+int((1.0f-v)*0.5f*oh) ;
+		if (py>=0 && (y-py>4 || py-y>4)) FillRect(ox+x,y<py?y:py,3,(y<py?py-y:y-py)+3,fg) ;   // el brinco
+		FillRect(ox+x,y,2,3,fg) ;
+		py=y ;
+	}
+	DrawText(X+8,Y+H-24,"303",dim,1) ;
+}
+
 void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) {
 	float atk=float(si->GetSimpler(filt?SIP_S_FATK:SIP_S_ATK)) ;
 	float dec=float(si->GetSimpler(filt?SIP_S_FDEC:SIP_S_DEC)) ;

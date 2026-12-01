@@ -20,7 +20,7 @@ public:
 	// Deja 'frames' samples mono de 16 bits en out (uno cada 'stride')
 	void Render(float note,int engine,float harmonics,float timbre,float morph,
 	            short *out,int frames,int stride) ;
-	enum { ENGINES=17 } ;
+	enum { ENGINES=18, ACID=17 } ;   // trk2als: acid = la 303 (AcidVoice, no Plaits)
 	static const char *EngineName(int i) ;
 	// el nombre de la macro 0 (ARMONIA), 1 (TIMBRE) o 2 (MORPH) en ese motor
 	static const char *MacroName(int engine,int which) ;

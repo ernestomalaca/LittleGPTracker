@@ -24,14 +24,15 @@ public:
 static const char *names[PlaitsVoice::ENGINES]={
 	"analogo","filtro","fase","plegado","fm","formante","armonico","tabla",
 	"acordes","enjambre","cuerdas","chip","ruido","particulas","pulsada","campana",
-	"dx"
+	"dx","acid"
 } ;
 // el motor de Plaits de cada uno (fuera: 2..4 FM de 6 operadores, 5 terreno,
 // 15 voz, 21..23 bombo, tarola y hi-hat)
 static const int plaitsEngine[PlaitsVoice::ENGINES]={
 	8,0,1,9,10,11,12,13,
 	14,16,6,7,17,18,19,20,
-	2     // dx: los tres bancos de 32 (2, 3 y 4) según el patch
+	2,    // dx: los tres bancos de 32 (2, 3 y 4) según el patch
+	8     // acid: no es de Plaits (AcidVoice); esto nunca suena
 } ;
 
 const char *PlaitsVoice::EngineName(int i) {
@@ -60,6 +61,7 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 	{"MATERIAL","BRILLO","DECAY"},      // pulsada
 	{"MATERIAL","BRILLO","DECAY"},      // campana
 	{"FUERZA","BRILLO","TIEMPO"},       // dx: qué tan fuerte se toca (la velocidad del DX7), el nivel de sus moduladores, el tiempo de sus envolventes (el patch, en el navegador)
+	{"CORTE","RESO","ENV"},             // acid: la 303 (DECAY, ACENTO, SLIDE y ONDA abajo)
 } ;
 
 // trk2als: los motores que se ofrecen, en el orden de L / R (la purga: fuera
@@ -68,7 +70,7 @@ static const char *macroNames[PlaitsVoice::ENGINES][3]={
 // guardado en el proyecto sigue siendo el de siempre: un proyecto viejo con
 // un motor que se fue sigue sonando igual hasta que se cambie
 // (el dx no: es un sinte aparte, sus 96 sonidos están en el navegador)
-static const int offered[]={0,11,2,4,10,14} ;
+static const int offered[]={0,17,11,2,4,10,14} ;   // (17: acid, la 303)
 static const int offeredN=int(sizeof(offered)/sizeof(offered[0])) ;
 
 // chip: FORMA en cuatro escalones (como lo hace el motor)

@@ -37,6 +37,7 @@ bool SampleInstrument::syncRequest_[SONG_CHANNEL_COUNT]= {false,false,false,fals
 unsigned long SampleInstrument::sliceClock_=0 ;
 
 #include "PlaitsVoice.h"
+#include "AcidVoice.h"
 #include "Application/Player/Player.h"
 // trk2als: las voces del sinte, una por voz de render (al primer uso)
 static PlaitsVoice *synthVoices[SI_VOICE_COUNT] ;
@@ -105,6 +106,7 @@ int SampleInstrument::lastMidiNote_[SI_VOICE_COUNT] ;   // trk2als: -1 en el con
 
 SampleInstrument::SampleInstrument() {
 	 memset(varCacheId_,0,sizeof(varCacheId_)) ;   // trk2als
+	 acid_=0 ;
 	 memset(autoOn_,0,sizeof(autoOn_)) ;
 	 memset(autoVal_,0,sizeof(autoVal_)) ;
 	 memset(stickOn_,0,sizeof(stickOn_)) ;
@@ -296,6 +298,11 @@ SampleInstrument::SampleInstrument() {
 			 }
 		 }
 	 }
+	 Insert(new Variable("s acid decay",SIP_S_ADEC,40)) ;   // trk2als: el acid (la 303)
+	 Insert(new Variable("s acid acento",SIP_S_AACC,70)) ;
+	 Insert(new Variable("s acid slide",SIP_S_ASLD,10)) ;
+	 static const char *acidWaves[2]={"sierra","cuadrada"} ;
+	 Insert(new Variable("s acid onda",SIP_S_AWAV,acidWaves,2,0)) ;
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
 	 Insert(new Variable("audio clip",SIP_CLIP,0)) ;
 	 Insert(new Variable("s zones",SIP_S_ZONES,"")) ;
@@ -405,6 +412,11 @@ SampleInstrument::~SampleInstrument() {
 		delete stretch_[ch] ;
 		dropCache(renderParams_+ch) ;
 	}
+	delete acid_ ;
+}
+
+bool SampleInstrument::IsAcid() {
+	return !IsKit() && !IsZoned() && GetSimpler(SIP_S_MODE)==SM_SYNTH && GetSimpler(SIP_S_SENG)==PlaitsVoice::ACID ;
 }
 
 bool SampleInstrument::Init() {
@@ -469,6 +481,9 @@ bool SampleInstrument::Start(int channel, unsigned char midinote, int flags) {
                  (rp->stopsSinceStart_==2 && sliceClock_-rp->stopSlice_<=1 &&
                   System::GetInstance()->GetClock()-rp->stopMs_<=60) ;
      rp->stopsSinceStart_=0 ;
+     // trk2als: acid: encimada con la que sonaba = slide (como la 303)
+     rp->acidSlide_=wasSounding && legato ;
+     rp->acidHeld_=false ;
      {
          static int dbgG = -1 ;
          if (dbgG < 0) dbgG = getenv("DBGTAIL") ? 1 : 0 ;
@@ -2177,7 +2192,11 @@ static void stickFactory(SampleInstrument *si,std::vector<SampleInstrument::Stic
 		m.axis=1 ; m.id=SIP_S_STIMB ; v.push_back(m) ;
 		m.axis=2 ; m.id=SIP_S_SMORPH ; v.push_back(m) ;
 	}
-	m.axis=3 ; m.id=SIP_S_FHZ ; m.lo=-120 ; m.hi=120 ; m.min=30 ; m.max=22000 ; v.push_back(m) ;   // (diez octavas: los topes)
+	if (si->IsAcid()) {   // trk2als: el acid: la derecha ↕ es su DECAY (el corte ya está en la izquierda)
+		m.axis=3 ; m.id=SIP_S_ADEC ; m.lo=-100 ; m.hi=100 ; v.push_back(m) ;
+	} else {
+		m.axis=3 ; m.id=SIP_S_FHZ ; m.lo=-120 ; m.hi=120 ; m.min=30 ; m.max=22000 ; v.push_back(m) ;   // (diez octavas: los topes)
+	}
 	m.min=0 ; m.max=100 ;
 	m.axis=1 ; m.id=SIP_P_SEND1 ; m.lo=-100 ; m.hi=70 ; v.push_back(m) ;
 	m.axis=3 ; m.id=SIP_P_SEND0 ; m.lo=-100 ; m.hi=70 ; v.push_back(m) ;
@@ -2189,7 +2208,7 @@ void SampleInstrument::StickSync() {
 	if (!src) src="" ;
 	// (los de fábrica dependen de si es sinte: se rehacen siempre que estén vacíos)
 	std::string key(src) ;
-	if (!*src) key=IsSynthMode()?"*sinte":"*sampler" ;
+	if (!*src) key=IsAcid()?"*acid":(IsSynthMode()?"*sinte":"*sampler") ;
 	if (stickSynced_ && key==stickSrc_) return ;
 	stickSrc_=key ;
 	stickSynced_=true ;
@@ -2455,7 +2474,65 @@ void SampleInstrument::synthMods(renderParams *rp,int size) {
  trk2als: el sinte (Plaits, de Mutable Instruments)
  ************************************************************/
 
+// trk2als: el acid: una 303 por instrumento, en la voz principal de la pista
+// (las colas y las voces de acorde, en silencio). Deja 'size' cuadros en warpOut_
+void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) {
+	if (ch<1) ch=1 ;
+	if ((int)warpOut_.size()<(size+2)*ch) warpOut_.resize((size+2)*ch) ;
+	bool main=channel>=0 && channel<SONG_CHANNEL_COUNT ;
+	if (!main) {
+		rp->synthTrig_=false ;
+		for (int i=0;i<(size+2)*ch;i++) warpOut_[i]=0 ;
+		return ;
+	}
+	if (!acid_) acid_=new AcidVoice() ;
+	float mac[3]={GetSimpler(SIP_S_SHARM)/100.0f+rp->modMacro_[0],GetSimpler(SIP_S_STIMB)/100.0f+rp->modMacro_[1],
+	              GetSimpler(SIP_S_SMORPH)/100.0f+rp->modMacro_[2]} ;
+	for (int k=0;k<3;k++) { if (mac[k]<0) mac[k]=0 ; if (mac[k]>1) mac[k]=1 ; }
+	acid_->Set(mac[0],mac[1],mac[2],GetSimpler(SIP_S_ADEC)/100.0f,GetSimpler(SIP_S_AACC)/100.0f,
+	           GetSimpler(SIP_S_ASLD)/100.0f,GetSimpler(SIP_S_AWAV)) ;
+	float note=rp->synthNote_+rp->modNote_ ;
+	if (rp->synthTrig_) {
+		rp->synthTrig_=false ;
+		int n=int(floorf(rp->synthNote_+0.5f)) ;
+		bool accent=rp->modVel_*127.0f>=99.5f ;   // como la 303: velocity de 100 para arriba
+		if (rp->acidSlide_ && acid_->Note()>=0) {
+			acid_->Slide(n,accent) ;
+			// se desliza: el volumen sigue entero (sin volver a entrar desde 0)
+			rp->envStage_=2 ;
+			rp->envLevel_=1.0f ;
+			rp->envClock_=0 ;
+		} else acid_->Trigger(n,accent) ;
+		rp->acidHeld_=true ;
+		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[ACID] %s nota %d acento %d\n",rp->acidSlide_?"slide":"nota",n,(int)accent) ;
+	}
+	if (rp->acidHeld_ && rp->envStage_>=3) {   // se soltó la nota
+		acid_->Release() ;
+		rp->acidHeld_=false ;
+		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[ACID] suelta\n") ;
+	}
+	acid_->Render(note,&warpOut_[0],size,ch) ;
+	{   // el volumen que mueven las fuentes (velocity, trémolo...), en rampa
+		float g1=rp->modGain_ ;
+		if (!(g1>=0 && g1<=1.01f)) g1=1 ;
+		float g0=rp->modGainPrev_ ;
+		if (!(g0>=0 && g0<=1.01f)) g0=g1 ;
+		if (g0<0.9999f || g1<0.9999f)
+			for (int i=0;i<size;i++) {
+				float g=g0+(g1-g0)*float(i)/float(size) ;
+				warpOut_[i*ch]=short(float(warpOut_[i*ch])*g) ;
+			}
+		rp->modGainPrev_=g1 ;
+	}
+	for (int i=0;i<size;i++) for (int c=1;c<ch;c++) warpOut_[i*ch+c]=warpOut_[i*ch] ;
+	for (int c=0;c<ch;c++) {
+		warpOut_[size*ch+c]=warpOut_[(size-1)*ch+c] ;
+		warpOut_[(size+1)*ch+c]=warpOut_[(size-1)*ch+c] ;
+	}
+}
+
 void SampleInstrument::renderSynth(int channel,renderParams *rp,int size,int ch) {
+	if (GetSimpler(SIP_S_SENG)==PlaitsVoice::ACID) { renderAcid(channel,rp,size,ch) ; return ; }
 	PlaitsVoice **voices=synthVoices ;   // una por voz, al primer uso
 	if (channel<0 || channel>=SI_VOICE_COUNT) return ;
 	if (!voices[channel]) voices[channel]=new PlaitsVoice() ;
@@ -3557,6 +3634,12 @@ void SampleInstrument::simplerEnvelope(renderParams *rp,fixed *buffer,int size) 
 	// al soltar la nota nunca de golpe: 8 ms como mínimo (el click del final;
 	// con graves, 3 ms todavía tronaba)
 	if (rel<8*msr) rel=8*msr ;
+	// trk2als: el acid trae su propia envolvente (la de la 303): aquí solo
+	// abre y, al soltar, deja que la 303 termine la suya
+	if (!oneShot && emode==SM_SYNTH && GetSimpler(SIP_S_SENG)==PlaitsVoice::ACID) {
+		atk=1.5f*msr ; dec=8*msr ; sus=1.0f ; rel=80*msr ;
+		softDec=true ;
+	}
 	// las rampas cortas (hasta 20 ms) van en S (coseno): una recta tan corta
 	// sobre un grave suena a click; las largas siguen rectas
 	bool softRel=rel<=20*msr, softAtk=atk<=20*msr ;

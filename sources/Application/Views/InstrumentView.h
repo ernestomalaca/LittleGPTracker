@@ -157,6 +157,7 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	// trk2als: MOD: una fuente a la vez (L / R la eligen); su forma, su ritmo,
 	// su destino y cuánto
 	bool modEdit_ ;
+	int builtAcid_ ;   // trk2als: las cajas se hicieron para el acid (1), otro motor (0) o no es sinte (-1)
 	int modSrc_ ;          // 0 LFO 1, 1 LFO 2, 2 ENV 2, 3 velocity
 	FourCC modBox_ ;       // la caja que se movió al último
 	unsigned long modDrawAt_ ;
@@ -203,6 +204,8 @@ private:
 	int drawColumn(int *pg,int *kd,int &cur) ;
 	void drawColumnHint(int X,int Y,int W,int H) ;
 	void drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,bool filt) ;
+	void drawAcidEnv(SampleInstrument *si,int X,int Y,int W,int H) ;   // trk2als: el acid
+	bool isAcidSynth() ;
 	void drawFilterCurve(SampleInstrument *si,int X,int Y,int W,int H,GUIColor c) ;
 	// deshacer / rehacer en la onda (Select + L / R): inicio, fin y marcas
 	struct WaveSnap { int s,sf,e,ef,fi,fo,ak,dc,su,rl ; std::vector<int> marks ;
