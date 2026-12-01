@@ -246,6 +246,7 @@ private:
 		unsigned char note ;
 		int vel ;              // -1 = sin velocity propia
 		I_Instrument *instr ;
+		bool retrig ;          // un golpe de la subdivisión (no el primero): vuelve a disparar
 } ;
 	std::vector<TimedHit> timed_[SONG_CHANNEL_COUNT] ;
 	I_Instrument *previewInstr_[SONG_CHANNEL_COUNT] ;   // trk2als

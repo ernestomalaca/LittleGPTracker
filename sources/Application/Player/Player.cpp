@@ -1433,6 +1433,8 @@ void Player::fireTimed() {
             }
             if (!h.instr) continue;
             if (h.voice == 0) {
+                // trk2als: las subdivisiones del acid se vuelven a tocar (no se deslizan)
+                if (h.retrig) SampleInstrument::SetChannelEnded(mixer_->Phys(ch), true);
                 mixer_->StopInstrument(ch);
                 SampleInstrument::SetChannelSync(mixer_->Phys(ch), false);
                 mixer_->StartInstrument(ch, h.instr, h.note, false);
@@ -1805,6 +1807,7 @@ void Player::playClipStep(int channel) {
             t.note = (unsigned char)note;
             t.vel = vel;
             t.instr = instrument;
+            t.retrig = h > 0;
             q.push_back(t);
         }
         // el corte, recorrido con el nudge
@@ -1815,6 +1818,7 @@ void Player::playClipStep(int channel) {
         off.note = 0xFF;
         off.vel = -1;
         off.instr = 0;
+        off.retrig = false;
         q.push_back(off);
         voiceEnd_[channel][v] = off.at;
         any = true;
