@@ -5,6 +5,8 @@
 #include <ctype.h>
 #include <strings.h>
 #include <stdlib.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include "SamplePool.h"
 #include "Application/Model/Config.h"
 #include "System/Console/Trace.h"
@@ -69,6 +71,8 @@ static bool acidSlideNext_[SONG_CHANNEL_COUNT] ;  // trk2als: lo que decidió St
 static float acidPeak_[SONG_CHANNEL_COUNT] ;      // trk2als: cuánto sonaba el acid al final del último bloque
 static float acidEnv_[SONG_CHANNEL_COUNT] ;       // y la envolvente de Chancho entonces
 static unsigned long acidMs_[SONG_CHANNEL_COUNT] ; // y cuándo
+static fixed acidVol_[SONG_CHANNEL_COUNT] ;       // trk2als: el volumen del acid, en rampa (la velocity cambia en cada nota)
+static bool acidVolOk_[SONG_CHANNEL_COUNT] ;
 void SampleInstrument::SetChannelEnded(int channel, bool ended) {
 	if (channel>=0 && channel<SONG_CHANNEL_COUNT) endedRequest_[channel]=ended ;
 }
@@ -1556,6 +1560,11 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
 
 		fixed volscale=fl2fp(0.003921568627450980392156862745098f) ;
 		fixed volfactor=fp_mul(rp->volume_,volscale) ;
+		// trk2als: el acid suena de corrido de una nota a otra: si la velocity
+		// cambia el volumen, en rampa (unos ms), no de golpe (un click)
+		bool rampVol=channel<SONG_CHANNEL_COUNT && IsAcid() ;
+		fixed volNow=volfactor ;
+		if (rampVol && acidVolOk_[channel]) volNow=acidVol_[channel] ;
 
 		// Filter attenuate
 		fixed fpattenuate=fp_mul(rp->attenuate_,volscale) ;
@@ -1952,7 +1961,13 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
 
 				// apply volume
 
-          s2=fp_mul(s2,volfactor) ;
+          if (rampVol) {
+            if (volNow!=volfactor) {
+              fixed dv=(volfactor-volNow)>>6 ;
+              if (dv==0) volNow=volfactor ; else volNow+=dv ;
+            }
+            s2=fp_mul(s2,volNow) ;
+          } else s2=fp_mul(s2,volfactor) ;
 
 				// apply filtering if needed
 
@@ -2030,6 +2045,7 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
 			   count-- ;
 			}
     }
+    if (rampVol) { acidVol_[channel]=volNow ; acidVolOk_[channel]=true ; }
     // Update 'reverse' mode if changed
 
     rp->reverse_ = rpReverse;
@@ -2545,6 +2561,11 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 				warpOut_[i*ch]=short(float(warpOut_[i*ch])*g) ;
 			}
 		rp->modGainPrev_=g1 ;
+	}
+	{   // (diagnóstico) TRK_ACIDRAW=archivo: lo que sale de la 303, tal cual
+		static int raw=-1 ; static int rawTried=0 ;
+		if (!rawTried) { rawTried=1 ; const char *f=getenv("TRK_ACIDRAW") ; if (f) raw=open(f,O_WRONLY|O_CREAT|O_TRUNC,0644) ; }
+		if (raw>=0) for (int i=0;i<size;i++) { if (write(raw,&warpOut_[i*ch],2)<0) break ; }
 	}
 	{   // cuánto suena al final del bloque (para la siguiente nota)
 		int pk=0 ;
