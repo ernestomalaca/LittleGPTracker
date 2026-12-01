@@ -1151,6 +1151,16 @@ void AppWindow::onUpdate() {
             _isDirty = true;
         }
     }
+    {   // trk2als: MIDI in: sin nada escogido, el primero que se conectó
+        std::string mi;
+        if (MidiKeys::TakeAutoPick(mi) && _currentView) {
+            char m[64];
+            snprintf(m, sizeof(m), "MIDI in: %s", mi.c_str());
+            _currentView->SetNotification(m);
+            _currentView->SetDirty(true);
+            _isDirty = true;
+        }
+    }
     {   // trk2als: se movió el volumen de la consola: se dice cuánto quedó
         int lv;
         if (SysVolume::Changed(lv) && _currentView && lv >= 0) {

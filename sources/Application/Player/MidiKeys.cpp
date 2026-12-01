@@ -1,5 +1,6 @@
 #include "MidiKeys.h"
 #include "System/Console/Trace.h"
+#include "Application/Model/Config.h"
 
 #if defined(__linux__)
 #include <pthread.h>
@@ -14,6 +15,8 @@
 #include <vector>
 #include <deque>
 #include <stdlib.h>
+#include <stdio.h>
+#include <ctype.h>
 #ifdef SDL2
 #include <SDL2/SDL.h>
 #endif
@@ -21,6 +24,7 @@
 static pthread_mutex_t qLock = PTHREAD_MUTEX_INITIALIZER ;
 static std::deque<MidiKeyEvent> queue_ ;
 static bool told_ = false ;   // ya hay un aviso pendiente para la interfaz
+static void loadInput() ;
 
 static unsigned long nowMs() {
 	struct timespec ts ;
@@ -43,17 +47,126 @@ static void *midiThread(void *) {
 void MidiKeys::Start() {
 	if (started_) return ;
 	started_ = true ;
+	pthread_mutex_lock(&qLock) ;
+	loadInput() ;   // (antes del hilo: él no lee config.xml)
+	pthread_mutex_unlock(&qLock) ;
 	pthread_t t ;
 	if (pthread_create(&t,0,midiThread,0)==0) pthread_detach(t) ;
 }
 
-void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2) {
+// los nombres de los controladores que se han conectado (solo crece)
+static std::vector<std::string> names_ ;
+static std::vector<int> open_ ;          // los que están conectados ahora (índices)
+static std::string input_ ;              // MIDI in: de cuál se escucha ("" = aún nadie)
+static bool inputLoaded_ = false, autoPick_ = false ;
+
+static void loadInput() {   // (con qLock)
+	if (inputLoaded_) return ;
+	inputLoaded_ = true ;
+	const char *v = Config::GetInstance()->GetValue("MIDIIN") ;
+	input_ = v ? v : "" ;
+}
+
+std::string MidiKeys::Input() {
+	pthread_mutex_lock(&qLock) ;
+	loadInput() ;
+	std::string s = input_ ;
+	pthread_mutex_unlock(&qLock) ;
+	return s ;
+}
+
+void MidiKeys::SetInput(const std::string &name) {
+	pthread_mutex_lock(&qLock) ;
+	inputLoaded_ = true ;
+	input_ = name ;
+	autoPick_ = false ;
+	pthread_mutex_unlock(&qLock) ;
+	Config::GetInstance()->SetPersistent("MIDIIN",name.c_str()) ;
+}
+
+void MidiKeys::Connected(std::vector<std::string> &names) {
+	names.clear() ;
+	pthread_mutex_lock(&qLock) ;
+	for (size_t k = 0; k < open_.size(); k++) {
+		const std::string &n = names_[open_[k]] ;
+		bool dup = false ;
+		for (size_t j = 0; j < names.size(); j++) if (names[j] == n) dup = true ;
+		if (!dup) names.push_back(n) ;
+	}
+	pthread_mutex_unlock(&qLock) ;
+}
+
+bool MidiKeys::TakeAutoPick(std::string &name) {
+	pthread_mutex_lock(&qLock) ;
+	bool any = autoPick_ ;
+	autoPick_ = false ;
+	name = input_ ;
+	pthread_mutex_unlock(&qLock) ;
+	if (any) Config::GetInstance()->SetPersistent("MIDIIN",name.c_str()) ;
+	return any ;
+}
+
+// el hilo: se conectó / desconectó un puerto
+static void portOpened(int dev) {
+	pthread_mutex_lock(&qLock) ;
+	open_.push_back(dev) ;
+	if (input_.empty() && dev >= 0 && dev < (int)names_.size()) { input_ = names_[dev] ; autoPick_ = true ; }
+	pthread_mutex_unlock(&qLock) ;
+}
+static void portClosed(int dev) {
+	pthread_mutex_lock(&qLock) ;
+	for (size_t k = 0; k < open_.size(); k++) if (open_[k] == dev) { open_.erase(open_.begin()+k) ; break ; }
+	pthread_mutex_unlock(&qLock) ;
+}
+
+std::string MidiKeys::DevName(int dev) {
+	pthread_mutex_lock(&qLock) ;
+	std::string out = (dev >= 0 && dev < (int)names_.size()) ? names_[dev] : "" ;
+	pthread_mutex_unlock(&qLock) ;
+	return out ;
+}
+
+// /dev/snd/midiC2D0 -> /proc/asound/card2/id ("Minilab3")
+static unsigned char devIndex(const std::string &path) {
+	std::string name = "prueba" ;
+	int card = -1, d = -1 ;
+	if (sscanf(path.c_str(),"/dev/snd/midiC%dD%d",&card,&d) == 2) {
+		char p[64] ;
+		snprintf(p,sizeof(p),"/proc/asound/card%d/id",card) ;
+		name.clear() ;
+		int fd = open(p,O_RDONLY) ;   // (fopen aquí es el del FileSystem)
+		if (fd >= 0) {
+			char b[64] = {0} ;
+			int n = read(fd,b,sizeof(b)-1) ;
+			if (n > 0) name.assign(b,n) ;
+			close(fd) ;
+		}
+		std::string clean ;   // (sin comas ni ; para el config)
+		for (size_t i = 0; i < name.size(); i++)
+			if (isalnum((unsigned char)name[i]) || name[i] == '_' || name[i] == '-') clean += name[i] ;
+		char n[16] ;
+		snprintf(n,sizeof(n),"tarjeta%d",card) ;
+		name = clean.empty() ? std::string(n) : clean ;
+		// (los puertos de un mismo aparato cuentan como uno)
+	}
+	pthread_mutex_lock(&qLock) ;
+	int k = 0 ;
+	while (k < (int)names_.size() && names_[k] != name) k++ ;
+	if (k == (int)names_.size() && k < 255) names_.push_back(name) ;
+	pthread_mutex_unlock(&qLock) ;
+	return (unsigned char)(k < 255 ? k : 254) ;
+}
+
+void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2, unsigned char dev) {
 	MidiKeyEvent e ;
 	e.status = status ;
 	e.d1 = d1 ;
 	e.d2 = d2 ;
+	e.dev = dev ;
 	bool tell = false ;
 	pthread_mutex_lock(&qLock) ;
+	// MIDI in: solo el aparato escogido
+	if (dev >= names_.size() || names_[dev] != input_) { pthread_mutex_unlock(&qLock) ; return ; }
 	if (queue_.size() < 512) queue_.push_back(e) ;
 	if (!told_) { told_ = true ; tell = true ; }
 	pthread_mutex_unlock(&qLock) ;
@@ -80,6 +193,7 @@ bool MidiKeys::Pop(MidiKeyEvent &e) {
 struct MidiPort {
 	std::string path ;
 	int fd ;
+	unsigned char dev ;
 	unsigned char run ;   // running status
 	unsigned char buf[2] ;
 	int need, have ;
@@ -111,11 +225,13 @@ void MidiKeys::run() {
 					MidiPort mp ;
 					mp.path = p ;
 					mp.fd = fd ;
+					mp.dev = devIndex(p) ;
 					mp.run = 0 ;
 					mp.need = mp.have = 0 ;
 					mp.sysex = false ;
 					ports.push_back(mp) ;
-					Trace::Log("MIDI","controlador conectado: %s",p.c_str()) ;
+					portOpened(mp.dev) ;
+					Trace::Log("MIDI","controlador conectado: %s (%s)",p.c_str(),DevName(mp.dev).c_str()) ;
 				}
 			}
 		}
@@ -155,13 +271,14 @@ void MidiKeys::run() {
 					if (mp.have < mp.need) continue ;
 					mp.have = 0 ;
 					unsigned char hi = mp.run & 0xF0 ;
-					if (hi == 0x90 && mp.buf[1] == 0) push(0x80 | (mp.run & 0x0F),mp.buf[0],0) ;
-					else if (hi == 0x80 || hi == 0x90 || hi == 0xB0) push(mp.run,mp.buf[0],mp.buf[1]) ;
+					if (hi == 0x90 && mp.buf[1] == 0) push(0x80 | (mp.run & 0x0F),mp.buf[0],0,mp.dev) ;
+					else if (hi == 0x80 || hi == 0x90 || hi == 0xB0) push(mp.run,mp.buf[0],mp.buf[1],mp.dev) ;
 				}
 			}
 			if (drop) {
 				Trace::Log("MIDI","controlador desconectado: %s",mp.path.c_str()) ;
 				close(mp.fd) ;
+				portClosed(mp.dev) ;
 				ports.erase(ports.begin()+k) ;
 				pf.erase(pf.begin()+k) ;
 				continue ;
@@ -178,6 +295,11 @@ MidiKeys::MidiKeys() : started_(false) {}
 void MidiKeys::Start() {}
 bool MidiKeys::Pop(MidiKeyEvent &) { return false ; }
 void MidiKeys::run() {}
-void MidiKeys::push(unsigned char,unsigned char,unsigned char) {}
+void MidiKeys::push(unsigned char,unsigned char,unsigned char,unsigned char) {}
+std::string MidiKeys::DevName(int) { return "" ; }
+std::string MidiKeys::Input() { return "" ; }
+void MidiKeys::SetInput(const std::string &) {}
+void MidiKeys::Connected(std::vector<std::string> &n) { n.clear() ; }
+bool MidiKeys::TakeAutoPick(std::string &) { return false ; }
 
 #endif

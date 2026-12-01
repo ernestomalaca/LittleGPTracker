@@ -7,8 +7,12 @@
 // cola y se le avisa al hilo de la interfaz (como la repetición de botones):
 // ahí se tocan, con el mismo cuidado que un botón.
 
+#include <string>
+#include <vector>
+
 struct MidiKeyEvent {
 	unsigned char status, d1, d2 ;   // nota: 0x90 / 0x80 (vel 0 = 0x80); CC: 0xB0
+	unsigned char dev ;              // de qué controlador vino (MidiKeys::DevName)
 } ;
 
 class MidiKeys {
@@ -16,12 +20,23 @@ public:
 	static MidiKeys *GetInstance() ;
 	void Start() ;                    // arranca el hilo (una vez)
 	bool Pop(MidiKeyEvent &e) ;       // lo que llegó, en orden
+	// el nombre del controlador (el de ALSA: "Minilab3"), para que el
+	// mapeo sepa de cuál vino cada control
+	static std::string DevName(int dev) ;
+	// trk2als: MIDI in (Proyecto > Tempo y MIDI): solo se escucha a un
+	// aparato; lo de los demás (una caja de ritmos que manda notas) se ignora.
+	// Se guarda en config.xml (MIDIIN). Sin nada guardado: el primero que se conecte
+	static std::string Input() ;
+	static void SetInput(const std::string &name) ;   // y lo guarda
+	static void Connected(std::vector<std::string> &names) ;   // los que están ahora
+	// (cada cuadro) se escogió solo el primero que se conectó: true y su nombre
+	static bool TakeAutoPick(std::string &name) ;
 	enum { EVENT_CODE = 0x4D49 } ;    // SDL_USEREVENT: hay MIDI en la cola
 	// para el hilo
 	void run() ;
 private:
 	MidiKeys() ;
-	void push(unsigned char status, unsigned char d1, unsigned char d2) ;
+	void push(unsigned char status, unsigned char d1, unsigned char d2, unsigned char dev) ;
 	bool started_ ;
 } ;
 

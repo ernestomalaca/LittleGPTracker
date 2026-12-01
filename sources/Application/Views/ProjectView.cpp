@@ -2,6 +2,7 @@
 #include "Application/Views/MidiCapture.h"
 #include "Application/Player/MidiMap.h"
 #include "Application/Player/MidiOut.h"
+#include "Application/Player/MidiKeys.h"
 #include "Application/Instruments/SamplePool.h"
 #include "Application/Utils/ProjectName.h"
 #include "Application/Utils/Latin1.h"
@@ -786,7 +787,8 @@ void ProjectView::buildMenu() {
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
     add(5, "Grabar MIDI", 0, MK_RECBARS, 0, 4, 1, 1);   // trk2als: Y + Start en la Session: cuántos compases (o libre)
     add(5, "Controlador", 0, MK_CTRL, 0, 0, 0, 0);   // trk2als: grabar, play, pistas... desde el MIDI
-    add(5, "Reloj MIDI", 0, MK_CLOCK, 0, 1, 1, 1);   // trk2als: tempo y play/stop a una máquina de afuera
+    add(5, "MIDI in", 0, MK_MIDIIN, 0, 1, 1, 1);   // trk2als: de qué aparato se escuchan notas y controles
+    add(5, "Sync out", 0, MK_CLOCK, 0, 1, 1, 1);   // trk2als: tempo y play/stop a una máquina de afuera
     add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
     add(5, "Sensibilidad", 0, MK_STICKSENS, 10, 100, 5, 25);   // trk2als: de las palancas
 #ifdef WEBSERVER
@@ -814,7 +816,11 @@ std::string ProjectView::menuValue(const MItem &it) {
         return (sn && !strcasecmp(sn, "YES")) ? "sí" : "no";
     }
     if (it.kind == MK_STICKSENS) { snprintf(b, sizeof(b), "%d%%", chanchoStickSensPct()); return b; }
-    if (it.kind == MK_CLOCK) return MidiOut::ClockOn() ? "sale" : "no";
+    if (it.kind == MK_CLOCK) return MidiOut::ClockOn() ? "sí" : "no";
+    if (it.kind == MK_MIDIIN) {
+        std::string n = MidiKeys::Input();
+        return n.empty() ? "-" : n;
+    }
     if (it.kind == MK_CTRL) {
         int n = MidiMap::Count();
         if (!n) return "sin asignar";
@@ -869,6 +875,22 @@ void ProjectView::menuChange(MItem &it, int delta) {
         const char *h = Config::GetInstance()->GetValue("ATAJOS");
         bool on = !(h && !strcasecmp(h, "NO"));
         Config::GetInstance()->SetPersistent("ATAJOS", on ? "NO" : "YES");
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_MIDIIN) {   // el que sigue de los conectados (y el guardado, aunque no esté)
+        std::vector<std::string> l;
+        MidiKeys::Connected(l);
+        std::string cur = MidiKeys::Input();
+        bool has = false;
+        for (size_t k = 0; k < l.size(); k++) if (l[k] == cur) has = true;
+        if (!has && !cur.empty()) l.insert(l.begin(), cur);
+        if (l.empty()) { notify("no hay nada conectado"); return; }
+        int k = 0;
+        while (k < (int)l.size() && l[k] != cur) k++;
+        if (k == (int)l.size()) k = 0;
+        else k = (k + (delta > 0 ? 1 : (int)l.size() - 1)) % (int)l.size();
+        MidiKeys::SetInput(l[k]);
         isDirty_ = true;
         return;
     }
@@ -968,7 +990,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         else if (mask == EPBM_A) {
             if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
             else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
-            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK) menuChange(it, 1);
+            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN) menuChange(it, 1);
         }
         return true;
     }
