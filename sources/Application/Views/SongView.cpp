@@ -1802,11 +1802,15 @@ void SongView::handleButtonMask(unsigned short mask, bool pressed) {
 // trk2als: Y + Start: arma la grabación en la celda del cursor; otra vez:
 // esperando la cancela, grabando termina en el siguiente compás
 void SongView::recToggle() {
+    recAt(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
+}
+
+// (el Launchpad: la celda que se tocó en la pista armada)
+void SongView::recAt(int ch, int row) {
     const char *m;
     if (MidiCapture::RecState()) {
         m = MidiCapture::RecPress(viewData_);
     } else {
-        int ch = viewData_->songX_, row = viewData_->songY_ + viewData_->songOffset_;
         CaptureBegin();   // lo grabado (y la celda nueva) se deshace de un jalón
         bool made;
         m = MidiCapture::RecStart(viewData_, ch, row, made);
@@ -3241,7 +3245,8 @@ std::string SongView::blockState() {
 
 static int lpSurf_ = 0;   // trk2als: Launchpads conectados (sus luces: al final del archivo)
 static int lpMode_ = 0;   // 0 = Session, 1 = Mixer
-static int lpSub_ = 0;    // en la Mixer: 0 volumen, 1 eco, 2 rev, 3 stop, 4 mute, 5 solo
+static int lpSub_ = 0;    // en la Mixer: 0 volumen, 1 eco, 2 rev, 3 stop, 4 mute, 5 solo, 6 rec arm
+static bool lpArm_ = false;   // rec arm: la pista del cursor graba en las celdas vacías
 // "toque de primera" (como el Push): un botón de modo que se mantiene y se usa
 // regresa al soltarlo a donde estaba; tocado y soltado, se queda
 struct LpHold { int btn, prev; unsigned long t; bool used; };
@@ -3352,6 +3357,10 @@ void SongView::drawBlockGrid() {
         DrawText(x + 5, HY + 5, trackKind(project, i), ncol, 1);
         if (player->IsChannelMuted(i)) DrawText(x + COLW - GAP - 12, HY + 7, "M", ColorOf(CD_MUTE), 0);
         else if (soloed_[i]) DrawText(x + COLW - GAP - 12, HY + 7, "S", hi2, 0);   // trk2als: en solo
+        if (lpSurf_ > 0 && lpArm_ && i == viewData_->songX_) {   // armada en el Launchpad: el punto de grabar (como el Push)
+            GUIColor rc(0xD0, 0x30, 0x30);
+            FillRect(x + COLW - GAP - 26, HY + 8, 9, 9, rc, 4);
+        }
         if (launcher_->Phase() && i == launcher_->PendingTrack()) {   // trk2als: un sonido lanzado: cargando / esperando el 1
             int pm = launcher_->Permille();
             int bw = COLW - GAP - 8;
@@ -3691,8 +3700,8 @@ int SongView::lpMaxOffset() {
 // de 8 pads; Stop / Mute / Solo: la fila de abajo es de cada pista y arriba
 // siguen los clips (7 escenas)
 static const float lpDb_[9] = {-100.0f, -42.0f, -30.0f, -21.0f, -15.0f, -10.0f, -6.0f, -3.0f, 0.0f};
-static const char *lpSubName_[6] = {"volumen", "eco", "rev", "stop", "mute", "solo"};
-static const int lpSubLed_[6] = {89, 69, 59, 49, 39, 29};   // los botones redondos (como el dibujo)
+static const char *lpSubName_[7] = {"volumen", "eco", "rev", "stop", "mute", "solo", "rec arm"};
+static const int lpSubLed_[7] = {89, 69, 59, 49, 39, 29, 19};   // los botones redondos (como el dibujo)
 
 static int lpLevel(int sub, int c) {   // cuántos pads prendidos (0..8)
     Mixer *m = Mixer::GetInstance();
@@ -3744,6 +3753,8 @@ void SongView::LaunchpadTick() {
     bool mixer = (lpMode_ == 1);
     bool faders = mixer && lpSub_ < 3;
     int clipRows = mixer ? 0 : 8;
+    int recCh = -1, recRow = -1;
+    int recState = MidiCapture::RecState(&recCh, &recRow);
     for (int r = 0; r < clipRows; r++) {   // los clips (Session, o arriba en stop / mute / solo)
         int row = offset + r;
         if (row >= SONG_ROW_COUNT) continue;
@@ -3764,6 +3775,9 @@ void SongView::LaunchpadTick() {
             if (playing) { want[led] = GREEN; rowPlay = true; }
             else if (queued) { want[led] = blink ? GREEN : dim; rowQueued = true; }
             else if (d != 0xFF) want[led] = dim;
+            else if (lpArm_ && c == viewData_->songX_) want[led] = lpRGB(18, 2, 2);   // armada: aquí graba
+            if (recState && c == recCh && row == recRow)   // grabando: rojo; esperando: parpadea
+                want[led] = (recState == 2 || blink) ? lpRGB(63, 4, 4) : lpRGB(18, 2, 2);
         }
         if (mixer) continue;   // (en la Mixer los redondos son otra cosa)
         int sled = (8 - r) * 10 + 9;
@@ -3787,11 +3801,12 @@ void SongView::LaunchpadTick() {
                     bool stopping = playing && player->GetQueueingMode(c) == QM_PHRASESTOP;
                     if (playing && !(stopping && !blink)) v = lpRGB(63, 4, 4);
                 } else if (lpSub_ == 4) { if (player->IsChannelMuted(c)) v = lpRGB(63, 40, 0); }
-                else if (soloed_[c]) v = lpRGB(0, 24, 63);
+                else if (lpSub_ == 5) { if (soloed_[c]) v = lpRGB(0, 24, 63); }
+                else if (lpArm_ && c == viewData_->songX_) v = lpRGB(63, 4, 4);
                 for (int l = 1; l <= 8; l++) want[l * 10 + (c + 1)] = v;
             }
         }
-        for (int k = 0; k < 6; k++) want[lpSubLed_[k]] = (k == lpSub_) ? lpRGB(63, 22, 0) : WHITE;
+        for (int k = 0; k < 7; k++) want[lpSubLed_[k]] = (k == lpSub_) ? lpRGB(63, 22, 0) : WHITE;
         want[108] = lpRGB(24, 24, 24);   // Session: para regresar
         want[111] = lpRGB(63, 22, 0);    // Mixer (el modo)
     } else want[108] = lpRGB(63, 22, 0);   // Session (el modo)
@@ -3895,7 +3910,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     if (r < 0 || r > 7 || col < 1 || col > 9) return false;
     if (mixer) {
         if (col == 9) {   // botón redondo: qué hace la rejilla
-            for (int k = 0; k < 6; k++)
+            for (int k = 0; k < 7; k++)
                 if (lpSubLed_[k] == d1 && k != lpSub_) {
                     LpHold h = {d1, lpSub_, now, false};
                     lpHoldSub_ = h;
@@ -3917,7 +3932,18 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         // stop / mute / solo: cualquier pad de la columna
         if (lpSub_ == 3) player->StopTrack(c);
         else if (lpSub_ == 4) UIController::GetInstance()->ToggleMute(c, c);
-        else lpSolo(c);
+        else if (lpSub_ == 5) lpSolo(c);
+        else {   // rec arm: la pista del cursor (la que toca el controlador)
+            if (lpArm_ && viewData_->songX_ == c) lpArm_ = false;
+            else {
+                lpArm_ = true;
+                headerMode_ = false;
+                viewData_->songX_ = c;
+            }
+            char m[40];
+            snprintf(m, sizeof(m), lpArm_ ? "Launchpad: pista %d armada" : "Launchpad: pista %d desarmada", c + 1);
+            SetNotification(m);
+        }
         isDirty_ = true;
         return true;
     }
@@ -3933,6 +3959,15 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     int c = col - 1;
     if (!project->TrackExists(c)) return false;
     int ci = c + SONG_CHANNEL_COUNT * row;
+    {   // grabar: la celda que graba (o espera) otra vez; una vacía de la pista armada
+        int rc = -1, rr = -1;
+        int rs = MidiCapture::RecState(&rc, &rr);
+        if ((rs && rc == c && rr == row) ||
+            (!rs && lpArm_ && c == viewData_->songX_ && viewData_->song_->data_[ci] == 0xFF)) {
+            recAt(c, row);
+            return true;
+        }
+    }
     if (viewData_->song_->data_[ci] != 0xFF) player->LaunchClip(c, row);
     else if (!viewData_->song_->noStop_[ci]) player->StopTrack(c, row);
     isDirty_ = true;
