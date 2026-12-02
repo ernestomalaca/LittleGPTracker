@@ -3249,6 +3249,8 @@ static int lpSub_ = 0;    // en la Mixer: 0 volumen, 1 eco, 2 rev, 3 stop, 4 mut
 static int lpScreenView_ = VT_SONG;   // la pantalla que se ve (ver LaunchpadFollowView)
 static bool lpScreenOn();
 static SampleInstrument *lpKit(Project *project, int c);
+static bool lpLeftHeld_ = false, lpRightHeld_ = false;   // Session: ◀ + clip = cortar; ▶ = pegar / duplicar
+static int lpDupSrc_ = -1;        // ▶ sostenido: el clip que se duplica (celda)
 static bool lpArm_ = false;   // rec arm: la pista del cursor graba en las celdas vacías
 // "toque de primera" (como el Push): un botón de modo que se mantiene y se usa
 // regresa al soltarlo a donde estaba; tocado y soltado, se queda
@@ -3831,7 +3833,13 @@ void SongView::LaunchpadTick() {
         want[111] = lpRGB(24, 24, 24);
         want[109] = lpRGB(63, 22, 0);    // User 1 (el modo)
     } else want[108] = lpRGB(63, 22, 0);   // Session (el modo)
+    if (lpDupSrc_ >= 0) {   // ▶: el clip que se duplica, parpadeando
+        int r = lpDupSrc_ / SONG_CHANNEL_COUNT - offset, c = lpDupSrc_ % SONG_CHANNEL_COUNT;
+        if (lpMode_ == 0 && r >= 0 && r < 8 && c < 8) want[(8 - r) * 10 + (c + 1)] = blink ? lpRGB(50, 50, 50) : lpRGB(10, 10, 10);
+    }
     if (clipRows > 0) {
+        want[106] = lpLeftHeld_ ? lpRGB(63, 22, 0) : lpRGB(10, 10, 10);    // ◀ cortar
+        want[107] = lpRightHeld_ ? lpRGB(63, 22, 0) : lpRGB(10, 10, 10);   // ▶ pegar / duplicar
         if (offset > 0) want[104] = lpRGB(24, 24, 24);                       // ▲
         if (offset < lpMaxOffset()) want[105] = lpRGB(24, 24, 24);          // ▼
     }
@@ -4380,6 +4388,8 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     if (hi == 0x80 || d2 == 0) {   // soltar: el toque de primera (y el pad que sonaba)
         int key = (hi == 0xB0 ? 1000 : 0) + d1;
         bool changed = false;
+        if (hi == 0xB0 && d1 == 106) { lpLeftHeld_ = false; changed = true; }
+        if (hi == 0xB0 && d1 == 107) { lpRightHeld_ = false; lpDupSrc_ = -1; changed = true; }
         if (hi != 0xB0) {
             lpPadOff();
             int rr = 8 - d1 / 10, cc = d1 % 10;
@@ -4410,6 +4420,9 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         if (d1 >= 104 && d1 <= 107 && lpMode_ == 2) {   // ▲ ▼ velocity; ◀ ▶ nudge
             if (d1 == 104 || d1 == 105) lpSeqVelocity(d1 == 104 ? 8 : -8);
             else lpSeqNudge(d1 == 106 ? -1 : 1);
+        } else if ((d1 == 106 || d1 == 107) && lpMode_ == 0) {   // se sostienen (ver los clips)
+            if (d1 == 106) lpLeftHeld_ = true;
+            else { lpRightHeld_ = true; lpDupSrc_ = -1; }
         } else if ((d1 == 104 || d1 == 105) && lpMode_ == 0) {   // ▲ ▼: las escenas (la pantalla las sigue)
             int o = offset + (d1 == 104 ? -1 : 1);
             int maxO = lpMaxOffset();
@@ -4492,6 +4505,53 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     int c = col - 1;
     if (!project->TrackExists(c)) return false;
     int ci = c + SONG_CHANNEL_COUNT * row;
+    if (lpLeftHeld_ || lpRightHeld_) {   // ◀ + clip: cortar; ▶ + vacío: pegar; ▶ + clip y otro: duplicar
+        Song *song = viewData_->song_;
+        unsigned char d = song->data_[ci];
+        if (lpLeftHeld_) {
+            if (d == 0xFF) return true;
+            lpHistory();
+            SesCell cell;
+            cell.dx = cell.dy = 0;
+            cell.audio = isAudioColumn(c);
+            cell.value = d;
+            if (!cell.audio) cell.clip = song->clips_->Get(d);
+            sesClip_.clear();
+            sesClip_.push_back(cell);
+            MixerService::GetInstance()->Lock();
+            song->data_[ci] = 0xFF;
+            MixerService::GetInstance()->Unlock();
+            View::SetNotification("clip cortado (▶ + celda: pegarlo)");
+            lpHistoryDone();
+            return true;
+        }
+        if (lpDupSrc_ < 0 && d != 0xFF) {   // el clip que se va a duplicar
+            lpDupSrc_ = ci;
+            View::SetNotification("toca dónde duplicarlo");
+            isDirty_ = true;
+            return true;
+        }
+        std::vector<SesCell> cells;
+        if (lpDupSrc_ >= 0) {
+            if (lpDupSrc_ == ci) return true;
+            unsigned char sd = song->data_[lpDupSrc_];
+            if (sd == 0xFF) { lpDupSrc_ = -1; return true; }
+            SesCell cell;
+            cell.dx = cell.dy = 0;
+            cell.audio = isAudioColumn(lpDupSrc_ % SONG_CHANNEL_COUNT);
+            cell.value = sd;
+            if (!cell.audio) cell.clip = song->clips_->Get(sd);
+            cells.push_back(cell);
+        } else cells = sesClip_;
+        if (cells.empty()) { View::SetNotification("nada que pegar"); return true; }
+        lpHistory();
+        int skipped;
+        int n = pasteCells(cells, c, row, skipped);
+        if (n == 0) View::SetNotification(skipped ? "no cabe ahí (audio y MIDI no se mezclan)" : "nada que pegar");
+        else View::SetNotification(lpDupSrc_ >= 0 ? "clip duplicado" : "clip pegado");
+        lpHistoryDone();
+        return true;
+    }
     {   // grabar: la celda que graba (o espera) otra vez; una vacía de la pista armada
         int rc = -1, rr = -1;
         int rs = MidiCapture::RecState(&rc, &rr);
