@@ -66,7 +66,9 @@ public:
 	// compás (sin nada sonando, arranca ya); Transport = la barra espaciadora:
 	// arranca (vuelven los clips que estaban lanzados) o detiene todo
 	void LaunchClip(int channel, int row) ;
-	void AudioCellChanged(int channel) ;   // trk2als: su loop se desactivó / activó
+	void AudioCellChanged(int channel) ;
+	// trk2als: Play del secuenciador del Launchpad: lo que estaba lanzado y además ese clip
+	void TransportWith(int channel,int row) ;   // trk2als: su loop se desactivó / activó
 	// trk2als: el secuenciador del Launchpad: la pista da vueltas solo en esos
 	// pasos de ese clip (media página) mientras se edita; -1: nada
 	void SetEditWindow(int channel,int clip,int from,int to) ;

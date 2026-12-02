@@ -4673,9 +4673,19 @@ bool SongView::lpSeqPress(int r, int col) {
         if (r == 7) {   // Play / Stop: como Start en el clip (sin nada lanzado, suena este clip)
             int c = lpSeqTrack();
             int cell = lpSeqCell(c);
-            if (cell >= 0 && viewData_->song_->data_[cell] != 0xFF) player->EditorStart(c, cell / SONG_CHANNEL_COUNT);
-            else player->Transport();
-            lpSay(player->IsRunning() ? "Play" : "Stop");
+            unsigned char id = cell >= 0 ? viewData_->song_->data_[cell] : 0xFF;
+            int row = cell >= 0 ? cell / SONG_CHANNEL_COUNT : 0;
+            if (!player->IsRunning()) {   // parado: lo que estaba lanzado y además este clip
+                player->TransportWith(id != 0xFF ? c : -1, row);
+                lpSay("Play");
+            } else if (id != 0xFF && !(player->IsChannelPlaying(c) && viewData_->currentPlayChain_[c] == id)) {
+                player->LaunchClip(c, row);   // sonando otra cosa: este entra en el siguiente compás
+                lpFocusCell_ = cell;
+                lpSay("Lanza el clip %s en el siguiente compás", hex2(id).c_str());
+            } else {
+                player->Transport();
+                lpSay("Stop");
+            }
             isDirty_ = true;
             return true;
         }

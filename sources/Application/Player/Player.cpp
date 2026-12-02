@@ -1750,6 +1750,12 @@ void Player::EditorStart(int channel, int row) {
     else LaunchClip(channel, row);
 }
 
+void Player::TransportWith(int channel, int row) {
+    if (!isRunning_ && channel >= 0 && channel < SONG_CHANNEL_COUNT && hasClip(viewData_, channel, row))
+        launched_[channel] = row;
+    Transport();
+}
+
 void Player::Transport() {
     SetSequencerMode(SM_LIVE);
     if (isRunning_) {   // se acuerda de qué sonaba, para volver con Start
