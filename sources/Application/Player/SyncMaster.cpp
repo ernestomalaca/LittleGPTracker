@@ -10,6 +10,7 @@
 
 SyncMaster::SyncMaster() {
 	tableRatio_=1 ;
+	sliceStartPart_=true ;
 }
 
 void SyncMaster::Start() {

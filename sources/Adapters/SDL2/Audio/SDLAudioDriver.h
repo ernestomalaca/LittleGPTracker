@@ -39,6 +39,9 @@ class SDLAudioDriver : public AudioDriver {
 
   private:
     int fragSize_; // Actual fragsize used by the driver
+  public:
+    virtual int BlockFrames() { return fragSize_ / 4; }   // trk2als: lo que de verdad pide SDL
+  protected:
     char *unalignedMain_;
     char *mainBuffer_;
     char *miniBlank_;

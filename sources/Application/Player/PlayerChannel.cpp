@@ -81,7 +81,7 @@ void PlayerChannel::StopInstrument() {
 
 bool PlayerChannel::Render(fixed *buffer,int samplecount) {
    if (instr_ || prev_) {
-     bool tableSlice=SyncMaster::GetInstance()->TableSlice() ;
+     bool tableSlice=SyncMaster::GetInstance()->TableSlice() && SyncMaster::GetInstance()->SliceStartPart() ;
      // trk2als: mute / solo con un fundido de ~8 ms (antes cortaba en seco: click)
      bool silent = muted_ && muteGain_ <= 0.0f ;
      bool status = instr_ ? instr_->Render(index_, buffer, samplecount,

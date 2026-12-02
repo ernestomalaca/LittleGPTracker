@@ -1,5 +1,8 @@
 
 #include "AudioOutDriver.h"
+#include "Application/Model/Config.h"
+#include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include "System/Console/Trace.h"
 #include "Application/Model/Project.h"
@@ -103,7 +106,54 @@ void AudioOutDriver::Trigger() {
     prepareMixBuffers();
     hasSound_=AudioMixer::Render(primarySoundBuffer_,sampleCount_) ;
     clipToMix();
+    loadStats(before, beforeCpu);
+    diagRecord();
+    driver_->AddBuffer(mixBuffer_,sampleCount_) ;
+}
 
+// trk2als: de a bloques (config.xml: <AUDIOBLOQUES value="NO"/> regresa a
+// como era: de a rebanada)
+int AudioOutDriver::BlockSize() {
+    static int on = -1;
+    if (on < 0) {
+        const char *v = Config::GetInstance()->GetValue("AUDIOBLOQUES");
+        on = (v && !strcasecmp(v, "NO")) ? 0 : 1;
+        Trace::Log("AUDIO", on ? "audio de a bloques de %d muestras" : "audio de a rebanadas (AUDIOBLOQUES=NO)", driver_->BlockFrames());
+    }
+    int n = driver_->BlockFrames();
+    return (on && n > 0 && n * 2 * (int)sizeof(fixed) <= MIX_BUFFER_SIZE * (int)sizeof(fixed) / 2) ? n : 0;
+}
+
+static double g_blockBefore = 0, g_blockBeforeCpu = 0;
+extern double g_renderedSamples;
+
+void AudioOutDriver::BeginBlock() {
+    g_blockBefore = fineSeconds();
+    g_blockBeforeCpu = cpuSeconds();
+    blockSound_ = false;
+}
+
+int AudioOutDriver::StartSlice() { return nextSliceCount(); }
+
+void AudioOutDriver::RenderPart(int offset, int n) {
+    if (n <= 0) return;
+    fixed *dst = primarySoundBuffer_ + 2 * offset;
+    bool s = AudioMixer::Render(dst, n);
+    if (!s) memset(dst, 0, n * 2 * sizeof(fixed));
+    blockSound_ |= s;
+    g_renderedSamples += n;
+}
+
+void AudioOutDriver::EndBlock() {
+    sampleCount_ = BlockSize();
+    hasSound_ = blockSound_;
+    clipToMix();
+    loadStats(g_blockBefore, g_blockBeforeCpu);
+    diagRecord();
+    driver_->AddBuffer(mixBuffer_, sampleCount_);
+}
+
+void AudioOutDriver::loadStats(double before, double beforeCpu) {
     // trk2als: carga = tiempo de cálculo / duración del bloque
     double now = fineSeconds();
     if (sampleCount_ > 0) {
@@ -147,8 +197,6 @@ void AudioOutDriver::Trigger() {
             g_busy = g_busyCpu = g_span = 0;
         }
     }
-    diagRecord();
-    driver_->AddBuffer(mixBuffer_,sampleCount_) ;
 }
 
 // trk2als: diagnóstico (DIAG=YES en config.xml): guarda en memoria los últimos

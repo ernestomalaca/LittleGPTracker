@@ -12,6 +12,13 @@ AudioOut::~AudioOut() {
 // audio con el que Link sabe cuándo se va a oír cada rebanada)
 double g_renderedSamples = 0 ;
 
+int AudioOut::nextSliceCount() {
+	sampleOffset_+=SyncMaster::GetInstance()->GetPlaySampleCount() ;
+	int count=int(sampleOffset_) ;
+	sampleOffset_-=count ;
+	return count ;
+}
+
 int AudioOut::getPlaySampleCount() {
 	sampleOffset_+=SyncMaster::GetInstance()->GetPlaySampleCount() ;
 	int count=int(sampleOffset_) ;

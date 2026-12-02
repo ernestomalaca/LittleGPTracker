@@ -1,4 +1,5 @@
 #include "MidiInstrument.h"
+#include "Application/Player/SyncMaster.h"
 #include "CommandList.h"
 #include "System/Console/Trace.h"
 #include <string.h>
@@ -134,7 +135,7 @@ bool MidiInstrument::Render(int channel, fixed *buffer, int size, int flags) {
         first_[channel] = false;
     }
 
-    if (remainingTicks_>0) {
+    if (remainingTicks_>0 && SyncMaster::GetInstance()->SliceStartPart()) {   // trk2als: (un tick por rebanada, aunque venga en pedazos)
         remainingTicks_--;
         if (remainingTicks_ == 0) {
             if (!retrig_) {

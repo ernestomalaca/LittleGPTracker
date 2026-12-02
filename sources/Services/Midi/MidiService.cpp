@@ -68,8 +68,10 @@ void MidiService::QueueMessage(MidiMessage &m) {
     }
 };
 
+bool MidiService::blockMode_ = false;
+
 void MidiService::Trigger() {
-    AdvancePlayQueue();
+    if (!blockMode_) AdvancePlayQueue();   // trk2als: de a bloques, avanza en cada bloque (MixerService)
     if (device_ && sendSync_) {
         SyncMaster *sm = SyncMaster::GetInstance();
         if (sm->MidiSlice()) {

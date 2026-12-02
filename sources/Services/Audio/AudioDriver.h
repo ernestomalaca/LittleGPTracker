@@ -53,6 +53,9 @@ public:
 	// trk2als: cuántos cuadros esperan para sonar (la fila del driver):
 	// es lo que tarda en oírse lo que se calcula ahora
 	virtual int QueuedFrames() ;
+	// trk2als: las muestras de cada bloque que pide la salida (el audio se
+	// calcula de a un bloque: ver MixerService::Update)
+	virtual int BlockFrames() { return settings_.bufferSize_ ; }
 	static AudioDriver *Current() ;
 	static volatile int underruns_ ;   // veces que hubo que meter silencio
 

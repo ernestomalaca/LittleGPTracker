@@ -43,6 +43,7 @@ class MidiService : public T_Factory<MidiService>,
 
     void Trigger();
     void AdvancePlayQueue();
+    static bool blockMode_;   // trk2als: el audio va de a bloques
     //! Flush current queue to the output
 
     void Flush();
