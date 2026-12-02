@@ -173,9 +173,9 @@ bool MidiCapture::Forget(int ch) {
 	return any ;
 }
 
-void MidiCapture::Note(int ch,int pitch,int vel) {
+void MidiCapture::Note(int ch,int pitch,int vel,unsigned long ms) {
 	Ev e ;
-	e.ms=System::GetInstance()->GetClock() ;
+	e.ms=ms?ms:System::GetInstance()->GetClock() ;
 	e.ch=ch ; e.pitch=pitch ; e.vel=vel ;
 	e.clip=-1 ; e.song=-1 ; e.clipStep=0 ;
 	e.running=Player::GetInstance()->CapturePos(ch,e.song,e.clip,e.clipStep) ;

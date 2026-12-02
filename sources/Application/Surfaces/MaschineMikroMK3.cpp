@@ -144,7 +144,56 @@ static unsigned char mkBtnPrev[6] ;
 static int mkEncPrev = -1, mkStripPrev = 0 ;
 static bool mkPadDownT[16] ;   // (del hilo) qué pads están apretados
 
+// tocar en Kit / Teclado lo hace el hilo que lee, en cuanto llega el golpe:
+// el hilo principal puede estar dibujando y atrasaría el sonido (unos ms
+// distintos en cada golpe: se siente raro). El hilo principal deja aquí qué
+// suena en cada pad (mkFast) y el hilo deja lo que tocó (mkFastSnd)
+struct MkFast { bool on ; int ch, note ; I_Instrument *in ; } ;
+static MkFast mkFast[16] ;
+static bool mkFastFixed = false ;
+struct MkFastSnd { int ch, note ; bool preview ; } ;
+static MkFastSnd mkFastSnd[16] = {{-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false},
+                                   {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}, {-1, 0, false}} ;
+struct MkFastAct { int idx, ch, note, vel ; I_Instrument *in ; bool on ; } ;
+
+// (con mkMx) ¿hay algún botón sostenido que cambie lo que hacen los pads?
+static bool mkFastBlocked() {
+	static const int bl[] = {B_SHIFT, B_EVENTS, B_MUTE, B_SOLO, B_SELECT, B_ERASE, B_STOP, B_DUPLICATE,
+	                         B_PATTERN, B_SCENE, B_GROUP, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
+	for (size_t i = 0; i < sizeof(bl) / sizeof(int); i++)
+		if ((mkBtnPrev[bl[i] / 8] >> (bl[i] % 8)) & 1) return true ;
+	return false ;
+}
+
+static void mkFastDo(const std::vector<MkFastAct> &acts) {
+	Player *player = Player::GetInstance() ;
+	for (size_t i = 0; i < acts.size(); i++) {
+		const MkFastAct &a = acts[i] ;
+		MkFastSnd &s = mkFastSnd[a.idx] ;
+		if (a.on) {
+			bool kit = a.in->GetType() == IT_SAMPLE && ((SampleInstrument *)a.in)->IsKit() ;
+			s.ch = a.ch ;
+			s.note = a.note ;
+			s.preview = kit && !player->IsRunning() ;
+			if (s.preview) player->PreviewNote(a.ch, a.in, a.note) ;   // (toma el candado él solo)
+			else {
+				MixerService::GetInstance()->Lock() ;
+				player->LiveNoteOn(a.ch, a.in, a.note, a.vel) ;
+				MixerService::GetInstance()->Unlock() ;
+			}
+		} else if (s.ch >= 0) {
+			if (!s.preview) {
+				MixerService::GetInstance()->Lock() ;
+				player->LiveNoteOff(s.ch, s.note) ;
+				MixerService::GetInstance()->Unlock() ;
+			}
+			s.ch = -1 ;
+		}
+	}
+}
+
 static void mkParse(const unsigned char *b, int n) {
+	std::vector<MkFastAct> acts ;
 	pthread_mutex_lock(&mkMx) ;
 	if (b[0] == 0x01 && n >= 11) {
 		for (int i = 0; i < B_COUNT; i++) {
@@ -167,15 +216,24 @@ static void mkParse(const unsigned char *b, int n) {
 			if (evt == 0x40 || evt == 0x10 || evt == 0x00) mkPressure[idx] = val ;
 			if ((evt == 0x10 || (evt == 0x00 && val > 0)) && !mkPadDownT[idx]) {
 				mkPadDownT[idx] = true ;
-				mkPushLocked(EV_PADON, idx, val) ;
+				bool fast = mkFast[idx].on && mkFast[idx].in && !mkFastBlocked() ;
+				if (fast) {
+					int v = mkFastFixed ? 100 : val >> 5 ;
+					MkFastAct a = {idx, mkFast[idx].ch, mkFast[idx].note, v < 1 ? 1 : v > 127 ? 127 : v, mkFast[idx].in, true} ;
+					acts.push_back(a) ;
+				}
+				mkPushLocked(EV_PADON, idx, val | (fast ? 0x10000 : 0)) ;   // (ya sonó: el hilo principal no lo repite)
 			} else if ((evt == 0x30 || evt == 0x20) && mkPadDownT[idx]) {
 				mkPadDownT[idx] = false ;
 				mkPressure[idx] = 0 ;
+				MkFastAct a = {idx, 0, 0, 0, 0, false} ;
+				acts.push_back(a) ;
 				mkPushLocked(EV_PADOFF, idx, 0) ;
 			}
 		}
 	}
 	pthread_mutex_unlock(&mkMx) ;
+	if (!acts.empty()) mkFastDo(acts) ;
 }
 
 static void mkCloseLocked() {
@@ -341,7 +399,7 @@ static int mkScreenView = VT_SONG, mkWantView = -1 ;
 static std::vector<ClipNote> mkCopy ;
 static bool mkCopied = false ;
 // lo que suena por cada pad (para soltarlo) y con qué se apretó (para soltar igual)
-struct MkSound { int ch, note ; bool preview ; } ;
+struct MkSound { int ch, note ; bool preview, thread ; } ;   // thread: lo tocó el hilo (él lo suelta)
 static MkSound mkSnd[16] ;
 static int mkPressL[16] ;            // el modo (L_*) con que se apretó cada pad
 static bool mkPadHeld[16] ;
@@ -584,16 +642,18 @@ static int mkVelOf(int val12) {
 	return v < 1 ? 1 : v > 127 ? 127 : v ;
 }
 
+static bool mkPlayed = false ;      // el golpe que se atiende ya lo tocó el hilo
+static unsigned long mkEvT = 0 ;     // cuándo llegó (para capturar con su tiempo)
 static void mkSoundOff(int idx) {
 	MkSound &s = mkSnd[idx] ;
 	if (s.ch < 0) return ;
-	if (!s.preview) {
+	if (!s.preview && !s.thread) {
 		MixerService::GetInstance()->Lock() ;
 		Player::GetInstance()->LiveNoteOff(s.ch, s.note) ;
 		MixerService::GetInstance()->Unlock() ;
 	}
 	int rc ;
-	MidiCapture::Note(MidiCapture::RecState(&rc) ? rc : s.ch, s.note, 0) ;
+	MidiCapture::Note(MidiCapture::RecState(&rc) ? rc : s.ch, s.note, 0, s.thread ? mkEvT : 0) ;
 	s.ch = -1 ;
 }
 
@@ -607,7 +667,9 @@ static void mkSoundOn(int idx, int c, I_Instrument *in, int note, int vel, bool 
 	s.ch = c ;
 	s.note = note ;
 	s.preview = !player->IsRunning() && in->GetType() == IT_SAMPLE && ((SampleInstrument *)in)->IsKit() ;
-	if (s.preview) player->PreviewNote(c, in, note) ;
+	s.thread = mkPlayed ;
+	if (mkPlayed) {}
+	else if (s.preview) player->PreviewNote(c, in, note) ;
 	else {
 		MixerService::GetInstance()->Lock() ;
 		player->LiveNoteOn(c, in, note, vel) ;
@@ -615,7 +677,7 @@ static void mkSoundOn(int idx, int c, I_Instrument *in, int note, int vel, bool 
 	}
 	if (capture) {
 		int rc ;
-		MidiCapture::Note(MidiCapture::RecState(&rc) ? rc : c, note, vel) ;
+		MidiCapture::Note(MidiCapture::RecState(&rc) ? rc : c, note, vel, mkPlayed ? mkEvT : 0) ;
 	}
 }
 
@@ -1124,8 +1186,7 @@ static void mkPadDown(int idx, int val) {
 		mkHeldSt.clear() ;
 		mkScreenFocus(c) ;
 		if (mkDown[B_SELECT]) { mkModUsed[B_SELECT] = true ; say("Elegido el pad %d: %s", pd + 1, pn.c_str()) ; break ; }
-		say("Pad %d: %s", pd + 1, pn.c_str()) ;
-		mkSoundOn(idx, c, kit, note, mkVelOf(val)) ;
+		mkSoundOn(idx, c, kit, note, mkVelOf(val)) ;   // (sin aviso: el Mikro ya muestra el pad)
 		break ;
 	}
 	case L_KEYS: {
@@ -1796,10 +1857,41 @@ static void mkScreen() {
 	}
 }
 
+// lo que el hilo puede tocar solo: Kit y Teclado, sin nada sostenido
+static void mkFastUpdate() {
+	MkFast f[16] ;
+	memset(f, 0, sizeof(f)) ;
+	if (mkConn && VD && VD->project_) {
+		int c = mkTrack() ;
+		int L = mkLayout() ;
+		if (L == L_KIT) {
+			if (SampleInstrument *kit = mkKit(c))
+				for (int pd = 0; pd < 16; pd++) {
+					MkFast &x = f[(3 - pd / 4) * 4 + pd % 4] ;
+					x.on = true ; x.ch = c ; x.note = kit->KitBase() + pd ; x.in = kit ;
+				}
+		} else if (L == L_KEYS) {
+			I_Instrument *in = mkMel(c) ;
+			if (!in) in = mkKit(c) ;
+			if (in)
+				for (int n = 1; n <= 16; n++) {
+					int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
+					if (pitch < 0) continue ;
+					MkFast &x = f[(3 - (n - 1) / 4) * 4 + (n - 1) % 4] ;
+					x.on = true ; x.ch = c ; x.note = pitch ; x.in = in ;
+				}
+		}
+	}
+	pthread_mutex_lock(&mkMx) ;
+	memcpy(mkFast, f, sizeof(f)) ;
+	mkFastFixed = mkFixedVel ;
+	pthread_mutex_unlock(&mkMx) ;
+}
+
 static void mkReset() {
 	memset(mkDown, 0, sizeof(mkDown)) ;
 	memset(mkPadHeld, 0, sizeof(mkPadHeld)) ;
-	for (int i = 0; i < 16; i++) { mkSnd[i].ch = -1 ; mkPressL[i] = -1 ; }
+	for (int i = 0; i < 16; i++) { mkSnd[i].ch = -1 ; mkSnd[i].thread = false ; mkPressL[i] = -1 ; }
 	mkHold.btn = -1 ;
 	mkHeldSt.clear() ;
 	mkRepHeld = false ;
@@ -1860,14 +1952,19 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 			unsigned long late = System::GetInstance()->GetClock() - e.t ;
 			if (latLogged < 10 || (late >= 8 && latLogged < 300)) {   // (para revisar en log.txt: del USB al sonido)
 				latLogged++ ;
-				Trace::Log("MIKRO", "pad %d: %lu ms desde que llegó (%d en la tanda)", e.a, late, int(q.size())) ;
+				Trace::Log("MIKRO", "pad %d: %lu ms desde que llegó (%d en la tanda)%s", e.a, late, int(q.size()), (e.b & 0x10000) ? " - ya había sonado" : "") ;
 			}
 		} else if (e.type == EV_PADOFF) quiet = mkPressL[e.a] == L_KIT || mkPressL[e.a] == L_KEYS ;
+		mkEvT = e.t ;
 		switch (e.type) {
 		case EV_BTN: mkButton(e.a, e.b != 0) ; break ;
 		case EV_ENC: mkEncoder(e.a) ; break ;
 		case EV_STRIP: mkStrip(e.a) ; break ;
-		case EV_PADON: mkPadDown(e.a, e.b) ; break ;
+		case EV_PADON:
+			mkPlayed = (e.b & 0x10000) != 0 ;
+			mkPadDown(e.a, e.b & 0xFFFF) ;
+			mkPlayed = false ;
+			break ;
 		case EV_PADOFF: mkPadUp(e.a) ; break ;
 		case EV_REPEAT: mkRepFire() ; break ;
 		default: break ;
@@ -1877,6 +1974,7 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 	}
 	if (changed) H->SurfDirty() ;
 	if (changed || mkLeds) { mkLights() ; mkScreen() ; }
+	mkFastUpdate() ;
 	return changed ;
 }
 
@@ -1886,6 +1984,7 @@ void MaschineMikroMK3::Tick(SurfaceHost &host) {
 	mkRepUpdate() ;
 	mkLights() ;
 	mkScreen() ;
+	mkFastUpdate() ;
 }
 
 void MaschineMikroMK3::ScreenChanged(SurfaceHost &host, ViewType vt) {

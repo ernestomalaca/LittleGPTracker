@@ -19,7 +19,7 @@ class ViewData ;
 class MidiCapture {
 public:
 	// cada nota que entra (vel 0 = se soltó); ch = la pista que la tocó
-	static void Note(int ch,int pitch,int vel) ;
+	static void Note(int ch,int pitch,int vel,unsigned long ms=0) ;   // ms: cuándo llegó (0 = ahora)
 	// cuándo llegó la última nota aún sin capturar (0 = nada)
 	static unsigned long LastNoteMs() ;
 	// lo vuelve clip; devuelve el aviso (o 0 si no había nada). Si cambió un
