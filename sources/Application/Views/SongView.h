@@ -149,6 +149,7 @@ public:
     bool LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2);
     int lpMaxOffset();
     void lpSolo(int c);
+    void toggleClipOff();
     int lpSeqTrack();
     int lpSeqCell(int c);
     void lpSeqLights(int *want);

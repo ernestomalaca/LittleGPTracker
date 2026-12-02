@@ -1953,6 +1953,8 @@ void SongView::processNormalButtonMask(unsigned int mask) {
         // trk2als: (B + ← → cambiaba entre song y live; ahora siempre es como Live)
         if ((mask & EPBM_A) && (!(mask & EPBM_R)))
             cutPosition();
+        if ((mask & EPBM_X) && !(mask & (EPBM_A | EPBM_Y)))   // trk2als: B + X: el clip desactivado / activado
+            toggleClipOff();
         if (mask & EPBM_L) {
 
             viewMode_ = VM_CLONE;
@@ -2859,7 +2861,7 @@ void SongView::DrawView() {
             drawHelpBar("suelta A:pegar;flechas:acomodar;B:cancelar");
         else
             drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
-                                    : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                                    : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
         return;
     }
 
@@ -3006,7 +3008,7 @@ void SongView::DrawView() {
         drawHelpBar("A:lanzar la escena;Y+^v:vueltas;Y+<:y se detiene;Y+>:sin stop;SEL+START:detener todo;B+Y:vueltas sí / no;>:a las pistas");
     else
     drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
-                            : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                            : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
 };
 
 /******************************************************
@@ -3921,6 +3923,24 @@ void SongView::LaunchpadTick() {
         if (k >= 1 + 4 * 80) { lpSysex(body, k); k = 0; body[k++] = 0x0B; }
     }
     if (k > 1) lpSysex(body, k);
+}
+
+// trk2als: B + X en la Session (Shift + clip en el Launchpad): el clip se
+// desactiva (se lanza pero no suena; se ve hueco) o se activa
+void SongView::toggleClipOff() {
+    int col = viewData_->songX_, row = viewData_->songY_ + viewData_->songOffset_;
+    unsigned char d = viewData_->song_->data_[col + SONG_CHANNEL_COUNT * row];
+    if (d == 0xFF) { View::SetNotification("aquí no hay clip"); return; }
+    if (isAudioColumn(col)) { View::SetNotification("Solo los clips MIDI se desactivan"); return; }
+    lpHistory();
+    Clip &cl = viewData_->song_->clips_->Get(d);
+    MixerService::GetInstance()->Lock();
+    cl.off = !cl.off;
+    MixerService::GetInstance()->Unlock();
+    char m[48];
+    snprintf(m, sizeof(m), cl.off ? "Clip %02X desactivado (no suena)" : "Clip %02X activado", d);
+    View::SetNotification(m);
+    lpHistoryDone();
 }
 
 // solo en el Launchpad: como B + Start en Chancho, una pista a la vez. Otra
