@@ -147,6 +147,11 @@ public:
     bool LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2);
     int lpMaxOffset();
     void lpSolo(int c);
+    int lpSeqTrack();
+    int lpSeqCell(int c);
+    void lpSeqLights(int *want);
+    void lpSeqEdit(int c, int step, int pitch, int newPages);
+    bool lpSeqPress(int r, int col);
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync
     unsigned char freeClip(); // .primer instrumento que no usa ninguna phrase ni pista de audio
