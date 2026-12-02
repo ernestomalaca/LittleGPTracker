@@ -1949,7 +1949,7 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
             } else {
                 // No modifier: como en la Session (trk2als)
                 if (mask & EPBM_START) {
-                    player->EditorStart(viewData_->songX_, viewData_->songY_);
+                    player->EditorStart(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
                 }
             }
         }
@@ -3631,7 +3631,7 @@ bool InstrumentView::processZoneEdit(unsigned short mask,bool pressed) {
 	if (mask==EPBM_A) { zoneAudition() ; isDirty_=true ; return true ; }
 	if (mask==EPBM_START) {
 		envNoteOff() ;
-		Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ;
+		Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ;
 		isDirty_=true ;
 		return true ;
 	}
@@ -3777,7 +3777,7 @@ bool InstrumentView::processEnvEdit(unsigned short mask,bool pressed) {
 	}
 	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
 	isDirty_=true ;
-	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; isDirty_=true ; return true ; }   // play / stop, como en todas las pantallas
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ; isDirty_=true ; return true ; }   // play / stop, como en todas las pantallas
 	// trk2als: el acid: L / R eligen (DECAY, ACENTO, SLIDE, ONDA) y las flechas
 	// lo mueven (con A, fino); la ONDA cambia de sierra a cuadrada
 	if (!envFilter_ && isAcidSynth()) {
@@ -4300,7 +4300,7 @@ bool InstrumentView::processFiltEdit(unsigned short mask,bool pressed) {
 	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
 	isDirty_=true ;
 	if (mask==EPBM_UP || mask==EPBM_DOWN) { hopDrawing(mask==EPBM_DOWN?1:-1) ; return true ; }
-	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; isDirty_=true ; return true ; }   // play / stop, como en todas las pantallas
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ; isDirty_=true ; return true ; }   // play / stop, como en todas las pantallas
 	// como en la onda: las flechas mueven lo que se ve (el corte), A + flechas
 	// le da forma (la resonancia) y L / R eligen cuál (el tipo)
 	if (mask==EPBM_LEFT || mask==EPBM_RIGHT) {   // el corte, de a tercera mayor (lo fino, en su caja)
@@ -4430,7 +4430,7 @@ bool InstrumentView::processModEdit(unsigned short mask,bool pressed) {
 	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
 	isDirty_=true ;
 	if (mask==EPBM_UP || mask==EPBM_DOWN) { hopDrawing(mask==EPBM_DOWN?1:-1) ; return true ; }
-	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; isDirty_=true ; return true ; }
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ; isDirty_=true ; return true ; }
 	int k=modSrc_ ;
 	FourCC id=0 ; int d=0, lo=0, hi=0 ;
 	int dk=si->GetSimpler(SIP_M_DEST(k)) ;
@@ -4651,7 +4651,7 @@ bool InstrumentView::processOutEdit(unsigned short mask,bool pressed) {
 	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
 	isDirty_=true ;
 	if (mask==EPBM_UP || mask==EPBM_DOWN) { hopDrawing(mask==EPBM_DOWN?1:-1) ; return true ; }
-	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; isDirty_=true ; return true ; }
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ; isDirty_=true ; return true ; }
 	FourCC id=0 ; int d=0, lo=0, hi=0 ;
 	if (mask==EPBM_LEFT || mask==EPBM_RIGHT) { id=SIP_S_VOL ; d=((mask==EPBM_RIGHT)?1:-1)*(drawRep_<4?1:2) ; lo=-36 ; hi=6 ; }
 	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT))) { id=SIP_S_PAN ; d=((mask&EPBM_RIGHT)?1:-1)*(drawRep_<4?2:5) ; lo=-50 ; hi=50 ; }
@@ -4748,7 +4748,7 @@ bool InstrumentView::processSynthEdit(unsigned short mask,bool pressed) {
 	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
 	isDirty_=true ;
 	if (mask==EPBM_UP || mask==EPBM_DOWN) { hopDrawing(mask==EPBM_DOWN?1:-1) ; return true ; }
-	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; isDirty_=true ; return true ; }
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ; isDirty_=true ; return true ; }
 	FourCC id=0 ; int dir=0 ; const char *name="" ;
 	if (mask==EPBM_LEFT || mask==EPBM_RIGHT) { id=SIP_S_STIMB ; dir=(mask==EPBM_RIGHT)?1:-1 ; name="timbre" ; }
 	else if ((mask&EPBM_A) && !(mask&EPBM_B) && (mask&(EPBM_LEFT|EPBM_RIGHT))) { id=SIP_S_SMORPH ; dir=(mask&EPBM_RIGHT)?1:-1 ; name="morph" ; }
@@ -5172,7 +5172,7 @@ bool InstrumentView::processPalEdit(unsigned short mask,bool pressed) {
 	pageTap_=(mask==EPBM_L)?-1:(mask==EPBM_R)?1:0 ;
 	isDirty_=true ;
 	if (mask==EPBM_UP || mask==EPBM_DOWN) { hopDrawing(mask==EPBM_DOWN?1:-1) ; return true ; }
-	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ; return true ; }
+	if (mask==EPBM_START) { envNoteOff() ; Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ; return true ; }
 	if (n<=0 || palRow_<0 || palRow_>=n) return true ;
 	if (mask==(EPBM_B|EPBM_A)) {   // B + A: quita este mapeo
 		std::string nm=stickParamName(si,mp[palRow_].id) ;
@@ -5754,7 +5754,7 @@ bool InstrumentView::processWaveEdit(unsigned short mask,bool pressed) {
 	// Start: tocar / parar la región desde el cursor (y la canción)
 	if (mask==EPBM_START && !canMark()) {   // play / stop (rebanando a mano, Start sigue tocando el sample)
 		stopTapPlay() ;
-		Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_) ;
+		Player::GetInstance()->EditorStart(viewData_->songX_,viewData_->songY_+viewData_->songOffset_) ;
 		isDirty_=true ;
 		return true ;
 	}

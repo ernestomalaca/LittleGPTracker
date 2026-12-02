@@ -423,7 +423,7 @@ void MixerView::processNormalButtonMask(unsigned int mask) {
 
 		if (mask & EPBM_START) {
 			if (strips) {   // play / stop, como en las demás pantallas
-				Player::GetInstance()->EditorStart(viewData_->songX_, viewData_->songY_);
+				Player::GetInstance()->EditorStart(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
 				isDirty_ = true;
 			} else onStart();
 		}

@@ -1449,7 +1449,7 @@ void ClipView::handleButton(unsigned short mask, bool pressed) {
     }
     if (v == EPBM_START) {   // trk2als: como en la Session: para / sigue lo que estaba lanzado
         stopAudition();
-        player->EditorStart(viewData_->songX_, viewData_->songY_);
+        player->EditorStart(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
         isDirty_ = true;
         return;
     }

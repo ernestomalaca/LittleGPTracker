@@ -4195,8 +4195,11 @@ bool SongView::lpSeqPress(int r, int col) {
             lpShift_ = true;
             return true;
         }
-        if (r == 7) {   // Play / Stop
-            player->Transport();
+        if (r == 7) {   // Play / Stop: como Start en el clip (sin nada lanzado, suena este clip)
+            int c = lpSeqTrack();
+            int cell = lpSeqCell(c);
+            if (cell >= 0 && viewData_->song_->data_[cell] != 0xFF) player->EditorStart(c, cell / SONG_CHANNEL_COUNT);
+            else player->Transport();
             isDirty_ = true;
             return true;
         }
