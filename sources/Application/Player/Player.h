@@ -300,6 +300,10 @@ public:
 private:
 	int launched_[SONG_CHANNEL_COUNT] ;   // trk2als: la fila que estaba sonando al parar (-1 nada)
 	int editWinClip_[SONG_CHANNEL_COUNT], editWinFrom_[SONG_CHANNEL_COUNT], editWinTo_[SONG_CHANNEL_COUNT] ;
+	// el cambio espera al siguiente compás (la cuantización); editPhase_: el paso del compás
+	bool editPend_[SONG_CHANNEL_COUNT] ;
+	int editPendClip_[SONG_CHANNEL_COUNT], editPendFrom_[SONG_CHANNEL_COUNT], editPendTo_[SONG_CHANNEL_COUNT] ;
+	int editPhase_[SONG_CHANNEL_COUNT] ;
 	bool countIn_ ;          // en la precuenta (no suena nada más)
 	int countStep_ ;
 	bool countFirst_ ;

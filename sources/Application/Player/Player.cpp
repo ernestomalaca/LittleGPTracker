@@ -63,7 +63,10 @@ Player::Player() {
         midiLastNote_[ch] = -1; midiLastVel_[ch] = 0; midiSerial_[ch] = 0;
     }
     countInRec_ = true;
-    for (int i = 0; i < SONG_CHANNEL_COUNT; i++) { launched_[i] = -1; stopCell_[i] = -1; editWinClip_[i] = -1; }
+    for (int i = 0; i < SONG_CHANNEL_COUNT; i++) {
+        launched_[i] = -1; stopCell_[i] = -1; editWinClip_[i] = -1;
+        editPend_[i] = false; editPendClip_[i] = -1; editPhase_[i] = 0;
+    }
     sceneRow_ = scenePending_ = -1; sceneStart_ = 0;
     for (int i = 0; i < SONG_CHANNEL_COUNT; i++) { clipFolRow_[i] = clipFolPend_[i] = -1; clipFolStart_[i] = 0; }
     followHold_ = false;
@@ -970,6 +973,7 @@ void Player::updateSongPos(int pos, int channel, int chainPos, int hop) {
     if (chainPos == 0) chainPos = loopStart(channel, *data);   // entra al clip por su loop
     audioStarted_[channel] = false;
     updateChainPos(chainPos, channel, hop);
+    editPhase_[channel] = viewData_->phrasePlayPos_[channel];   // trk2als: el paso del compás (media página del Launchpad)
 }
 
 /********************************************************
@@ -1086,12 +1090,28 @@ void Player::moveToNextStep() {
                 if (viewData_->currentPlayPhrase_[i] != 0xFF) {
                     int pos = (viewData_->phrasePlayPos_[i]) + 1;
                     // trk2als: editando media página en el Launchpad: da vueltas
-                    // ahí (si nada espera entrar en la pista)
-                    int wc = editWinClip_[i];
-                    if (wc >= 0 && viewData_->currentPlayChain_[i] == wc && liveQueueingMode_[i] == QM_NONE) {
-                        int cur = viewData_->chainPlayPos_[i] * 16 + viewData_->phrasePlayPos_[i];
-                        if (cur >= editWinTo_[i] || cur < editWinFrom_[i]) {
-                            updateChainPos(editWinFrom_[i] / 16, i, editWinFrom_[i] % 16);
+                    // ahí, a tempo (el paso del compás manda); entrar y salir
+                    // esperan al siguiente compás (si nada espera entrar en la pista)
+                    if ((editWinClip_[i] >= 0 || editPend_[i]) && liveQueueingMode_[i] == QM_NONE) {
+                        int ph = (editPhase_[i] + 1) % 16;
+                        editPhase_[i] = ph;
+                        if (ph == 0 && editPend_[i]) {
+                            int oldFrom = editWinFrom_[i];
+                            bool had = editWinClip_[i] >= 0;
+                            editWinClip_[i] = editPendClip_[i];
+                            editWinFrom_[i] = editPendFrom_[i];
+                            editWinTo_[i] = editPendTo_[i];
+                            editPend_[i] = false;
+                            if (editWinClip_[i] < 0 && had && viewData_->currentPlayChain_[i] != 0xFF) {
+                                updateChainPos(oldFrom / 16, i, 0);   // otra vez todo, desde el compás que se veía
+                                continue;
+                            }
+                        }
+                        int wc = editWinClip_[i];
+                        if (wc >= 0 && viewData_->currentPlayChain_[i] == wc) {
+                            int span = editWinTo_[i] - editWinFrom_[i] + 1;
+                            int t = editWinFrom_[i] + (span > 0 ? ph % span : 0);
+                            updateChainPos(t / 16, i, t % 16);
                             continue;
                         }
                     }
@@ -1753,13 +1773,30 @@ void Player::Transport() {
 
 void Player::SetEditWindow(int channel, int clip, int from, int to) {
     if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return;
-    editWinFrom_[channel] = from;
-    editWinTo_[channel] = to;
-    editWinClip_[channel] = clip;
+    if (!isRunning_) {   // parado: ya
+        editWinFrom_[channel] = from;
+        editWinTo_[channel] = to;
+        editWinClip_[channel] = clip;
+        editPend_[channel] = false;
+        return;
+    }
+    if (editWinClip_[channel] < 0 && !editPend_[channel])
+        editPhase_[channel] = viewData_->phrasePlayPos_[channel];   // el paso del compás, desde ya
+    if (clip < 0 && editWinClip_[channel] < 0) { editPend_[channel] = false; return; }   // (no había nada)
+    editPendClip_[channel] = clip;
+    editPendFrom_[channel] = from;
+    editPendTo_[channel] = to;
+    editPend_[channel] = true;
 }
 
+// lo que va a quedar (lo que espera el compás, si hay)
 int Player::EditWindow(int channel, int &from, int &to) {
     if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return -1;
+    if (editPend_[channel]) {
+        from = editPendFrom_[channel];
+        to = editPendTo_[channel];
+        return editPendClip_[channel];
+    }
     from = editWinFrom_[channel];
     to = editWinTo_[channel];
     return editWinClip_[channel];
