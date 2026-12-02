@@ -158,6 +158,14 @@ void ClipBank::Save(TiXmlNode *node) {
 			for (int j=0;j<7;j++) { sprintf(h,"%02X",b[j]) ; hex+=h ; }
 		}
 		e.SetAttribute("NOTES",hex.c_str()) ;
+		std::string offs ;   // las desactivadas: su lugar en NOTES ("3,7")
+		for (size_t k=0;k<c.notes.size();k++) {
+			if (!c.notes[k].off) continue ;
+			char h[16] ;
+			sprintf(h,"%s%d",offs.empty()?"":",",int(k)) ;
+			offs+=h ;
+		}
+		if (!offs.empty()) e.SetAttribute("OFF",offs.c_str()) ;
 		// <LANE TARGET="SVOL" PAD="-1" POINTS="pos,valor,rampa;..."/>
 		for (size_t l=0;l<c.lanes.size();l++) {
 			const AutoLane &lane=c.lanes[l] ;
@@ -226,8 +234,18 @@ void ClipBank::Restore(TiXmlElement *element) {
 		const char *hex=e->Attribute("NOTES") ;
 		if (!hex) continue ;
 		size_t len=strlen(hex) ;
+		std::vector<int> offs ;
+		if (const char *o=e->Attribute("OFF")) {
+			while (*o) {
+				offs.push_back(atoi(o)) ;
+				const char *nx=strchr(o,',') ;
+				if (!nx) break ;
+				o=nx+1 ;
+			}
+		}
 		for (size_t k=0;k+14<=len;k+=14) {
 			ClipNote n ;
+			for (size_t j=0;j<offs.size();j++) if (offs[j]==int(k/14)) n.off=true ;
 			n.start=hexByte(hex+k) ;
 			n.tick=hexByte(hex+k+2) ;
 			n.len=hexByte(hex+k+4)+1 ;

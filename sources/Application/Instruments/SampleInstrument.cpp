@@ -1016,10 +1016,10 @@ void SampleInstrument::parsePads() {
 		size_t e=s.find(';',pos) ;
 		if (e==std::string::npos) e=s.size() ;
 		std::string item=s.substr(pos,e-pos) ;
-		int n,g,t,p,d,c,st ;
-		if (sscanf(item.c_str(),"%d:%d:%d:%d:%d:%d:%d",&n,&g,&t,&p,&d,&c,&st)==7) {
+		int n,g,t,p,d,c,st,mu=0 ;
+		if (sscanf(item.c_str(),"%d:%d:%d:%d:%d:%d:%d:%d",&n,&g,&t,&p,&d,&c,&st,&mu)>=7) {
 			PadParams pp ;
-			pp.gain=g ; pp.tune=t ; pp.pan=p ; pp.decay=d ; pp.choke=c ; pp.start=st ;
+			pp.gain=g ; pp.tune=t ; pp.pan=p ; pp.decay=d ; pp.choke=c ; pp.start=st ; pp.mute=mu?1:0 ;
 			pads_[n]=pp ;
 		}
 		pos=e+1 ;
@@ -1039,8 +1039,9 @@ void SampleInstrument::SetPad(int note,const PadParams &p) {
 	char buf[64] ;
 	for (std::map<int,PadParams>::iterator it=pads_.begin();it!=pads_.end();it++) {
 		const PadParams &q=it->second ;
-		if (q.gain==0 && q.tune==0 && q.pan==0 && q.decay==0 && q.choke==0 && q.start==0) continue ;
+		if (q.gain==0 && q.tune==0 && q.pan==0 && q.decay==0 && q.choke==0 && q.start==0 && !q.mute) continue ;
 		snprintf(buf,sizeof(buf),"%d:%d:%d:%d:%d:%d:%d",it->first,q.gain,q.tune,q.pan,q.decay,q.choke,q.start) ;
+		if (q.mute) strcat(buf,":1") ;
 		if (!out.empty()) out+=";" ;
 		out+=buf ;
 	}

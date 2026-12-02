@@ -29,7 +29,8 @@ class ClipView : public View {
         int tick;   // nudge: 0..23 (1/24 de paso) después de 'start'
         int rat;    // subdivisiones (1 = la nota entera)
         int ramp;   // rampa de velocity de las subdivisiones (-4..4)
-        Note() : start(0), len(1), pitch(60), vel(100), instr(0xFF), tick(0), rat(1), ramp(0) {}
+        bool off;   // desactivada: se queda pero no suena
+        Note() : start(0), len(1), pitch(60), vel(100), instr(0xFF), tick(0), rat(1), ramp(0), off(false) {}
     };
 
   private:
@@ -101,6 +102,7 @@ class ClipView : public View {
     void changeVelocity(int d);
     bool targets(std::vector<Note> &notes, std::vector<int> &idx);
     void nudge(int d);
+    void toggleOff();   // B + Select: desactivar / activar
     void quantize();   // trk2als: X + Y: a la rejilla (lo que diga el Proyecto)
     std::vector<int> held_;   // trk2als: teclas MIDI apretadas en esta pista
   public:

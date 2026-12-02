@@ -1430,7 +1430,7 @@ int Player::GetAudioPreBufferCount() {
 static bool kitMiss(I_Instrument *instr, int note) {
     if (!instr || instr->GetType() != IT_SAMPLE) return false;
     SampleInstrument *si = (SampleInstrument *)instr;
-    return si->IsKit() && !si->KitHasPad(note);
+    return si->IsKit() && (!si->KitHasPad(note) || si->KitPadMuted(note));   // (o el pad está silenciado)
 }
 
 // los golpes programados (nudge y subdivisiones) que ya tocan
@@ -1766,7 +1766,7 @@ void Player::playClipStep(int channel) {
     bool any = false;
     for (size_t k = 0; k < clip.notes.size(); k++) {
         const ClipNote &n = clip.notes[k];
-        if (n.start != step) continue;
+        if (n.start != step || n.off) continue;   // (desactivada: no suena)
         int note = n.pitch + project_->GetTranspose();
         if (note < 0 || note > 127) continue;
         double start = n.tick / 4.0;      // en sextos de paso (rebanadas)

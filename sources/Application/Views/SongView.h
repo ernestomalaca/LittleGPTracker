@@ -150,8 +150,14 @@ public:
     int lpSeqTrack();
     int lpSeqCell(int c);
     void lpSeqLights(int *want);
-    void lpSeqEdit(int c, int step, int pitch, int newPages);
     bool lpSeqPress(int r, int col);
+    void lpSeqRelease(int r, int col);
+    Clip *lpSeqClip(int c, unsigned char *idOut);
+    Clip *lpSeqMake(int c, int pagesAtLeast);
+    void lpSeqVelocity(int d);
+    void lpSeqNudge(int d);
+    void lpHistory();
+    void lpHistoryDone();
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync
     unsigned char freeClip(); // .primer instrumento que no usa ninguna phrase ni pista de audio

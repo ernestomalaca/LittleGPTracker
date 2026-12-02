@@ -159,7 +159,8 @@ struct PadParams {
 	int decay ;    // ms (0 = completo)
 	int choke ;    // 0 = ninguno, 1..4
 	int start ;    // % del sample (0..99)
-	PadParams():gain(0),tune(0),pan(0),decay(0),choke(0),start(0) {}
+	int mute ;     // 1 = el pad no suena en los clips
+	PadParams():gain(0),tune(0),pan(0),decay(0),choke(0),start(0),mute(0) {}
 } ;
 #define SIP_S_ZONES MAKE_FOURCC('S', 'Z', 'O', 'N')   // trk2als: zonas "lo,hi,raíz,cents,loopIni,loopFin,sample;..."
 #define SIP_CLIP MAKE_FOURCC('C', 'L', 'I', 'P')      // trk2als: 1 = es un loop de pista de audio (cargado desde la Song)
@@ -461,6 +462,7 @@ private:
 	   bool IsAcid() ;
 	   // trk2als: en un kit, ¿esa nota tiene pad con sonido? (las demás no hacen nada)
 	   bool KitHasPad(int note) ;
+	   bool KitPadMuted(int note) { return IsKit() && GetPad(note).mute ; }   // trk2als: pad silenciado
 	   class AcidVoice *acid_ ;
 	   void MakeEmptyKit() ;   // trk2als: un kit nuevo, sin pads
 	   int KitBase() ;         // la nota del primer pad de los 16 (36 = C1, como en Live)

@@ -28,10 +28,11 @@ struct ClipNote {
 	int vel ;     // 1..127
 	int rat ;     // subdivisiones 1..8
 	int ramp ;    // rampa de velocity de las subdivisiones -4..4
-	ClipNote():start(0),tick(0),len(1),pitch(60),vel(100),rat(1),ramp(0) {}
+	bool off ;    // desactivada (como en Live): se queda pero no suena
+	ClipNote():start(0),tick(0),len(1),pitch(60),vel(100),rat(1),ramp(0),off(false) {}
 	bool operator==(const ClipNote &o) const {
 		return start==o.start && tick==o.tick && len==o.len && pitch==o.pitch &&
-		       vel==o.vel && rat==o.rat && ramp==o.ramp ;
+		       vel==o.vel && rat==o.rat && ramp==o.ramp && off==o.off ;
 	}
 } ;
 

@@ -117,6 +117,7 @@ void ClipView::readNotes(std::vector<Note> &out) {
         n.tick = cn.tick;
         n.rat = cn.rat;
         n.ramp = cn.ramp;
+        n.off = cn.off;
         out.push_back(n);
     }
     std::stable_sort(out.begin(), out.end(), byStart);
@@ -186,6 +187,7 @@ void ClipView::writeNotes(std::vector<Note> &notes) {
         cn.vel = n.vel < 1 ? 1 : (n.vel > 127 ? 127 : n.vel);
         cn.rat = n.rat < 1 ? 1 : (n.rat > 8 ? 8 : n.rat);
         cn.ramp = cn.rat > 1 ? n.ramp : 0;
+        cn.off = n.off;
         c.notes.push_back(cn);
     }
     notes = ok;
@@ -874,6 +876,28 @@ void ClipView::nudge(int d) {
     audition(cursorStep_);
 }
 
+// trk2als: B + Select (como silenciar una pista en la Session): la nota (o
+// lo marcado) se desactiva: se queda con todo lo suyo pero no suena. Otra
+// vez: suena de nuevo
+void ClipView::toggleOff() {
+    std::vector<Note> notes;
+    std::vector<int> idx;
+    if (!targets(notes, idx)) {
+        message("No hay nota aquí");
+        return;
+    }
+    bool allOff = true;
+    for (size_t k = 0; k < idx.size(); k++) allOff = allOff && notes[idx[k]].off;
+    for (size_t k = 0; k < idx.size(); k++) notes[idx[k]].off = !allOff;
+    writeNotes(notes);
+    if (idx.size() == 1) message(allOff ? "Nota activada" : "Nota desactivada (no suena)");
+    else {
+        char m[48];
+        snprintf(m, sizeof(m), allOff ? "%d notas activadas" : "%d notas desactivadas", int(idx.size()));
+        message(m);
+    }
+}
+
 // trk2als: X + Y: lo marcado (sin marca, todo el clip) se acerca a la
 // rejilla, a la línea más cercana, lo que diga el Proyecto (CUANTIZAR, 70%
 // de entrada: queda un poco de lo tocado; otra vez lo acerca más)
@@ -1396,6 +1420,8 @@ void ClipView::handleButton(unsigned short mask, bool pressed) {
                 pasting_ = true;
                 message("Suelta A para pegar (flechas: acomodar, B: cancelar)");
             }
+        } else if (v == EPBM_SELECT && (mask & EPBM_B)) {   // B, Select: desactivar / activar
+            toggleOff();
         } else if (v == EPBM_START) {   // todo: la Song desde la fila de este clip
             stopAudition();
             if (player->IsRunning()) player->Stop();
@@ -1733,10 +1759,13 @@ void ClipView::DrawView() {
                 if (h < 3) h = 3;
                 FillRect(a, y + (RH - 2) - h, b - a, h, c, 2);
             }
-        } else {
+        } else if (!n.off) {
             FillRect(x, y, w, RH - 2, c, 3);
         }
-        if (n.start >= p0) FillRect(x, y, 3, RH - 2, Mix(c, fg, 40), 1);   // dónde empieza
+        if (n.off) {   // desactivada: solo el contorno
+            if (n.rat > 1) FillRect(x, y, w, RH - 2, Mix(bg, fg, GridPct(8)), 3);
+            FrameRect(x, y, w, RH - 2, c, 3, 2);
+        } else if (n.start >= p0) FillRect(x, y, 3, RH - 2, Mix(c, fg, 40), 1);   // dónde empieza
         if ((int)i == cur) FrameRect(x - 1, y - 1, w + 2, RH, fg, 3, 2);
     }
 
@@ -1809,7 +1838,8 @@ void ClipView::DrawView() {
                 int h = (VEL_H - 8) * n.vel / 127;
                 if (h < 2) h = 2;
                 GUIColor c = ((int)i == cur) ? hi2 : Mix(bg, hi, 40 + 60 * n.vel / 127);
-                FillRect(GRID_X + s * STEP_W + 10, VEL_Y + VEL_H - 4 - h, STEP_W - 20, h, c, 2);
+                if (n.off) FrameRect(GRID_X + s * STEP_W + 10, VEL_Y + VEL_H - 4 - h, STEP_W - 20, h, c, 2, 2);
+                else FillRect(GRID_X + s * STEP_W + 10, VEL_Y + VEL_H - 4 - h, STEP_W - 20, h, c, 2);
             }
         }
     }
@@ -1819,7 +1849,7 @@ void ClipView::DrawView() {
         drawHelpBar("flechas:marcar;B:copiar;B+A:cortar;A+<>:mover;SEL+A:duplicar;A:salir");
     else
         drawHelpBar(pasting_ ? "suelta A:pegar;flechas:acomodar;B:cancelar"
-                             : "A:nota (suena al ponerla o moverla);X:largo/vel;B+A:cortar;SEL+A:pegar;SEL,B:marcar (más B: pasos, compás, todo);B+<>:de compás en compás;B+v:candado en este compás;B+^:quitar el candado;B+L/R:el loop a mano;START:tocar / parar la sesión;SEL+L/R:deshacer / rehacer;SEL+<>:otra pantalla");
+                             : "A:nota (suena al ponerla o moverla);X:largo/vel;B+A:cortar;SEL+A:pegar;SEL,B:marcar (más B: pasos, compás, todo);B+SEL:desactivar la nota;B+<>:de compás en compás;B+v:candado en este compás;B+^:quitar el candado;B+L/R:el loop a mano;START:tocar / parar la sesión;SEL+L/R:deshacer / rehacer;SEL+<>:otra pantalla");
 }
 
 void ClipView::OnPlayerUpdate(PlayerEventType, unsigned int) {
