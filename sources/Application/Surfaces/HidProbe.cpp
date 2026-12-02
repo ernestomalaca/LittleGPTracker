@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <set>
@@ -137,6 +138,12 @@ static void probe(const std::string &dev) {
 			if (stat(node.c_str(), &st) != 0) { Trace::Log("HID", "%s no existe", node.c_str()) ; continue ; }
 			Trace::Log("HID", "%s: permisos %o, dueño %d:%d", node.c_str(), st.st_mode & 0777, st.st_uid, st.st_gid) ;
 			int fd = open(node.c_str(), O_RDWR | O_NONBLOCK) ;
+			if (fd < 0 && errno == EACCES) {   // solo root: el lanzador ya usa sudo sin contraseña (tiempo real)
+				std::string cmd = "sudo -n chmod a+rw " + node + " 2>/dev/null" ;
+				int rc = system(cmd.c_str()) ;
+				Trace::Log("HID", "%s: sin permiso; sudo chmod a+rw: %s", node.c_str(), rc == 0 ? "sí" : "no se pudo") ;
+				if (rc == 0) fd = open(node.c_str(), O_RDWR | O_NONBLOCK) ;
+			}
 			if (fd < 0) {
 				Trace::Log("HID", "%s: no abre para leer y escribir (%s)", node.c_str(), strerror(errno)) ;
 				fd = open(node.c_str(), O_RDONLY | O_NONBLOCK) ;
