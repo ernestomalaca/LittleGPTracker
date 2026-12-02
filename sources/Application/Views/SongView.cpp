@@ -4417,7 +4417,8 @@ void SongView::lpSeqArrow(int d1) {
     else lpRightHeld_ = true;
     if (!lpHeldSt_.empty()) { lpSeqNudge(d1 == 106 ? -1 : 1); return; }
     if (!mel) {
-        View::SetNotification("Nudge: mantén uno o varios pasos y usa ◀ ▶");
+        if (other) lpSay("◀ + ▶ + pad: elegir el pad sin que suene");
+        else View::SetNotification("Nudge: mantén uno o varios pasos y usa ◀ ▶");
         return;
     }
     // melódico: ◀ = la primera mitad del compás, ▶ = la segunda; dos toques =
@@ -4711,9 +4712,18 @@ bool SongView::lpSeqPress(int r, int col) {
         if (!lpPageShown(lpSeqClip(c, 0), lpPage_[c], st / 16)) return true;   // (apagado: nada)
         return lpStepPress(c, st, kit->KitBase() + lpPad_[c], kit, false);
     }
-    if (k < 4) {   // un pad: se elige y suena (Shift: se silencia)
+    if (k < 4) {   // un pad: se elige y suena (Shift: se silencia; ◀ + ▶: solo se elige)
         int pd = (7 - r) * 4 + k;
         int note = kit->KitBase() + pd;
+        if (lpLeftHeld_ && lpRightHeld_) {
+            lpPad_[c] = pd;
+            lpHeldSt_.clear();
+            lpScreenFocus(c);
+            std::string pn = kit->PadName(note);
+            lpSay("Elegido el pad %d: %s", pd + 1, pn.empty() ? "(vacío)" : pn.c_str());
+            isDirty_ = true;
+            return true;
+        }
         if (lpShift_) {
             lpHistory();
             snapInstr(sesUndo_.back(), c);
@@ -4837,6 +4847,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         } else if ((d1 == 106 || d1 == 107) && lpMode_ == 0) {   // se sostienen (ver los clips)
             if (d1 == 106) lpLeftHeld_ = true;
             else { lpRightHeld_ = true; lpDupSrc_ = -1; }
+            if (lpLeftHeld_ && lpRightHeld_) lpSay("◀ + ▶ + clip: elegirlo para User 1");
         } else if ((d1 == 104 || d1 == 105) && lpMode_ == 0) {   // ▲ ▼: las escenas (la pantalla las sigue)
             int o = offset + (d1 == 104 ? -1 : 1);
             int maxO = lpMaxOffset();
@@ -4944,6 +4955,21 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     int c = col - 1;
     if (!project->TrackExists(c)) return false;
     int ci = c + SONG_CHANNEL_COUNT * row;
+    if (lpLeftHeld_ && lpRightHeld_) {   // ◀ + ▶ + clip: elegirlo (sin lanzarlo): User 1 abre ese
+        unsigned char d = viewData_->song_->data_[ci];
+        lpFocusCell_ = ci;
+        lpDupSrc_ = -1;
+        int rows = View::songRowCount_;   // el cursor de la pantalla también
+        viewData_->songX_ = c;
+        if (row < viewData_->songOffset_ || row >= viewData_->songOffset_ + rows) viewData_->songOffset_ = row;
+        viewData_->songY_ = row - viewData_->songOffset_;
+        headerMode_ = false;
+        clampRows();
+        if (d == 0xFF) lpSay("Elegida la celda vacía (User 1 crea ahí el clip)");
+        else lpSay("Elegido el clip %s (User 1 lo abre)", isAudioColumn(c) ? clipLabel(d).c_str() : hex2(d).c_str());
+        isDirty_ = true;
+        return true;
+    }
     if (lpShift_) {   // Shift + clip: desactivarlo (se lanza pero no suena) o activarlo
         unsigned char d = viewData_->song_->data_[ci];
         if (d == 0xFF) return true;
