@@ -23,6 +23,7 @@
 #include "Application/Instruments/InstrumentPresets.h"
 #include "UIController.h"
 #include "Application/Model/Mixer.h"
+#include "Application/Instruments/Sticks.h"
 #include <math.h>
 #include "VuMeterUtil.h"
 #include <iostream>
@@ -3707,34 +3708,55 @@ int SongView::lpMaxOffset() {
     return m < 0 ? 0 : m;
 }
 
-// trk2als: Mixer del Launchpad. Volumen / Eco / Rev: cada columna es un fader
-// de 8 pads; Stop / Mute / Solo: la fila de abajo es de cada pista y arriba
-// siguen los clips (7 escenas)
-static const float lpDb_[9] = {-100.0f, -42.0f, -30.0f, -21.0f, -15.0f, -10.0f, -6.0f, -3.0f, 0.0f};
-static const char *lpSubName_[7] = {"volumen", "eco", "rev", "stop", "mute", "solo", "rec arm"};
-static const int lpSubLed_[7] = {89, 69, 59, 49, 39, 29, 19};   // los botones redondos (como el dibujo)
+// trk2als: Mixer del Launchpad. Abajo, siempre, una fila por función (cada
+// columna es una pista): Stop, Mute, Solo y Rec arm. Arriba (4 filas), lo que
+// diga el redondo: Volumen / Eco / Rev = un fader de 4 pads por pista; Pan =
+// dos pads XY de 4x4 (las palancas de la pista enfocada)
+static const float lpDb_[5] = {-100.0f, -24.0f, -12.0f, -6.0f, 0.0f};
+static const char *lpSubName_[4] = {"volumen", "palancas XY", "eco", "rev"};
+static const int lpSubLed_[4] = {89, 79, 69, 59};   // los redondos de arriba
+static const int LP_STOPALL = 49;                  // los de abajo: Stop (todo) y la etiqueta de cada fila
+static std::vector<int> lpXYHeld_[2];              // los pads XY sostenidos (0..15) de cada palanca
 
-static int lpLevel(int sub, int c) {   // cuántos pads prendidos (0..8)
+static int lpLevel(int sub, int c) {   // cuántos pads prendidos (0..4)
     Mixer *m = Mixer::GetInstance();
     if (sub == 0) {
         int v = m->GetChannelVolume(c);
         if (v <= 0) return 0;
         float db = 20.0f * log10f(v / 255.0f);
         int best = 1;
-        for (int l = 2; l <= 8; l++)
+        for (int l = 2; l <= 4; l++)
             if (fabsf(db - lpDb_[l]) < fabsf(db - lpDb_[best])) best = l;
         return best;
     }
-    int v = m->GetSend(sub == 1 ? Mixer::SEND_ECO : Mixer::SEND_REV, c);
+    int v = m->GetSend(sub == 2 ? Mixer::SEND_ECO : Mixer::SEND_REV, c);
     if (v <= 0) return 0;
-    int l = (v * 8 + 50) / 100;
-    return l < 1 ? 1 : l > 8 ? 8 : l;
+    int l = (v * 4 + 50) / 100;
+    return l < 1 ? 1 : l > 4 ? 4 : l;
 }
 
 static void lpSetLevel(int sub, int c, int l) {
     Mixer *m = Mixer::GetInstance();
-    if (sub == 0) m->SetChannelVolume(c, l <= 0 ? 0 : l >= 8 ? 255 : int(255.0f * powf(10.0f, lpDb_[l] / 20.0f) + 0.5f));
-    else m->SetSend(sub == 1 ? Mixer::SEND_ECO : Mixer::SEND_REV, c, l * 100 / 8);
+    if (sub == 0) m->SetChannelVolume(c, l <= 0 ? 0 : l >= 4 ? 255 : int(255.0f * powf(10.0f, lpDb_[l] / 20.0f) + 0.5f));
+    else m->SetSend(sub == 2 ? Mixer::SEND_ECO : Mixer::SEND_REV, c, l * 25);
+}
+
+// la palanca h va al pad sostenido más reciente (o al centro si no hay)
+static void lpXYApply(int h) {
+    if (lpXYHeld_[h].empty()) {
+        chanchoStick[2 * h] = 0;
+        chanchoStick[2 * h + 1] = 0;
+        return;
+    }
+    int pd = lpXYHeld_[h].back();
+    static const float pos[4] = {-1.0f, -0.4f, 0.4f, 1.0f};
+    chanchoStick[2 * h] = pos[pd % 4];        // x: izquierda a derecha
+    chanchoStick[2 * h + 1] = pos[3 - pd / 4];   // y: arriba es positivo
+}
+
+static void lpXYReleaseAll() {
+    for (int h = 0; h < 2; h++)
+        if (!lpXYHeld_[h].empty()) { lpXYHeld_[h].clear(); lpXYApply(h); }
 }
 
 void SongView::LaunchpadTick() {
@@ -3752,7 +3774,8 @@ void SongView::LaunchpadTick() {
             for (int i = 0; i < 112; i++) lpSent_[i] = 0;
         }
     }
-    if (n <= 0 || !viewData_ || !viewData_->project_) return;
+    if (n <= 0 || !viewData_ || !viewData_->project_) { lpXYReleaseAll(); return; }
+    if (lpMode_ != 1 || lpSub_ != 1) lpXYReleaseAll();   // (las palancas XY solo en la Mixer)
     Project *project = viewData_->project_;
     Player *player = Player::GetInstance();
     int want[112];
@@ -3762,7 +3785,7 @@ void SongView::LaunchpadTick() {
     const int GREEN = lpRGB(4, 63, 12);
     const int WHITE = lpRGB(12, 12, 12);
     bool mixer = (lpMode_ == 1);
-    bool faders = mixer && lpSub_ < 3;
+    bool faders = mixer && lpSub_ != 1;
     int clipRows = lpMode_ == 0 ? 8 : 0;
     int recCh = -1, recRow = -1;
     int recState = MidiCapture::RecState(&recCh, &recRow);
@@ -3797,27 +3820,52 @@ void SongView::LaunchpadTick() {
         else if (rowHas) want[sled] = WHITE;
     }
     if (mixer) {
+        const int RED = lpRGB(63, 4, 4), DRED = lpRGB(14, 2, 2), AMB = lpRGB(63, 40, 0), DAMB = lpRGB(14, 9, 0),
+                  BLU = lpRGB(0, 24, 63), DBLU = lpRGB(0, 5, 16);
         for (int c = 0; c < 8 && c < SONG_CHANNEL_COUNT; c++) {
             if (!project->TrackExists(c)) continue;
             int tci = project->GetTrackColor(c);
-            if (faders) {   // la columna es el fader, del color de la pista
+            // abajo: stop (rojo si suena; parpadea si ya se va a detener), mute, solo, rec arm
+            bool playing = player->IsRunning() && player->IsChannelPlaying(c);
+            bool stopping = playing && player->GetQueueingMode(c) == QM_PHRASESTOP;
+            want[40 + (c + 1)] = (playing && !(stopping && !blink)) ? RED : DRED;
+            want[30 + (c + 1)] = player->IsChannelMuted(c) ? AMB : DAMB;
+            want[20 + (c + 1)] = soloed_[c] ? BLU : DBLU;
+            want[10 + (c + 1)] = (lpArm_ && c == viewData_->songX_) ? RED : DRED;
+            if (faders) {   // arriba: la columna es el fader (4 pads), del color de la pista
                 int lv = lpLevel(lpSub_, c);
                 int col = lpRGB(trackColors[tci][0] / 4, trackColors[tci][1] / 4, trackColors[tci][2] / 4);
-                for (int l = 1; l <= lv; l++) want[l * 10 + (c + 1)] = col;
-            } else {        // stop / mute / solo: toda la columna es el botón de la pista
-                int dim = lpRGB(int(trackColors[tci][0] / 4 * 0.3f), int(trackColors[tci][1] / 4 * 0.3f), int(trackColors[tci][2] / 4 * 0.3f));
-                int v = dim;
-                if (lpSub_ == 3) {   // stop: rojo si suena (parpadea si ya se va a detener)
-                    bool playing = player->IsRunning() && player->IsChannelPlaying(c);
-                    bool stopping = playing && player->GetQueueingMode(c) == QM_PHRASESTOP;
-                    if (playing && !(stopping && !blink)) v = lpRGB(63, 4, 4);
-                } else if (lpSub_ == 4) { if (player->IsChannelMuted(c)) v = lpRGB(63, 40, 0); }
-                else if (lpSub_ == 5) { if (soloed_[c]) v = lpRGB(0, 24, 63); }
-                else if (lpArm_ && c == viewData_->songX_) v = lpRGB(63, 4, 4);
-                for (int l = 1; l <= 8; l++) want[l * 10 + (c + 1)] = v;
+                for (int l = 1; l <= lv; l++) want[(4 + l) * 10 + (c + 1)] = col;
             }
         }
-        for (int k = 0; k < 7; k++) want[lpSubLed_[k]] = (k == lpSub_) ? lpRGB(63, 22, 0) : WHITE;
+        if (lpSub_ == 1) {   // arriba: las dos palancas (su cruz), de la pista enfocada
+            int ft = lpScreenView_ == VT_MIXER ? viewData_->mixerCol_ : viewData_->songX_;
+            if (ft < 0 || ft >= SONG_CHANNEL_COUNT) ft = 0;
+            int tci = project->GetTrackColor(ft);
+            int tr = trackColors[tci][0] / 4, tg = trackColors[tci][1] / 4, tb = trackColors[tci][2] / 4;
+            int line = lpRGB(int(tr * 0.5f), int(tg * 0.5f), int(tb * 0.5f)), bgc = lpRGB(3, 3, 4);
+            for (int h = 0; h < 2; h++) {
+                float x = chanchoStick[2 * h], y = chanchoStick[2 * h + 1];
+                int cx = int((x + 1.0f) * 1.5f + 0.5f), cy = int((1.0f - y) * 1.5f + 0.5f);
+                cx = cx < 0 ? 0 : cx > 3 ? 3 : cx;
+                cy = cy < 0 ? 0 : cy > 3 ? 3 : cy;
+                bool centered = x == 0 && y == 0;
+                for (int r = 0; r < 4; r++)
+                    for (int k = 0; k < 4; k++) {
+                        int led = (8 - r) * 10 + (h * 4 + k + 1);
+                        int v = bgc;
+                        if (centered) { if ((r == 1 || r == 2) && (k == 1 || k == 2)) v = lpRGB(10, 10, 12); }
+                        else if (r == cy && k == cx) v = lpRGB(50, 50, 50);
+                        else if (r == cy || k == cx) v = line;
+                        want[led] = v;
+                    }
+            }
+        }
+        for (int k = 0; k < 4; k++) want[lpSubLed_[k]] = (k == lpSub_) ? lpRGB(63, 22, 0) : WHITE;
+        want[LP_STOPALL] = RED;   // detiene todo
+        want[39] = AMB;           // (las etiquetas de las filas: no hacen nada)
+        want[29] = BLU;
+        want[19] = RED;
         want[108] = lpRGB(24, 24, 24);   // Session: para regresar
         want[111] = lpRGB(63, 22, 0);    // Mixer (el modo)
     } else if (lpMode_ == 2) {
@@ -4403,6 +4451,14 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         if (hi == 0xB0 && d1 == 110) { lpShift_ = false; lit = true; }
         if (hi != 0xB0) {
             lpPadOff();
+            {   // las palancas XY
+                int rr = 8 - d1 / 10, cc = d1 % 10;
+                if (rr >= 0 && rr < 4 && cc >= 1 && cc <= 8) {
+                    int h = (cc - 1) / 4, pd = rr * 4 + (cc - 1) % 4;
+                    for (size_t k = 0; k < lpXYHeld_[h].size(); k++)
+                        if (lpXYHeld_[h][k] == pd) { lpXYHeld_[h].erase(lpXYHeld_[h].begin() + k); lpXYApply(h); lit = true; break; }
+                }
+            }
             int rr = 8 - d1 / 10, cc = d1 % 10;
             if (lpMode_ == 2 && rr >= 0 && rr <= 7 && cc >= 1 && cc <= 9) { lpSeqRelease(rr, cc); isDirty_ = true; }
         }
@@ -4426,7 +4482,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     Player *player = Player::GetInstance();
     int offset = viewData_->songOffset_;
     bool mixer = (lpMode_ == 1);
-    bool faders = mixer && lpSub_ < 3;
+    bool faders = mixer && lpSub_ != 1;
     if (hi == 0xB0) {   // los de arriba
         if (d1 == 110) {   // User 2: Shift (mientras se sostiene)
             lpShift_ = true;
@@ -4469,30 +4525,43 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     if (r < 0 || r > 7 || col < 1 || col > 9) return false;
     if (lpMode_ == 2) return lpSeqPress(r, col);
     if (mixer) {
-        if (col == 9) {   // botón redondo: qué hace la rejilla
-            for (int k = 0; k < 7; k++)
+        if (col == 9) {   // redondos: arriba, qué hace la mitad de arriba; Stop: todo
+            if (d1 == LP_STOPALL) {
+                for (int c = 0; c < SONG_CHANNEL_COUNT; c++)
+                    if (project->TrackExists(c) && player->IsChannelPlaying(c)) player->StopTrack(c);
+                View::SetNotification("Stop: todos los clips");
+            }
+            for (int k = 0; k < 4; k++)
                 if (lpSubLed_[k] == d1 && k != lpSub_) {
                     LpHold h = {d1, lpSub_, now, false};
                     lpHoldSub_ = h;
+                    lpXYReleaseAll();
                     lpSub_ = k;
                     SetNotification(lpModeText().c_str());
                 }
             isDirty_ = true;
             return true;
         }
+        if (r < 4 && lpSub_ == 1) {   // las palancas: la izquierda o la derecha
+            int h = (col - 1) / 4, pd = r * 4 + (col - 1) % 4;
+            lpXYHeld_[h].push_back(pd);
+            lpXYApply(h);
+            isDirty_ = true;
+            return true;
+        }
         int c = col - 1;
         if (!project->TrackExists(c)) return false;
-        if (faders) {   // tocar un pad pone el nivel; el de abajo otra vez: nada
-            int l = 8 - r;
+        if (r < 4) {   // un fader: tocar un pad pone el nivel; el de abajo otra vez: nada
+            int l = 4 - r;
             if (l == 1 && lpLevel(lpSub_, c) == 1) l = 0;
             lpSetLevel(lpSub_, c, l);
             isDirty_ = true;
             return true;
         }
-        // stop / mute / solo: cualquier pad de la columna
-        if (lpSub_ == 3) player->StopTrack(c);
-        else if (lpSub_ == 4) UIController::GetInstance()->ToggleMute(c, c);
-        else if (lpSub_ == 5) lpSolo(c);
+        // abajo: stop, mute, solo, rec arm de la pista
+        if (r == 4) player->StopTrack(c);
+        else if (r == 5) UIController::GetInstance()->ToggleMute(c, c);
+        else if (r == 6) lpSolo(c);
         else {   // rec arm: la pista del cursor (la que toca el controlador)
             if (lpArm_ && viewData_->songX_ == c) lpArm_ = false;
             else {
