@@ -4720,7 +4720,11 @@ bool SongView::lpSeqPress(int r, int col) {
             PadParams pp = kit->GetPad(note);
             pp.mute = pp.mute ? 0 : 1;
             kit->SetPad(note, pp);
-            View::SetNotification(pp.mute ? "Pad silenciado" : "Pad con sonido");
+            lpPad_[c] = pd;   // y queda elegido (como lo último que se tocó)
+            lpHeldSt_.clear();
+            lpScreenFocus(c);
+            std::string pn = kit->PadName(note);
+            lpSay(pp.mute ? "Pad %d silenciado: %s" : "Pad %d con sonido: %s", pd + 1, pn.empty() ? "(vacío)" : pn.c_str());
             lpHistoryDone();
             return true;
         }
