@@ -1816,8 +1816,13 @@ static void mkScreen() {
 		} else if (mkMel(c)) what = mkNoteName(mkMelNote(c)) ;
 		else what = "(sin MIDI)" ;
 		if (what.size() > 9) what = what.substr(0, 9) ;
-		if (L == L_KIT) snprintf(b, sizeof(b), "%s", what.c_str()) ;
-		else snprintf(b, sizeof(b), "%-9s c%d/%d", what.c_str(), mkPage[c] + 1, pages) ;
+		if (L == L_KIT) {   // dónde: el clip y la fila (no el pad que se toca: cambiaría a cada golpe)
+			int cell = mkCell(c) ;
+			unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
+			int row = cell >= 0 ? cell / SONG_CHANNEL_COUNT : 0 ;
+			if (id != 0xFF) snprintf(b, sizeof(b), "clip %s  F%d", H->SurfClipLabel(c, id).c_str(), row + 1) ;
+			else snprintf(b, sizeof(b), "F%d (vacia)", row + 1) ;
+		} else snprintf(b, sizeof(b), "%-9s c%d/%d", what.c_str(), mkPage[c] + 1, pages) ;
 		break ;
 	}
 	case L_KEYS:
@@ -1827,7 +1832,8 @@ static void mkScreen() {
 	default: break ;
 	}
 	mkText(0, 2, b) ;
-	// abajo: lo último que pasó (unos segundos; si no cabe, corre) o el tempo
+	// abajo: lo último que se hizo con una función (unos segundos; si no cabe,
+	// corre); si no, nada (o Note Repeat, si está prendido)
 	unsigned long now = System::GetInstance()->GetClock() ;
 	std::string m = mkAscii(mkMsg) ;
 	if (!m.empty() && now - mkMsgT < 3000) {
@@ -1838,9 +1844,8 @@ static void mkScreen() {
 			m = m.substr(sh, 16) ;
 		}
 		mkText(0, 3, m) ;
-	} else {
-		if (mkRepActive()) snprintf(b, sizeof(b), "%d BPM  NR %s", p->GetTempo(), mkRateName[mkRepRate]) ;
-		else snprintf(b, sizeof(b), "%d BPM  sw %d", p->GetTempo(), p->FindVariable(VAR_SWING) ? p->FindVariable(VAR_SWING)->GetInt() : 50) ;
+	} else if (mkRepActive()) {
+		snprintf(b, sizeof(b), "Note Repeat %s", mkRateName[mkRepRate]) ;
 		mkText(0, 3, b) ;
 	}
 	if (!mkScrValid || memcmp(mkScr, mkScrSent, sizeof(mkScr))) {
