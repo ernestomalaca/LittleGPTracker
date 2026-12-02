@@ -1,6 +1,7 @@
 #include "AudioWatch.h"
 #include "Application/Instruments/Sticks.h"
 #include "MixerService.h"
+#include "Application/Player/SyncMaster.h"
 #include "SendBus.h"
 #include "Application/Audio/DummyAudioOut.h"
 #include "Application/Model/Config.h"
@@ -13,6 +14,7 @@
 
 MixerService::MixerService() : out_(0), sync_(0), depth_(0), owner_(0), mixed_(0), maxWait_(0), maxWork_(0), isRendering_(false) {
     mode_ = MSRM_PLAYBACK;
+    sliceLeft_ = 0;
 };
 
 MixerService::~MixerService(){};
@@ -138,12 +140,45 @@ void MixerService::Update(Observable &o, I_ObservableData *d) {
         Lock();
         AudioWatchWaitEnd();
         Uint32 b = SDL_GetTicks();
-        mixed_++;
-        chanchoStickAudioTick();   // trk2als: las palancas, una vez por bloque
-        SetChanged();
-        NotifyObservers();
-
-        out_->Trigger();
+        int block = out_->BlockSize();
+        if (block <= 0) {   // como era: una rebanada (1/6 de paso) por pedido
+            MidiService::blockMode_ = false;
+            mixed_++;
+            chanchoStickAudioTick();   // trk2als: las palancas, una vez por rebanada
+            SetChanged();
+            NotifyObservers();
+            out_->Trigger();
+        } else {
+            // trk2als: un bloque fijo por pedido (el que pide la salida). La
+            // canción avanza de a rebanada: cuando una empieza dentro del
+            // bloque, el Player hace lo suyo ahí y se sigue calculando. Lo que
+            // se toca en vivo entra en el siguiente bloque (unos ms), no
+            // hasta que se acaban las rebanadas ya calculadas
+            MidiService::blockMode_ = true;
+            MidiService::GetInstance()->AdvancePlayQueue();   // (el MIDI de este bloque)
+            SyncMaster *sync = SyncMaster::GetInstance();
+            out_->BeginBlock();
+            int done = 0;
+            while (done < block) {
+                bool first = false;
+                if (sliceLeft_ <= 0) {
+                    mixed_++;
+                    chanchoStickAudioTick();
+                    SetChanged();
+                    NotifyObservers();   // (el Player: la rebanada que empieza)
+                    sliceLeft_ = out_->StartSlice();
+                    if (sliceLeft_ <= 0) sliceLeft_ = block;
+                    first = true;
+                }
+                int n = block - done < sliceLeft_ ? block - done : sliceLeft_;
+                sync->SetSliceStartPart(first);
+                out_->RenderPart(done, n);
+                sliceLeft_ -= n;
+                done += n;
+            }
+            sync->SetSliceStartPart(true);
+            out_->EndBlock();
+        }
         Unlock();
         AudioWatchMixDone();
         Uint32 c = SDL_GetTicks();

@@ -22,6 +22,16 @@ public:
 
    virtual void Trigger()=0 ;
 
+   // trk2als: el audio de a bloques fijos (lo que pide la salida), no de a
+   // rebanada (1/6 de paso, que depende del tempo): así lo que se toca en vivo
+   // entra en el siguiente bloque y no hasta 2 rebanadas después. La rebanada
+   // sigue siendo el reloj de la canción. 0 = este AudioOut no lo hace
+   virtual int BlockSize() { return 0 ; }
+   virtual void BeginBlock() {}
+   virtual int StartSlice() { return 0 ; }          // cuántas muestras dura la rebanada que empieza
+   virtual void RenderPart(int offset,int n) {}
+   virtual void EndBlock() {}
+
    virtual int GetPlayedBufferPercentage()=0 ;
 
 	virtual std::string GetAudioAPI()=0 ;
@@ -37,6 +47,7 @@ protected:
 	// and computes accumulated integer count
 
    int getPlaySampleCount() ;
+   int nextSliceCount() ;   // (igual, sin contarlas como calculadas: eso lo hace RenderPart)
 
 private:
 	float sampleOffset_ ;

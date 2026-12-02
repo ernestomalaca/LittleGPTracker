@@ -13,6 +13,7 @@
 #include "Application/Views/ViewData.h"
 #include "Application/Player/Player.h"
 #include "Application/Player/MidiKeys.h"
+#include "Services/Audio/AudioDriver.h"
 #include "Application/Views/MidiCapture.h"
 #include "Application/Views/UIController.h"
 #include "Application/Model/Mixer.h"
@@ -172,12 +173,14 @@ static bool mkFastBlocked() {
 	return false ;
 }
 
+static volatile int mkQueueAtHit[16] ;   // el audio ya calculado (en muestras) cuando sonó cada golpe
 static void mkFastDo(const std::vector<MkFastAct> &acts) {
 	Player *player = Player::GetInstance() ;
 	for (size_t i = 0; i < acts.size(); i++) {
 		const MkFastAct &a = acts[i] ;
 		MkFastSnd &s = mkFastSnd[a.idx] ;
 		if (a.on) {
+			if (AudioDriver *d = AudioDriver::Current()) mkQueueAtHit[a.idx] = d->QueuedFrames() ;
 			bool kit = a.in->GetType() == IT_SAMPLE && ((SampleInstrument *)a.in)->IsKit() ;
 			s.ch = a.ch ;
 			s.note = a.note ;
@@ -1987,6 +1990,10 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 			if (latLogged < 10 || (late >= 8 && latLogged < 300)) {   // (para revisar en log.txt: del USB al sonido)
 				latLogged++ ;
 				Trace::Log("MIKRO", "pad %d: %lu ms desde que llegó (%d en la tanda)%s", e.a, late, int(q.size()), (e.b & 0x10000) ? " - ya había sonado" : "") ;
+			}
+			if (e.b & 0x10000) {   // lo que había por delante en el audio: lo que tarda en oírse (más el bloque del aparato)
+				static int qLogged = 0 ;
+				if (qLogged++ < 300) Trace::Log("MIKRO", "pad %d: audio por delante %d muestras (%.1f ms)", e.a, mkQueueAtHit[e.a], mkQueueAtHit[e.a] / 44.1) ;
 			}
 		} else if (e.type == EV_PADOFF) quiet = mkPressL[e.a] == L_KIT || mkPressL[e.a] == L_KEYS ;
 		mkEvT = e.t ;

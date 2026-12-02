@@ -28,6 +28,11 @@ class AudioOutDriver: public AudioOut,protected I_Observer {
     virtual void Stop() ;
 
     virtual void Trigger();
+    virtual int BlockSize();
+    virtual void BeginBlock();
+    virtual int StartSlice();
+    virtual void RenderPart(int offset, int n);
+    virtual void EndBlock();
     virtual void SetMasterVolume(int volume);
 
     virtual int GetPlayedBufferPercentage() ;
@@ -50,6 +55,8 @@ class AudioOutDriver: public AudioOut,protected I_Observer {
 
   private:
 	void diagRecord() ;
+	void loadStats(double before, double beforeCpu) ;
+	bool blockSound_ ;
     AudioDriver *driver_;
     bool hasSound_;
 

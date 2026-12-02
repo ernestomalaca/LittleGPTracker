@@ -28,6 +28,10 @@ public:
 	void SetTableRatio(int ratio) ;
 	unsigned int GetBeatCount() ;
 	float GetTickTime() ;
+	// trk2als: el audio va de a bloques y una rebanada puede quedar en varios
+	// pedazos: lo que pasa una vez por rebanada (tablas, ticks) solo en el primero
+	bool SliceStartPart() { return sliceStartPart_ ; }
+	void SetSliceStartPart(bool b) { sliceStartPart_ = b ; }
 private:
 	int tempo_ ;
 	int currentSlice_ ;
@@ -35,6 +39,7 @@ private:
 	unsigned int beatCount_ ;
 	float playSampleCount_ ;
 	float tickSampleCount_ ;
+	bool sliceStartPart_ ;
 
 } ;
 #endif

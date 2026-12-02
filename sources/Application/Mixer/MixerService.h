@@ -70,6 +70,7 @@ public:
 protected:
 	void toggleRendering(bool enable) ;
 private:
+	int sliceLeft_ ;   // trk2als: lo que falta de la rebanada (el audio va de a bloques)
   void initRendering(MixerServiceRenderMode);
   AudioOut *out_;
   MixBus master_;
