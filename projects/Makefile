@@ -285,7 +285,7 @@ COMMONFILES := \
 	NewProjectDialog.o \
 	ImportSampleDialog.o \
 	MixerView.o ClipView.o NullView.o \
-	Surfaces.o LaunchpadMK2.o HidProbe.o \
+	Surfaces.o LaunchpadMK2.o MaschineMikroMK3.o \
 	SongView.o SoundLauncher.o ViewData.o ConsoleView.o ProjectView.o InstrumentView.o UIController.o \
 	View.o ModalView.o FieldView.o UIField.o UIIntField.o \
 	UIIntVarOffField.o UIIntVarField.o ViewEvent.o I_Action.o\

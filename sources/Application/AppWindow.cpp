@@ -36,7 +36,7 @@
 #include "Application/Player/SysVolume.h"
 #include "Application/Player/MidiMap.h"
 #include "Application/Player/MidiOut.h"
-#include "Application/Surfaces/HidProbe.h"
+#include "Application/Surfaces/ControlSurface.h"
 #include "Application/Instruments/Sticks.h"
 #include "Application/Instruments/SampleInstrument.h"
 
@@ -47,6 +47,11 @@ AppWindow *instance = 0;
 void AppWindow::DispatchMidi() {
     MidiKeyEvent e;
     AppWindow *w = instance;
+    if (w && w->_songView && w->_songView->SurfacesPoll() && w->_currentView) {   // trk2als: Maschine Mikro (USB HID)
+        w->_currentView->SetDirty(true);
+        w->_isDirty = true;
+        if (!w->_overlayOn) w->Redraw();
+    }
     if (!w || !w->_viewData || !w->_viewData->project_) {
         while (MidiKeys::PopSurface(e)) {}
         while (MidiKeys::GetInstance()->Pop(e)) {}
@@ -344,7 +349,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
         MidiOut::Start();   // trk2als: el MIDI que sale (reloj)
-        HidProbe::Start();  // trk2als: diagnóstico de controladores USB que no son MIDI (Maschine Mikro)
+        Surfaces::StartAll();   // trk2als: superficies que no son MIDI (Maschine Mikro, por USB HID)
         {   // trk2als: los botones de volumen de la consola (y el volumen de la vez pasada)
             const char *v = Config::GetInstance()->GetValue("VOLUMEN");
             SysVolume::Start(v ? atoi(v) : -1);
@@ -1165,14 +1170,6 @@ void AppWindow::onUpdate() {
         }
     }
     if (_songView) _songView->LaunchpadTick();   // trk2als: las luces del Launchpad
-    {   // trk2als: lo que encontró el diagnóstico de controladores (Maschine Mikro)
-        std::string hm;
-        if (HidProbe::TakeMessage(hm) && _currentView) {
-            _currentView->SetNotification(hm.c_str());
-            _currentView->SetDirty(true);
-            _isDirty = true;
-        }
-    }
     {   // trk2als: MIDI in: sin nada escogido, el primero que se conectó
         std::string mi;
         if (MidiKeys::TakeAutoPick(mi) && _currentView) {
@@ -1266,6 +1263,11 @@ unsigned short AppWindow::joyLegacy(unsigned short phys) {
         return m | EPBM_SELECT;
     if (phys & EPBM_SELECT) m |= (phys & EPBM_START) ? EPBM_R : EPBM_L;
     return m;
+}
+
+// trk2als: NOTES en el Maschine Mikro (lo mismo que R2)
+void AppWindow::CaptureFromSurface() {
+    if (instance && !instance->_overlayOn) instance->captureNow();
 }
 
 // trk2als: capturar (R2 o Y + Select): lo último que hiciste: notas tocadas

@@ -145,6 +145,7 @@ public:
     // trk2als: la superficie de control (Launchpad...: Application/Surfaces):
     // sus luces cada cuadro, sus botones, y la pantalla que cambió
     void LaunchpadTick();
+    bool SurfacesPoll();   // trk2als: lo que llegó de las superficies que no son MIDI (Mikro)
     void LaunchpadFollowView(ViewType vt);
     bool LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2);
     void toggleClipOff();
@@ -178,6 +179,7 @@ public:
     virtual void SurfHistoryInstr(int track);
     virtual void SurfHistoryDone();
     virtual bool SurfUndo(bool redo) { return Undo(redo); }
+    virtual void SurfCapture();
     bool armed_;   // rec arm desde la superficie: la pista del cursor graba en las celdas vacías
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync

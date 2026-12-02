@@ -34,6 +34,7 @@
 #include "Services/Audio/AudioOutDriver.h"
 #include "Application/Model/Config.h"
 #include "Application/Views/MidiCapture.h"
+#include "Application/AppWindow.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -3582,12 +3583,21 @@ void SongView::drawBlockGrid() {
 
     // trk2als: con el Launchpad conectado, el recuadro de lo que tiene en su
     // rejilla de 8 x 8 (como el aro de colores de Live)
+    for (int si = 0; si < Surfaces::Count() && trackCount > 0; si++) {
+    ControlSurface *surf = Surfaces::Get(si);
+    if (!surf || !surf->Connected()) continue;
     int ringCell = -1;
-    int ringKind = (Surfaces::Active() && trackCount > 0) ? Surfaces::Active()->Ring(*this, ringCell) : 0;
+    int ringKind = surf->Ring(*this, ringCell);
     if (ringKind) {
         int nt = trackCount < 8 ? trackCount : 8, nr = rows < 8 ? rows : 8;
         GUIColor ring(0xF0, 0x7A, 0x1E);
-        if (ringKind == 2)   // las pistas (la Mixer)
+        if (ringKind == 4) {   // un cuadro de 4 x 4 (el Mikro)
+            int r0 = ringCell / SONG_CHANNEL_COUNT - viewData_->songOffset_, c0 = ringCell % SONG_CHANNEL_COUNT;
+            int r1 = r0 + 3 < rows - 1 ? r0 + 3 : rows - 1, cs = r0 < 0 ? 0 : r0;
+            int cw = (c0 + 4 <= nt ? 4 : nt - c0);
+            if (r1 >= cs && cw > 0)
+                FrameRect(X0 + c0 * COLW - 6, GY + cs * ROWH - 6, cw * COLW - GAP + 12, (r1 - cs + 1) * ROWH - GAP + 12, ring, 6, 3);
+        } else if (ringKind == 2)   // las pistas (la Mixer)
             FrameRect(X0 - 6, HY - 6, nt * COLW - GAP + 12, HH + 12, ring, 6, 3);
         else if (ringKind == 3) {   // una celda (el clip que se edita)
             int cr = ringCell / SONG_CHANNEL_COUNT - viewData_->songOffset_, cc = ringCell % SONG_CHANNEL_COUNT;
@@ -3595,6 +3605,7 @@ void SongView::drawBlockGrid() {
                 FrameRect(X0 + cc * COLW - 5, GY + cr * ROWH - 5, COLW - GAP + 10, ROWH - GAP + 10, ring, 6, 3);
         } else
             FrameRect(X0 - 6, GY - 6, nt * COLW - GAP + 12, nr * ROWH - GAP + 12, ring, 6, 3);
+    }
     }
 
     // abajo: el aviso de lo que acaba de pasar, en lugar de los medidores
@@ -3778,7 +3789,17 @@ void SongView::SurfHistoryDone() {
  ************************************************************/
 
 void SongView::LaunchpadTick() {
-    if (ControlSurface *s = Surfaces::Active()) s->Tick(*this);
+    for (int i = 0; i < Surfaces::Count(); i++)
+        if (ControlSurface *s = Surfaces::Get(i)) s->Tick(*this);
+}
+
+// las que no son MIDI (Maschine Mikro): lo que llegó de su hilo
+bool SongView::SurfacesPoll() {
+    bool any = false;
+    for (int i = 0; i < Surfaces::Count(); i++)
+        if (ControlSurface *s = Surfaces::Get(i))
+            if (s->SelfManaged() && s->Poll(*this)) any = true;
+    return any;
 }
 
 bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2) {
@@ -3787,8 +3808,11 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
 }
 
 void SongView::LaunchpadFollowView(ViewType vt) {
-    if (ControlSurface *s = Surfaces::Active()) s->ScreenChanged(*this, vt);
+    for (int i = 0; i < Surfaces::Count(); i++)
+        if (ControlSurface *s = Surfaces::Get(i)) s->ScreenChanged(*this, vt);
 }
+
+void SongView::SurfCapture() { AppWindow::CaptureFromSurface(); }
 
 ViewData *SongView::SurfData() { return viewData_; }
 

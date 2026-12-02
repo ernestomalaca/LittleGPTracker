@@ -50,6 +50,7 @@ public:
 	virtual void SurfHistoryInstr(int track) = 0 ;      // (después de SurfHistory: también el sonido de la pista)
 	virtual void SurfHistoryDone() = 0 ;
 	virtual bool SurfUndo(bool redo) = 0 ;
+	virtual void SurfCapture() = 0 ;                    // como R2: lo que tocaste se vuelve clip
 } ;
 
 class ControlSurface {
@@ -63,16 +64,27 @@ public:
 	virtual bool Event(SurfaceHost &host, unsigned char status, unsigned char d1, unsigned char d2) = 0 ;
 	virtual void ScreenChanged(SurfaceHost &host, ViewType vt) {}   // la pantalla cambió (desde la consola o desde aquí)
 	// el recuadro en la Session: 0 nada, 1 la rejilla (8 x 8 desde el
-	// desplazamiento), 2 las cabeceras de las pistas, 3 una celda (cell)
+	// desplazamiento), 2 las cabeceras de las pistas, 3 una celda (cell),
+	// 4 un cuadro de 4 x 4 (cell = su esquina de arriba a la izquierda)
 	virtual int Ring(SurfaceHost &host, int &cell) { return 0 ; }
 	virtual bool Connected() = 0 ;
+	// las que no son MIDI (USB HID: Maschine Mikro) buscan su aparato solas:
+	// Start al arrancar; Poll, cuando su hilo avisa que llegó algo (true:
+	// algo cambió, se redibuja la pantalla)
+	virtual bool SelfManaged() { return false ; }
+	virtual void Start() {}
+	virtual bool Poll(SurfaceHost &host) { return false ; }
 } ;
 
 namespace Surfaces {
 	ControlSurface *Find(const char *usbId, const char *cardId) ;   // la que reconoce ese aparato (o 0)
 	ControlSurface *First() ;                                     // (pruebas: TRK_LP)
-	ControlSurface *Active() ;                                    // la que está conectada (o 0)
+	ControlSurface *Active() ;                                    // la MIDI que está conectada (o 0)
 	void SetActive(ControlSurface *s) ;
+	// todas las que están en uso: la MIDI activa y las que se buscan solas
+	int Count() ;
+	ControlSurface *Get(int i) ;   // (0 si esa no está en uso)
+	void StartAll() ;
 }
 
 #endif

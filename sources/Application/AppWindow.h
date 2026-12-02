@@ -30,6 +30,7 @@ class AppWindow : public GUIWindow, I_Observer, Status {
   public:
     // trk2als: lo que llegó del controlador MIDI (en el hilo de la interfaz)
     static void DispatchMidi();
+    static void CaptureFromSurface();   // trk2als: NOTES del Maschine Mikro (como R2)
     void stickTick();   // trk2als: las palancas siguen al instrumento seleccionado
 
     static AppWindow *Create(GUICreateWindowParams &);

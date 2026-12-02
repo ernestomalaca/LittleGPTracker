@@ -1,0 +1,1868 @@
+// trk2als: Native Instruments Maschine Mikro MK3 como superficie de control de
+// Chancho (ver MaschineMikroMK3.h y el mockup: mockup_mikro_botones.png y
+// mockup_mikro_pads.png). El protocolo (reportes HID) es el que documentó el
+// driver libre de r00tman (maschine-mikro-mk3-driver, MIT):
+//   - entra 0x01: botones (bytes 1..6, un bit cada uno), perilla (byte 7),
+//     tira táctil (byte 10: 1..200; 0 = sin tocar)
+//   - entra 0x02: pads, de a tres bytes: pad (0 = arriba a la izquierda),
+//     evento | presión alta, presión baja (12 bits)
+//   - sale 0x80 + 80 bytes: luces (0..38 botones, 39..54 pads, 55..79 tira)
+//   - sale la pantalla (128 x 32, un bit por punto) en dos mitades
+
+#include "MaschineMikroMK3.h"
+#include "Application/Views/ViewData.h"
+#include "Application/Player/Player.h"
+#include "Application/Player/MidiKeys.h"
+#include "Application/Views/MidiCapture.h"
+#include "Application/Views/UIController.h"
+#include "Application/Model/Mixer.h"
+#include "Application/Model/Scale.h"
+#include "Application/Model/Config.h"
+#include "Application/Model/Clip.h"
+#include "Application/Model/Song.h"
+#include "Application/Model/Project.h"
+#include "Application/Instruments/InstrumentBank.h"
+#include "Foundation/Variables/Variable.h"
+#include "Application/Mixer/MixerService.h"
+#include "Application/Instruments/SampleInstrument.h"
+#include "Application/Instruments/Sticks.h"
+#include "UIFramework/BasicDatas/FontConfig.h"
+#include "System/System/System.h"
+#include "System/Console/Trace.h"
+#include <pthread.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <glob.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdarg.h>
+#include <string.h>
+#include <strings.h>
+#include <deque>
+#include <string>
+#include <vector>
+#ifdef SDL2
+#include <SDL2/SDL.h>
+#endif
+
+/************************************************************
+ los botones (su número es el bit del reporte y también su luz)
+ ************************************************************/
+enum {
+	B_MASCHINE = 0, B_STAR, B_BROWSE, B_VOLUME, B_SWING, B_TEMPO, B_PLUGIN, B_SAMPLING,
+	B_LEFT, B_RIGHT, B_PITCH, B_MOD, B_PERFORM, B_NOTES, B_GROUP, B_AUTO,
+	B_LOCK, B_NOTEREPEAT, B_RESTART, B_ERASE, B_TAP, B_FOLLOW, B_PLAY, B_REC,
+	B_STOP, B_SHIFT, B_FIXEDVEL, B_PADMODE, B_KEYBOARD, B_CHORDS, B_STEP, B_SCENE,
+	B_PATTERN, B_EVENTS, B_VARIATION, B_DUPLICATE, B_SELECT, B_SOLO, B_MUTE,
+	B_ENCPRESS, B_ENCTOUCH, B_COUNT
+} ;
+
+// los modos (lo que muestran los 16 pads) y lo que se ve mientras se
+// sostiene un botón (Shift, Events, Mute...)
+enum { M_CLIPS, M_SCENES, M_TRACKS, M_KIT, M_KEYS, M_STEP, M_MIXER } ;
+enum { L_CLIPS, L_SCENES, L_TRACKS, L_KIT, L_KEYS, L_STEP, L_MIXER, L_BARS, L_SHIFT } ;
+
+/************************************************************
+ el hilo: abre el aparato, lee sus reportes y los deja en la cola
+ ************************************************************/
+enum { EV_BTN, EV_ENC, EV_STRIP, EV_PADON, EV_PADOFF, EV_REPEAT, EV_CONN } ;
+struct MkEv { int type, a, b ; } ;
+
+static pthread_mutex_t mkMx = PTHREAD_MUTEX_INITIALIZER ;
+static int mkFd = -1, mkOutFd = -1 ;   // el aparato (o la fifo de prueba) y, en prueba, adónde va lo que sale
+static bool mkTest = false ;
+static std::deque<MkEv> mkQ ;
+static bool mkTold = false ;           // ya se avisó al hilo principal (un evento SDL por tanda)
+static int mkPressure[16] ;            // la presión de cada pad (12 bits), la última
+static bool mkRepOn = false ;          // Note Repeat con pads sostenidos: el hilo marca el tiempo
+static unsigned long mkRepNext = 0, mkRepMs = 125 ;
+static std::string mkThreadMsg ;       // un aviso del hilo (permisos, conectado)
+
+static void mkWake() {
+#ifdef SDL2
+	SDL_Event ev ;
+	memset(&ev, 0, sizeof(ev)) ;
+	ev.type = SDL_USEREVENT ;
+	ev.user.code = MidiKeys::EVENT_CODE ;   // (AppWindow::DispatchMidi también atiende las superficies)
+	SDL_PushEvent(&ev) ;
+#endif
+}
+
+// (con mkMx tomado)
+static void mkPushLocked(int type, int a, int b) {
+	if (mkQ.size() < 512) { MkEv e = {type, a, b} ; mkQ.push_back(e) ; }
+	if (!mkTold) { mkTold = true ; mkWake() ; }
+}
+
+static std::string mkReadFile(const std::string &p) {
+	FILE *f = fopen(p.c_str(), "r") ;
+	if (!f) return "" ;
+	char b[1024] ;
+	size_t n = fread(b, 1, sizeof(b) - 1, f) ;
+	fclose(f) ;
+	b[n] = 0 ;
+	return b ;
+}
+
+// busca el Mikro entre los hidraw (17cc:1700); si solo root puede abrirlo,
+// sudo -n chmod (el lanzador ya usa sudo sin contraseña para el tiempo real)
+static int mkOpenDevice(std::string &why) {
+	glob_t g ;
+	int fd = -1 ;
+	why = "" ;
+	if (glob("/sys/class/hidraw/hidraw*", 0, 0, &g) != 0) return -1 ;
+	for (size_t i = 0; i < g.gl_pathc && fd < 0; i++) {
+		std::string h = g.gl_pathv[i] ;
+		std::string ue = mkReadFile(h + "/device/uevent") ;
+		if (!strcasestr(ue.c_str(), "000017CC:00001700")) continue ;
+		std::string node = "/dev/" + h.substr(h.rfind('/') + 1) ;
+		fd = open(node.c_str(), O_RDWR) ;
+		if (fd < 0 && errno == EACCES) {
+			std::string cmd = "sudo -n chmod a+rw " + node + " 2>/dev/null" ;
+			int rc = system(cmd.c_str()) ;
+			Trace::Log("MIKRO", "%s: sin permiso; sudo chmod a+rw: %s", node.c_str(), rc == 0 ? "sí" : "no se pudo") ;
+			fd = open(node.c_str(), O_RDWR) ;
+		}
+		if (fd < 0) why = "Mikro: no se puede abrir " + node + " (permisos)" ;
+		else Trace::Log("MIKRO", "conectado en %s", node.c_str()) ;
+	}
+	globfree(&g) ;
+	return fd ;
+}
+
+static unsigned char mkBtnPrev[6] ;
+static int mkEncPrev = -1, mkStripPrev = 0 ;
+static bool mkPadDownT[16] ;   // (del hilo) qué pads están apretados
+
+static void mkParse(const unsigned char *b, int n) {
+	pthread_mutex_lock(&mkMx) ;
+	if (b[0] == 0x01 && n >= 11) {
+		for (int i = 0; i < B_COUNT; i++) {
+			bool now = (b[1 + i / 8] >> (i % 8)) & 1, was = (mkBtnPrev[i / 8] >> (i % 8)) & 1 ;
+			if (now != was) mkPushLocked(EV_BTN, i, now ? 1 : 0) ;
+		}
+		memcpy(mkBtnPrev, b + 1, 6) ;
+		int e = b[7] ;
+		if (mkEncPrev >= 0 && e != mkEncPrev) {
+			int d = (e < 16 && mkEncPrev < 16) ? ((e - mkEncPrev + 8) & 15) - 8 : (signed char)(e - mkEncPrev) ;
+			if (d) mkPushLocked(EV_ENC, d, 0) ;
+		}
+		mkEncPrev = e ;
+		if (b[10] != mkStripPrev) { mkStripPrev = b[10] ; mkPushLocked(EV_STRIP, b[10], 0) ; }
+	} else if (b[0] == 0x02) {
+		for (int i = 1; i + 2 < n; i += 3) {
+			int idx = b[i], evt = b[i + 1] & 0xF0, val = ((b[i + 1] & 0x0F) << 8) | b[i + 2] ;
+			if (i > 1 && idx == 0 && evt == 0 && val == 0) break ;
+			if (idx > 15) continue ;
+			if (evt == 0x40 || evt == 0x10 || evt == 0x00) mkPressure[idx] = val ;
+			if ((evt == 0x10 || (evt == 0x00 && val > 0)) && !mkPadDownT[idx]) {
+				mkPadDownT[idx] = true ;
+				mkPushLocked(EV_PADON, idx, val) ;
+			} else if ((evt == 0x30 || evt == 0x20) && mkPadDownT[idx]) {
+				mkPadDownT[idx] = false ;
+				mkPressure[idx] = 0 ;
+				mkPushLocked(EV_PADOFF, idx, 0) ;
+			}
+		}
+	}
+	pthread_mutex_unlock(&mkMx) ;
+}
+
+static void mkCloseLocked() {
+	if (mkFd >= 0) close(mkFd) ;
+	mkFd = -1 ;
+	memset(mkBtnPrev, 0, sizeof(mkBtnPrev)) ;
+	memset(mkPadDownT, 0, sizeof(mkPadDownT)) ;
+	mkEncPrev = -1 ;
+	mkStripPrev = 0 ;
+	mkPushLocked(EV_CONN, 0, 0) ;
+}
+
+static void *mkThread(void *) {
+	const char *tin = getenv("TRK_MIKRO") ;
+	std::string lastWhy ;
+	unsigned char buf[64] ;
+	for (;;) {
+		if (mkFd < 0) {
+			int fd = -1 ;
+			std::string why ;
+			if (tin) {
+				fd = open(tin, O_RDWR) ;   // (una fifo: O_RDWR para que no se acabe al cerrarla quien escribe)
+				const char *to = getenv("TRK_MIKRO_OUT") ;
+				if (fd >= 0 && to && mkOutFd < 0) mkOutFd = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0644) ;
+			} else fd = mkOpenDevice(why) ;
+			if (fd < 0) {
+				if (!why.empty() && why != lastWhy) {
+					pthread_mutex_lock(&mkMx) ;
+					mkThreadMsg = why ;
+					mkPushLocked(EV_CONN, 0, 0) ;
+					pthread_mutex_unlock(&mkMx) ;
+				}
+				lastWhy = why ;
+				usleep(2000000) ;
+				continue ;
+			}
+			lastWhy = "" ;
+			pthread_mutex_lock(&mkMx) ;
+			mkFd = fd ;
+			mkTest = tin != 0 ;
+			mkPushLocked(EV_CONN, 1, 0) ;
+			pthread_mutex_unlock(&mkMx) ;
+		}
+		struct pollfd p ;
+		p.fd = mkFd ;
+		p.events = POLLIN ;
+		p.revents = 0 ;
+		int r = poll(&p, 1, mkRepOn ? 2 : 50) ;
+		if (r > 0) {
+			if (!mkTest && (p.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+				pthread_mutex_lock(&mkMx) ;
+				Trace::Log("MIKRO", "desconectado") ;
+				mkCloseLocked() ;
+				pthread_mutex_unlock(&mkMx) ;
+				continue ;
+			}
+			int n = read(mkFd, buf, sizeof(buf)) ;
+			if (n <= 0) {
+				if (!mkTest && !(n < 0 && (errno == EINTR || errno == EAGAIN))) {
+					pthread_mutex_lock(&mkMx) ;
+					Trace::Log("MIKRO", "desconectado (%s)", n < 0 ? strerror(errno) : "fin") ;
+					mkCloseLocked() ;
+					pthread_mutex_unlock(&mkMx) ;
+				} else usleep(1000) ;
+				continue ;
+			}
+			mkParse(buf, n) ;
+		}
+		// Note Repeat: el tiempo lo lleva el hilo; las notas, el hilo principal
+		pthread_mutex_lock(&mkMx) ;
+		if (mkRepOn) {
+			unsigned long now = System::GetInstance()->GetClock() ;
+			if (now >= mkRepNext) {
+				mkRepNext += mkRepMs ;
+				if (mkRepNext <= now) mkRepNext = now + mkRepMs ;
+				mkPushLocked(EV_REPEAT, 0, 0) ;
+			}
+		}
+		pthread_mutex_unlock(&mkMx) ;
+	}
+	return 0 ;
+}
+
+static void mkWrite(const unsigned char *b, int n) {
+	pthread_mutex_lock(&mkMx) ;
+	int fd = mkTest ? mkOutFd : mkFd ;
+	if (fd >= 0) {
+		int w = write(fd, b, n) ;
+		(void)w ;
+	}
+	pthread_mutex_unlock(&mkMx) ;
+}
+
+/************************************************************
+ lo de Chancho (hilo principal)
+ ************************************************************/
+static SurfaceHost *H = 0 ;
+static ViewData *VD = 0 ;
+static const unsigned char (*TC)[3] = 0 ;
+
+static bool mkConn = false ;
+static int mkMode = M_CLIPS ;
+static bool mkDown[B_COUNT] ;
+static bool mkModUsed[B_COUNT] ;     // Mute / Solo / Select / Stop / Erase / Duplicate: se usaron con un pad
+struct MkHold { int btn, prev ; unsigned long t ; bool used ; } ;
+static MkHold mkHold = {-1, 0, 0, false} ;
+static int mkCol = 0, mkRow = 0 ;    // Clips: la esquina del cuadro de 4 x 4 (pista, fila)
+static int mkSceneRow = 0 ;          // Escenas: la primera de las 16
+static int mkMixCol = 0 ;            // Mixer: la primera de las 4 pistas
+static int mkPad[SONG_CHANNEL_COUNT] ;      // kit: el pad elegido de cada pista
+static int mkPage[SONG_CHANNEL_COUNT] ;     // pasos: el compás que se ve
+static int mkKbBase[SONG_CHANNEL_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1} ;   // teclado: el grado del pad 1
+static int mkNote[SONG_CHANNEL_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1} ;     // pasos (melódico): la nota
+static int mkFocusCell = -1 ;        // la última celda con la que se hizo algo
+static int mkDupSrc = -1 ;           // Duplicate: el clip de origen
+static bool mkFixedVel = false ;
+static bool mkRepHeld = false, mkRepPin = false ;
+static int mkRepRate = 3 ;           // 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32
+static const char *mkRateName[6] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"} ;
+static const int mkRateDiv[6] = {1, 2, 3, 4, 6, 8} ;
+static int mkStripVal = 0 ;
+static std::string mkMsg ;
+static unsigned long mkMsgT = 0 ;
+static bool mkFollow = true ;
+static int mkScreenView = VT_SONG, mkWantView = -1 ;
+static std::vector<ClipNote> mkCopy ;
+static bool mkCopied = false ;
+// lo que suena por cada pad (para soltarlo) y con qué se apretó (para soltar igual)
+struct MkSound { int ch, note ; bool preview ; } ;
+static MkSound mkSnd[16] ;
+static int mkPressL[16] ;            // el modo (L_*) con que se apretó cada pad
+static bool mkPadHeld[16] ;
+// pasos sostenidos (Pasos): se quitan al soltar si no se les movió nada
+struct MkStep { int step, pitch ; bool wasOn ; } ;
+static std::vector<MkStep> mkHeldSt ;
+static bool mkStepMod = false ;
+static int mkBarHeld = -1, mkBarKey = -1, mkBarLast = -1 ;
+static unsigned long mkBarT = 0 ;
+// luces y pantalla: lo último que se mandó
+static unsigned char mkLed[80], mkLedSent[80] ;
+static bool mkLedValid = false ;
+static unsigned char mkScr[512], mkScrSent[512] ;
+static bool mkScrValid = false ;
+static unsigned long mkScrT = 0 ;
+
+static void say(const char *fmt, ...) {
+	char b[96] ;
+	va_list ap ;
+	va_start(ap, fmt) ;
+	vsnprintf(b, sizeof(b), fmt, ap) ;
+	va_end(ap) ;
+	mkMsg = b ;
+	mkMsgT = System::GetInstance()->GetClock() ;
+	if (H) H->SurfSay(b) ;
+}
+
+static Project *P() { return VD ? VD->project_ : 0 ; }
+static int mkTrack() {
+	int c = VD->songX_ ;
+	return (c >= 0 && c < SONG_CHANNEL_COUNT) ? c : 0 ;
+}
+static int mkCurRow() { return VD->songY_ + VD->songOffset_ ; }
+
+static SampleInstrument *mkKit(int c) {
+	Project *p = P() ;
+	if (!p || c < 0 || !p->TrackExists(c)) return 0 ;
+	int owner = p->GetTrackInstrument(c) ;
+	if (owner < 0 || owner >= MAX_SAMPLEINSTRUMENT_COUNT) return 0 ;
+	I_Instrument *in = p->GetInstrumentBank()->GetInstrument(owner) ;
+	if (!in || in->GetType() != IT_SAMPLE) return 0 ;
+	SampleInstrument *si = (SampleInstrument *)in ;
+	return si->IsKit() ? si : 0 ;
+}
+
+static I_Instrument *mkMel(int c) {
+	Project *p = P() ;
+	if (!p || c < 0 || !p->TrackExists(c) || H->SurfIsAudio(c) || mkKit(c)) return 0 ;
+	int owner = p->GetTrackInstrument(c) ;
+	if (owner < 0) return 0 ;
+	return p->GetInstrumentBank()->GetInstrument(owner) ;
+}
+
+// la escala del proyecto: grados
+static int mkDeg(int pitch) {
+	Project *p = P() ;
+	int d = 0 ;
+	for (int q = 0; q < pitch; q++) if (InScale(p->GetScale(), p->GetScaleRoot(), q)) d++ ;
+	return d ;
+}
+static int mkFromDeg(int d) {
+	Project *p = P() ;
+	if (d < 0) return -1 ;
+	for (int q = 0; q <= 127; q++)
+		if (InScale(p->GetScale(), p->GetScaleRoot(), q)) { if (d == 0) return q ; d-- ; }
+	return -1 ;
+}
+static int mkDegOct() {
+	Project *p = P() ;
+	int n = 0 ;
+	for (int q = 0; q < 12; q++) if (InScale(p->GetScale(), p->GetScaleRoot(), q)) n++ ;
+	return n > 0 ? n : 12 ;
+}
+static std::string mkNoteName(int pitch) {   // "C3" (C3 = 60)
+	static const char *n[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"} ;
+	if (pitch < 0) return "-" ;
+	char b[12] ;
+	snprintf(b, sizeof(b), "%s%d", n[pitch % 12], pitch / 12 - 2) ;
+	return b ;
+}
+static int mkKbBaseOf(int c) {
+	if (mkKbBase[c] < 0) mkKbBase[c] = mkDeg(48 + ((P()->GetScaleRoot() % 12) + 12) % 12) ;   // la raíz cerca del C2
+	return mkKbBase[c] ;
+}
+static int mkMelNote(int c) {   // pasos (melódico): la última nota del teclado (de entrada: la raíz)
+	if (mkNote[c] < 0) mkNote[c] = mkFromDeg(mkKbBaseOf(c)) ;
+	return mkNote[c] ;
+}
+
+// la celda con la que se trabaja: la última que se tocó en esa pista; si no,
+// la que suena; si no, la fila del cursor
+static int mkCell(int c) {
+	Project *p = P() ;
+	if (!p || !p->TrackExists(c)) return -1 ;
+	if (mkFocusCell >= 0 && mkFocusCell % SONG_CHANNEL_COUNT == c) return mkFocusCell ;
+	Player *player = Player::GetInstance() ;
+	if (player->IsRunning() && player->IsChannelPlaying(c) && VD->currentPlayChain_[c] != 0xFF) {
+		int row = VD->songPlayPos_[c] ;
+		if (row >= 0 && row < SONG_ROW_COUNT && VD->song_->data_[c + SONG_CHANNEL_COUNT * row] == VD->currentPlayChain_[c])
+			return c + SONG_CHANNEL_COUNT * row ;
+	}
+	return c + SONG_CHANNEL_COUNT * mkCurRow() ;
+}
+static Clip *mkClip(int c, unsigned char *idOut = 0) {
+	int cell = mkCell(c) ;
+	unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
+	if (idOut) *idOut = id ;
+	return (id != 0xFF && !H->SurfIsAudio(c)) ? &VD->song_->clips_->Get(id) : 0 ;
+}
+static Clip *mkMake(int c, int pagesAtLeast) {
+	int cell = mkCell(c) ;
+	if (cell < 0 || H->SurfIsAudio(c)) return 0 ;
+	unsigned char id = VD->song_->data_[cell] ;
+	if (id == 0xFF) {
+		int nid = H->SurfNewClip(c, cell / SONG_CHANNEL_COUNT) ;
+		if (nid < 0) return 0 ;
+		id = (unsigned char)nid ;
+		mkFocusCell = cell ;
+	}
+	Clip &clip = VD->song_->clips_->Get(id) ;
+	if (pagesAtLeast > clip.pages) {
+		MixerService::GetInstance()->Lock() ;
+		clip.pages = pagesAtLeast > CLIP_MAX_PAGES ? CLIP_MAX_PAGES : pagesAtLeast ;
+		MixerService::GetInstance()->Unlock() ;
+	}
+	return &clip ;
+}
+static int mkPlayStep(int c, unsigned char id) {
+	Player *player = Player::GetInstance() ;
+	if (!player->IsRunning() || !player->IsChannelPlaying(c) || VD->currentPlayChain_[c] != id) return -1 ;
+	return VD->chainPlayPos_[c] * 16 + VD->phrasePlayPos_[c] ;
+}
+static int mkFindNote(Clip *clip, int step, int pitch) {
+	if (!clip) return -1 ;
+	for (size_t i = 0; i < clip->notes.size(); i++)
+		if (clip->notes[i].start == step && clip->notes[i].pitch == pitch) return int(i) ;
+	return -1 ;
+}
+static int mkCoverNote(Clip *clip, int step, int pitch) {
+	if (!clip) return -1 ;
+	for (size_t i = 0; i < clip->notes.size(); i++) {
+		const ClipNote &n = clip->notes[i] ;
+		if (n.pitch == pitch && step >= n.start && step < n.start + n.len) return int(i) ;
+	}
+	return -1 ;
+}
+static int mkStepPitch(int c) {   // la altura de los pasos: el pad del kit o la nota
+	if (SampleInstrument *kit = mkKit(c)) return kit->KitBase() + mkPad[c] ;
+	return mkMelNote(c) ;
+}
+
+/************************************************************
+ la pantalla de Chancho sigue al Mikro (FOLLOW lo prende y apaga)
+ ************************************************************/
+static void mkShowView(ViewType vt) {
+	if (vt == mkScreenView && vt != VT_CLIP) return ;
+	mkWantView = vt ;
+	H->SurfShowView(vt) ;
+}
+static void mkScreenFocus(int c) {   // el clip en pantalla: el pad / la nota y el compás
+	if (mkScreenView != VT_CLIP || VD->songX_ != c) return ;
+	VD->kitPitchCh_ = c ;
+	VD->kitPitch_ = mkStepPitch(c) ;
+	VD->kitStep_ = mkPage[c] * 16 ;
+}
+static void mkShowScreen() {
+	if (!mkFollow || !mkConn || !P()) return ;
+	ViewType vt = VT_SONG ;
+	if (mkMode == M_MIXER) vt = VT_MIXER ;
+	else if (mkMode == M_KIT || mkMode == M_KEYS || mkMode == M_STEP) {
+		int c = mkTrack() ;
+		int cell = mkCell(c) ;
+		unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
+		if (id != 0xFF && (mkKit(c) || mkMel(c))) {
+			H->SurfSetCursor(c, cell / SONG_CHANNEL_COUNT) ;
+			VD->currentChain_ = id ;
+			VD->chainRow_ = 0 ;
+			int keep = mkScreenView ;
+			mkScreenView = VT_CLIP ;
+			mkScreenFocus(c) ;
+			mkScreenView = keep ;
+			vt = VT_CLIP ;
+		}
+	}
+	mkShowView(vt) ;
+}
+
+static const char *mkModeName(int m) {
+	switch (m) {
+	case M_CLIPS: return "Clips" ;
+	case M_SCENES: return "Escenas" ;
+	case M_TRACKS: return "Pistas" ;
+	case M_KIT: return "Kit" ;
+	case M_KEYS: return "Teclado" ;
+	case M_STEP: return "Pasos" ;
+	default: return "Mixer" ;
+	}
+}
+
+static void mkSetMode(int m) {
+	if (m == mkMode) return ;
+	mkMode = m ;
+	mkHeldSt.clear() ;
+	mkDupSrc = -1 ;
+	if (m == M_CLIPS) {   // el cuadro: donde está el cursor
+		int c = mkTrack() ;
+		if (c < mkCol || c >= mkCol + 4) mkCol = c > SONG_CHANNEL_COUNT - 4 ? SONG_CHANNEL_COUNT - 4 : c ;
+		int r = mkCurRow() ;
+		if (r < mkRow || r >= mkRow + 4) mkRow = r ;
+	}
+	mkShowScreen() ;
+	say("Mikro: %s", mkModeName(m)) ;
+}
+
+// lo que muestran los pads ahora (los botones sostenidos mandan)
+static int mkLayout() {
+	if (mkDown[B_SHIFT]) return L_SHIFT ;
+	if (mkDown[B_EVENTS]) return L_BARS ;
+	bool ms = mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] ;
+	if (mkMode == M_KIT && (ms || mkDown[B_ERASE])) return L_KIT ;
+	if (mkMode == M_STEP && mkDown[B_ERASE]) return L_STEP ;
+	if (mkMode == M_CLIPS && (mkDown[B_SELECT] || mkDown[B_STOP] || mkDown[B_ERASE] || mkDown[B_DUPLICATE])) return L_CLIPS ;
+	if (ms || mkDown[B_STOP]) return L_TRACKS ;
+	switch (mkMode) {
+	case M_CLIPS: return L_CLIPS ;
+	case M_SCENES: return L_SCENES ;
+	case M_TRACKS: return L_TRACKS ;
+	case M_KIT: return L_KIT ;
+	case M_KEYS: return L_KEYS ;
+	case M_STEP: return L_STEP ;
+	default: return L_MIXER ;
+	}
+}
+
+/************************************************************
+ tocar
+ ************************************************************/
+static int mkVelOf(int val12) {
+	if (mkFixedVel) return 100 ;
+	int v = val12 >> 5 ;
+	return v < 1 ? 1 : v > 127 ? 127 : v ;
+}
+
+static void mkSoundOff(int idx) {
+	MkSound &s = mkSnd[idx] ;
+	if (s.ch < 0) return ;
+	if (!s.preview) {
+		MixerService::GetInstance()->Lock() ;
+		Player::GetInstance()->LiveNoteOff(s.ch, s.note) ;
+		MixerService::GetInstance()->Unlock() ;
+	}
+	int rc ;
+	MidiCapture::Note(MidiCapture::RecState(&rc) ? rc : s.ch, s.note, 0) ;
+	s.ch = -1 ;
+}
+
+// que suene mientras se sostiene el pad (kit parado: el golpe entero); para
+// capturar (NOTES / R2) y grabar va a donde va el teclado MIDI
+static void mkSoundOn(int idx, int c, I_Instrument *in, int note, int vel, bool capture = true) {
+	Player *player = Player::GetInstance() ;
+	mkSoundOff(idx) ;
+	if (!in) return ;
+	MkSound &s = mkSnd[idx] ;
+	s.ch = c ;
+	s.note = note ;
+	s.preview = !player->IsRunning() && in->GetType() == IT_SAMPLE && ((SampleInstrument *)in)->IsKit() ;
+	if (s.preview) player->PreviewNote(c, in, note) ;
+	else {
+		MixerService::GetInstance()->Lock() ;
+		player->LiveNoteOn(c, in, note, vel) ;
+		MixerService::GetInstance()->Unlock() ;
+	}
+	if (capture) {
+		int rc ;
+		MidiCapture::Note(MidiCapture::RecState(&rc) ? rc : c, note, vel) ;
+	}
+}
+
+// Note Repeat: los pads que se sostienen en Kit / Teclado vuelven a sonar
+static bool mkRepActive() { return mkRepHeld || mkRepPin ; }
+static void mkRepUpdate() {
+	bool any = false ;
+	for (int i = 0; i < 16; i++) if (mkSnd[i].ch >= 0 && (mkPressL[i] == L_KIT || mkPressL[i] == L_KEYS)) any = true ;
+	Project *p = P() ;
+	int tempo = p ? p->GetTempo() : 120 ;
+	if (tempo < 20) tempo = 20 ;
+	unsigned long ms = 60000UL / tempo / mkRateDiv[mkRepRate] ;
+	pthread_mutex_lock(&mkMx) ;
+	bool on = mkRepActive() && any ;
+	if (on && !mkRepOn) mkRepNext = System::GetInstance()->GetClock() + ms ;
+	mkRepOn = on ;
+	mkRepMs = ms ;
+	pthread_mutex_unlock(&mkMx) ;
+}
+static void mkRepFire() {
+	if (!mkRepActive()) return ;
+	for (int i = 0; i < 16; i++) {
+		MkSound s = mkSnd[i] ;
+		if (s.ch < 0 || !(mkPressL[i] == L_KIT || mkPressL[i] == L_KEYS)) continue ;
+		Project *p = P() ;
+		int owner = p->GetTrackInstrument(s.ch) ;
+		I_Instrument *in = owner >= 0 ? p->GetInstrumentBank()->GetInstrument(owner) : 0 ;
+		pthread_mutex_lock(&mkMx) ;
+		int pr = mkPressure[i] ;
+		pthread_mutex_unlock(&mkMx) ;
+		mkSoundOn(i, s.ch, in, s.note, mkVelOf(pr > 0 ? pr : 2048)) ;
+	}
+}
+
+/************************************************************
+ pasos y compases (Pasos y Events)
+ ************************************************************/
+static void mkStepPress(int c, int st) {
+	int pitch = mkStepPitch(c) ;
+	bool mel = mkMel(c) != 0 ;
+	I_Instrument *in = mel ? mkMel(c) : (I_Instrument *)mkKit(c) ;
+	if (!in) { say("Esta pista no tiene instrumento MIDI") ; return ; }
+	Clip *clip = mkClip(c) ;
+	if (mkDown[B_ERASE]) {   // Erase + paso: se quita
+		int ni = mkFindNote(clip, st, pitch) ;
+		if (ni < 0) ni = mel ? mkCoverNote(clip, st, pitch) : -1 ;
+		if (ni < 0) return ;
+		H->SurfHistory() ;
+		MixerService::GetInstance()->Lock() ;
+		clip->notes.erase(clip->notes.begin() + ni) ;
+		MixerService::GetInstance()->Unlock() ;
+		H->SurfHistoryDone() ;
+		mkModUsed[B_ERASE] = true ;
+		say("Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+		return ;
+	}
+	int ni = mkFindNote(clip, st, pitch) ;
+	int ci = (ni < 0 && mel) ? mkCoverNote(clip, st, pitch) : ni ;
+	if (mel && clip) {   // otra nota sostenida antes: su largo llega hasta aquí
+		for (size_t k = 0; k < mkHeldSt.size(); k++) {
+			const MkStep &h = mkHeldSt[k] ;
+			if (h.pitch != pitch || st <= h.step) continue ;
+			int hi = mkFindNote(clip, h.step, pitch) ;
+			if (hi < 0) continue ;
+			int len = st - h.step + 1 ;
+			for (size_t i = 0; i < clip->notes.size(); i++)
+				if (clip->notes[i].pitch == pitch && clip->notes[i].start > h.step && clip->notes[i].start - h.step < len)
+					len = clip->notes[i].start - h.step ;
+			if (h.step + len > clip->Steps()) len = clip->Steps() - h.step ;
+			H->SurfHistory() ;
+			MixerService::GetInstance()->Lock() ;
+			clip->notes[hi].len = len < 1 ? 1 : len ;
+			MixerService::GetInstance()->Unlock() ;
+			H->SurfHistoryDone() ;
+			mkStepMod = true ;
+			say("Largo: %d paso%s", len, len == 1 ? "" : "s") ;
+			return ;
+		}
+	}
+	if (ni >= 0 || ci >= 0) {   // ya está: se quita al soltar (si no se le movió nada)
+		MkStep h = {ni >= 0 ? st : clip->notes[ci].start, pitch, ni >= 0} ;
+		mkHeldSt.push_back(h) ;
+		if (mkHeldSt.size() == 1) mkStepMod = false ;
+		return ;
+	}
+	int busy = 0 ;
+	if (clip)
+		for (size_t i = 0; i < clip->notes.size(); i++)
+			if (st >= clip->notes[i].start && st < clip->notes[i].start + clip->notes[i].len) busy++ ;
+	if (busy >= VOICE_COUNT) { say("Máximo 4 notas a la vez") ; return ; }
+	H->SurfHistory() ;
+	clip = mkMake(c, st / 16 + 1) ;
+	if (!clip) { H->SurfHistoryDone() ; return ; }
+	ClipNote n ;
+	n.start = st ;
+	n.pitch = pitch ;
+	n.vel = 100 ;
+	MixerService::GetInstance()->Lock() ;
+	size_t at = 0 ;
+	while (at < clip->notes.size() && clip->notes[at].start <= st) at++ ;
+	clip->notes.insert(clip->notes.begin() + at, n) ;
+	MixerService::GetInstance()->Unlock() ;
+	H->SurfHistoryDone() ;
+	if (mel) say("%s en el paso %d (compás %d)", mkNoteName(pitch).c_str(), st % 16 + 1, st / 16 + 1) ;
+	else say("Golpe en el paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+	MkStep h = {st, pitch, false} ;
+	mkHeldSt.push_back(h) ;
+	if (mkHeldSt.size() == 1) mkStepMod = false ;
+	mkShowScreen() ;
+}
+
+static void mkStepRelease(int c, int st) {
+	int pitch = mkStepPitch(c) ;
+	Clip *clip = mkClip(c) ;
+	for (size_t i = 0; i < mkHeldSt.size(); i++) {
+		const MkStep &h = mkHeldSt[i] ;
+		if (h.pitch != pitch) continue ;
+		int cov = mkCoverNote(clip, st, pitch) ;
+		bool mine = h.step == st || (cov >= 0 && cov == mkFindNote(clip, h.step, pitch)) ;
+		if (!mine) continue ;
+		bool remove = h.wasOn && !mkStepMod && h.step == st ;
+		mkHeldSt.erase(mkHeldSt.begin() + i) ;
+		if (remove) {
+			int ni = mkFindNote(clip, st, pitch) ;
+			if (ni >= 0) {
+				H->SurfHistory() ;
+				MixerService::GetInstance()->Lock() ;
+				clip->notes.erase(clip->notes.begin() + ni) ;
+				MixerService::GetInstance()->Unlock() ;
+				H->SurfHistoryDone() ;
+				say("Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+			}
+		}
+		break ;
+	}
+	if (mkHeldSt.empty()) mkStepMod = false ;
+}
+
+// las notas sobre las que actúan Shift + pad y la tira: las de los pasos
+// sostenidos; si no hay, todas las del clip
+static std::vector<int> mkTargets(Clip *clip) {
+	std::vector<int> v ;
+	if (!clip) return v ;
+	if (!mkHeldSt.empty()) {
+		for (size_t k = 0; k < mkHeldSt.size(); k++) {
+			int ni = mkFindNote(clip, mkHeldSt[k].step, mkHeldSt[k].pitch) ;
+			if (ni >= 0) v.push_back(ni) ;
+		}
+		return v ;
+	}
+	for (size_t i = 0; i < clip->notes.size(); i++) v.push_back(int(i)) ;
+	return v ;
+}
+
+static void mkSetVel(int vel, bool relative) {
+	int c = mkTrack() ;
+	Clip *clip = mkClip(c) ;
+	std::vector<int> t = mkTargets(clip) ;
+	if (t.empty()) return ;
+	H->SurfHistory() ;
+	int last = 0 ;
+	MixerService::GetInstance()->Lock() ;
+	for (size_t k = 0; k < t.size(); k++) {
+		int v = relative ? clip->notes[t[k]].vel + vel : vel ;
+		clip->notes[t[k]].vel = last = v < 1 ? 1 : v > 127 ? 127 : v ;
+	}
+	MixerService::GetInstance()->Unlock() ;
+	H->SurfHistoryDone() ;
+	mkStepMod = true ;
+	say("Velocity %d", last) ;
+}
+
+static void mkBarPress(int c, int b, int key) {
+	unsigned long now = System::GetInstance()->GetClock() ;
+	Clip *clip = mkClip(c) ;
+	int pages = clip ? clip->pages : 0 ;
+	if (H->SurfIsAudio(c) || !(mkKit(c) || mkMel(c))) { say("Los compases son de los clips MIDI") ; return ; }
+	if (mkBarHeld >= 0 && mkBarHeld != b) {   // el rango
+		int a = mkBarHeld < b ? mkBarHeld : b, z = mkBarHeld < b ? b : mkBarHeld ;
+		H->SurfHistory() ;
+		clip = mkMake(c, z + 1) ;
+		if (clip) {
+			MixerService::GetInstance()->Lock() ;
+			clip->loopStart = a ;
+			clip->loopEnd = z ;
+			MixerService::GetInstance()->Unlock() ;
+			mkPage[c] = a ;
+			say("Loop: compases %d a %d", a + 1, z + 1) ;
+		}
+		H->SurfHistoryDone() ;
+		mkBarLast = -1 ;
+		return ;
+	}
+	mkBarHeld = b ;
+	mkBarKey = key ;
+	if (b == mkBarLast && now - mkBarT < 400 && b < pages) {   // dos toques: loop solo ahí (otra vez: sin loop)
+		mkBarLast = -1 ;
+		H->SurfHistory() ;
+		MixerService::GetInstance()->Lock() ;
+		bool only = clip->loopStart == b && clip->loopEnd == b ;
+		clip->loopStart = only ? -1 : b ;
+		clip->loopEnd = only ? -1 : b ;
+		MixerService::GetInstance()->Unlock() ;
+		mkPage[c] = b ;
+		if (only) say("Loop apagado: suena todo el clip") ;
+		else say("Loop: solo el compás %d", b + 1) ;
+		H->SurfHistoryDone() ;
+		return ;
+	}
+	mkBarLast = b ;
+	mkBarT = now ;
+	if (b >= pages && b > 0) {   // uno apagado: el clip se alarga hasta ahí
+		H->SurfHistory() ;
+		mkMake(c, b + 1) ;
+		H->SurfHistoryDone() ;
+		say("El clip ahora mide %d compases", b + 1) ;
+	} else say("Compás %d", b + 1) ;
+	mkPage[c] = b ;
+	mkScreenFocus(c) ;
+}
+
+/************************************************************
+ Shift + pad: editar (mismas posiciones que el script de Elton47)
+ ************************************************************/
+static void mkShiftPad(int n) {   // n: 1..16, el 1 abajo a la izquierda
+	int c = mkTrack() ;
+	if (n == 1 || n == 2) {
+		mkHeldSt.clear() ;
+		if (!H->SurfUndo(n == 2)) say(n == 2 ? "Nada que rehacer" : "Nada que deshacer") ;
+		return ;
+	}
+	if (n == 10 && mkHeldSt.empty() && mkMode == M_CLIPS) {   // en Clips: el clip
+		int cell = mkCell(c) ;
+		unsigned char d = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
+		if (d == 0xFF) { say("No hay clip") ; return ; }
+		bool off = H->SurfToggleCellOff(c, cell / SONG_CHANNEL_COUNT) ;
+		say(off ? "Clip %s desactivado (no suena)" : "Clip %s activado", H->SurfClipLabel(c, d).c_str()) ;
+		return ;
+	}
+	Clip *clip = mkClip(c) ;
+	if (n == 12) {   // pegar
+		if (!mkCopied) { say("Nada que pegar") ; return ; }
+		H->SurfHistory() ;
+		int maxEnd = 0 ;
+		for (size_t i = 0; i < mkCopy.size(); i++) if (mkCopy[i].start + 1 > maxEnd) maxEnd = mkCopy[i].start + 1 ;
+		clip = mkMake(c, (maxEnd + 15) / 16) ;
+		if (!clip) { H->SurfHistoryDone() ; return ; }
+		int added = 0 ;
+		MixerService::GetInstance()->Lock() ;
+		for (size_t i = 0; i < mkCopy.size(); i++) {
+			if (mkFindNote(clip, mkCopy[i].start, mkCopy[i].pitch) >= 0) continue ;
+			size_t at = 0 ;
+			while (at < clip->notes.size() && clip->notes[at].start <= mkCopy[i].start) at++ ;
+			clip->notes.insert(clip->notes.begin() + at, mkCopy[i]) ;
+			added++ ;
+		}
+		MixerService::GetInstance()->Unlock() ;
+		H->SurfHistoryDone() ;
+		say("Pegadas %d notas", added) ;
+		return ;
+	}
+	std::vector<int> t = mkTargets(clip) ;
+	if (t.empty()) { say("No hay notas") ; return ; }
+	const char *what = mkHeldSt.empty() ? "todo el clip" : "lo sostenido" ;
+	if (n == 11) {   // copiar
+		mkCopy.clear() ;
+		for (size_t k = 0; k < t.size(); k++) mkCopy.push_back(clip->notes[t[k]]) ;
+		mkCopied = true ;
+		mkStepMod = true ;
+		say("Copiadas %d notas (%s)", int(t.size()), what) ;
+		return ;
+	}
+	H->SurfHistory() ;
+	MixerService::GetInstance()->Lock() ;
+	const char *m = 0 ;
+	int steps = clip->Steps() > 0 ? clip->Steps() : 16 ;
+	switch (n) {
+	case 5: case 6:   // cuantizar (50 %): el nudge hacia la rejilla
+		for (size_t k = 0; k < t.size(); k++) clip->notes[t[k]].tick = n == 5 ? 0 : clip->notes[t[k]].tick / 2 ;
+		m = n == 5 ? "Cuantizado" : "Cuantizado 50 %" ;
+		break ;
+	case 7: case 8:   // nudge: un paso
+		for (size_t k = 0; k < t.size(); k++) {
+			ClipNote &nt = clip->notes[t[k]] ;
+			nt.start = ((nt.start + (n == 7 ? -1 : 1)) % steps + steps) % steps ;
+		}
+		m = n == 7 ? "Un paso antes" : "Un paso después" ;
+		break ;
+	case 9: {   // borrar (de atrás para adelante)
+		std::vector<int> s = t ;
+		for (size_t a = 0; a < s.size(); a++)
+			for (size_t b = a + 1; b < s.size(); b++) if (s[b] > s[a]) { int x = s[a] ; s[a] = s[b] ; s[b] = x ; }
+		for (size_t k = 0; k < s.size(); k++) clip->notes.erase(clip->notes.begin() + s[k]) ;
+		mkHeldSt.clear() ;
+		m = "Notas borradas" ;
+		break ;
+	}
+	case 10: {   // activar / desactivar: si alguna suena, todas se desactivan
+		bool anyOn = false ;
+		for (size_t k = 0; k < t.size(); k++) anyOn |= !clip->notes[t[k]].off ;
+		for (size_t k = 0; k < t.size(); k++) clip->notes[t[k]].off = anyOn ;
+		m = anyOn ? "Notas desactivadas (no suenan)" : "Notas activadas" ;
+		break ;
+	}
+	case 13: case 14: case 15: case 16: {   // transponer
+		int d = n == 13 ? -1 : n == 14 ? 1 : n == 15 ? -12 : 12 ;
+		for (size_t k = 0; k < t.size(); k++) {
+			int p = clip->notes[t[k]].pitch + d ;
+			clip->notes[t[k]].pitch = p < 0 ? 0 : p > 127 ? 127 : p ;
+		}
+		for (size_t k = 0; k < mkHeldSt.size(); k++) mkHeldSt[k].pitch += d ;
+		m = n == 13 ? "Un semitono abajo" : n == 14 ? "Un semitono arriba" : n == 15 ? "Una octava abajo" : "Una octava arriba" ;
+		break ;
+	}
+	default: break ;
+	}
+	// (el nudge y transponer pueden desordenar: por inicio otra vez)
+	for (size_t a = 1; a < clip->notes.size(); a++)
+		for (size_t b = a; b > 0 && clip->notes[b].start < clip->notes[b - 1].start; b--) {
+			ClipNote x = clip->notes[b] ;
+			clip->notes[b] = clip->notes[b - 1] ;
+			clip->notes[b - 1] = x ;
+		}
+	MixerService::GetInstance()->Unlock() ;
+	H->SurfHistoryDone() ;
+	mkStepMod = true ;
+	if (m) say("%s (%s)", m, what) ;
+	else say("Shift + pad %d: libre", n) ;
+}
+
+/************************************************************
+ los pads
+ ************************************************************/
+static void mkTracksPad(int t) {
+	Project *p = P() ;
+	Player *player = Player::GetInstance() ;
+	if (t >= SONG_CHANNEL_COUNT || !p->TrackExists(t)) return ;
+	const char *nm = p->GetTrackName(t) ;
+	if (mkDown[B_MUTE]) {
+		UIController::GetInstance()->ToggleMute(t, t) ;
+		say(player->IsChannelMuted(t) ? "Mute: %s" : "Suena: %s", nm) ;
+	} else if (mkDown[B_SOLO]) {
+		H->SurfSolo(t) ;
+		say(H->SurfSoloed(t) ? "Solo: %s" : "Solo quitado", nm) ;
+	} else if (mkDown[B_SELECT]) {
+		H->SurfArm(t) ;
+		say(H->SurfArmed(t) ? "Rec arm: %s" : "Desarmada: %s", nm) ;
+	} else if (mkDown[B_STOP]) {
+		player->StopTrack(t) ;
+		say("Stop: %s", nm) ;
+	} else {
+		H->SurfSetCursor(t, mkCurRow()) ;
+		if (mkFocusCell % SONG_CHANNEL_COUNT != t) mkFocusCell = -1 ;
+		mkHeldSt.clear() ;
+		say("Pista %d: %s", t + 1, nm) ;
+	}
+	for (int b = B_SELECT; b <= B_MUTE; b++) if (mkDown[b]) mkModUsed[b] = true ;
+	if (mkDown[B_STOP]) mkModUsed[B_STOP] = true ;
+}
+
+static void mkClipsPad(int c, int row) {
+	Project *p = P() ;
+	Player *player = Player::GetInstance() ;
+	if (c >= SONG_CHANNEL_COUNT || row >= SONG_ROW_COUNT || !p->TrackExists(c)) return ;
+	int ci = c + SONG_CHANNEL_COUNT * row ;
+	Song *song = VD->song_ ;
+	unsigned char d = song->data_[ci] ;
+	if (mkDown[B_SELECT]) {   // elegirlo sin lanzarlo (Kit, Teclado y Pasos abren ese)
+		mkModUsed[B_SELECT] = true ;
+		mkFocusCell = ci ;
+		H->SurfSetCursor(c, row) ;
+		if (d == 0xFF) say("Elegida la celda vacía (Pasos crea ahí el clip)") ;
+		else say("Elegido el clip %s", H->SurfClipLabel(c, d).c_str()) ;
+		return ;
+	}
+	if (mkDown[B_STOP]) {
+		mkModUsed[B_STOP] = true ;
+		player->StopTrack(c) ;
+		say("Stop: %s", p->GetTrackName(c)) ;
+		return ;
+	}
+	if (mkDown[B_ERASE]) {   // cortar (queda para pegar con Duplicate)
+		mkModUsed[B_ERASE] = true ;
+		if (d == 0xFF) return ;
+		H->SurfHistory() ;
+		H->SurfCut(c, row) ;
+		if (mkFocusCell == ci) mkFocusCell = -1 ;
+		H->SurfHistoryDone() ;
+		say("Clip cortado (Duplicate + celda: pegarlo)") ;
+		return ;
+	}
+	if (mkDown[B_DUPLICATE]) {   // origen y destino; sin origen: pegar lo cortado
+		mkModUsed[B_DUPLICATE] = true ;
+		if (mkDupSrc < 0 && d != 0xFF) {
+			mkDupSrc = ci ;
+			mkFocusCell = ci ;
+			say("Toca dónde duplicarlo") ;
+			return ;
+		}
+		if (mkDupSrc == ci) return ;
+		if (mkDupSrc >= 0 && song->data_[mkDupSrc] == 0xFF) { mkDupSrc = -1 ; return ; }
+		H->SurfHistory() ;
+		int skipped = 0 ;
+		int n = H->SurfPaste(c, row, mkDupSrc, skipped) ;
+		if (n > 0) mkFocusCell = ci ;
+		if (n == 0) say(skipped ? "No cabe ahí (audio y MIDI no se mezclan)" : "Nada que pegar") ;
+		else say(mkDupSrc >= 0 ? "Clip duplicado" : "Clip pegado") ;
+		H->SurfHistoryDone() ;
+		return ;
+	}
+	{   // grabar: la celda que graba (o espera) otra vez; una vacía de la pista armada
+		int rc = -1, rr = -1 ;
+		int rs = MidiCapture::RecState(&rc, &rr) ;
+		if ((rs && rc == c && rr == row) || (!rs && H->SurfArmed(c) && d == 0xFF)) {
+			H->SurfRecAt(c, row) ;
+			mkFocusCell = ci ;
+			return ;
+		}
+	}
+	if (d != 0xFF) {
+		player->LaunchClip(c, row) ;
+		mkFocusCell = ci ;
+		const std::string &nm = song->GetClipName(d) ;
+		if (nm.empty()) say("Lanza el clip %s en %s", H->SurfClipLabel(c, d).c_str(), p->GetTrackName(c)) ;
+		else say("Lanza %s en %s", nm.c_str(), p->GetTrackName(c)) ;
+	} else if (!song->noStop_[ci]) {
+		player->StopTrack(c, row) ;
+		say("Stop: %s", p->GetTrackName(c)) ;
+	}
+}
+
+static const float mkDb[5] = {-100.0f, -24.0f, -12.0f, -6.0f, 0.0f} ;
+static int mkLevel(int c) {
+	int v = Mixer::GetInstance()->GetChannelVolume(c) ;
+	if (v <= 0) return 0 ;
+	float db = 20.0f * log10f(v / 255.0f) ;
+	int best = 1 ;
+	for (int l = 2; l <= 4; l++) if (fabsf(db - mkDb[l]) < fabsf(db - mkDb[best])) best = l ;
+	return best ;
+}
+
+static void mkPadDown(int idx, int val) {
+	Project *p = P() ;
+	int r = idx / 4, k = idx % 4, n = (3 - r) * 4 + k + 1 ;   // n: el número de Maschine (1 abajo a la izquierda)
+	int L = mkLayout() ;
+	mkPressL[idx] = L ;
+	mkPadHeld[idx] = true ;
+	if (mkHold.btn >= 0) mkHold.used = true ;
+	int c = mkTrack() ;
+	switch (L) {
+	case L_SHIFT: mkShiftPad(n) ; break ;
+	case L_BARS: mkBarPress(c, idx, idx) ; break ;
+	case L_TRACKS: mkTracksPad(n - 1) ; break ;
+	case L_CLIPS: mkClipsPad(mkCol + k, mkRow + r) ; break ;
+	case L_SCENES: {
+		int row = mkSceneRow + idx ;
+		if (row >= SONG_ROW_COUNT) break ;
+		H->SurfLaunchScene(row) ;
+		say("Escena %d", row + 1) ;
+		break ;
+	}
+	case L_MIXER: {
+		int t = mkMixCol + k ;
+		if (t >= SONG_CHANNEL_COUNT || !p->TrackExists(t)) break ;
+		int l = 4 - r ;
+		if (l == 1 && mkLevel(t) == 1) l = 0 ;   // el de abajo otra vez: apagado
+		Mixer::GetInstance()->SetChannelVolume(t, l <= 0 ? 0 : l >= 4 ? 255 : int(255.0f * powf(10.0f, mkDb[l] / 20.0f) + 0.5f)) ;
+		if (l == 0) say("Volumen %s: apagado", p->GetTrackName(t)) ;
+		else say("Volumen %s: %d dB", p->GetTrackName(t), int(mkDb[l])) ;
+		break ;
+	}
+	case L_KIT: {
+		SampleInstrument *kit = mkKit(c) ;
+		if (!kit) { say("Esta pista no tiene kit (Teclado: KEYBOARD)") ; break ; }
+		int pd = n - 1, note = kit->KitBase() + pd ;
+		std::string pn = kit->PadName(note) ;
+		if (pn.empty()) pn = "(vacío)" ;
+		if (mkDown[B_MUTE]) {
+			mkModUsed[B_MUTE] = true ;
+			H->SurfHistory() ;
+			H->SurfHistoryInstr(c) ;
+			PadParams pp = kit->GetPad(note) ;
+			pp.mute = pp.mute ? 0 : 1 ;
+			kit->SetPad(note, pp) ;
+			H->SurfHistoryDone() ;
+			mkPad[c] = pd ;
+			say(pp.mute ? "Pad %d silenciado: %s" : "Pad %d con sonido: %s", pd + 1, pn.c_str()) ;
+			break ;
+		}
+		if (mkDown[B_SOLO]) { mkModUsed[B_SOLO] = true ; say("Solo de un pad: todavía no") ; break ; }
+		if (mkDown[B_ERASE]) {   // sus notas fuera del clip
+			mkModUsed[B_ERASE] = true ;
+			Clip *clip = mkClip(c) ;
+			if (!clip) break ;
+			H->SurfHistory() ;
+			int gone = 0 ;
+			MixerService::GetInstance()->Lock() ;
+			for (size_t i = clip->notes.size(); i-- > 0;)
+				if (clip->notes[i].pitch == note) { clip->notes.erase(clip->notes.begin() + i) ; gone++ ; }
+			MixerService::GetInstance()->Unlock() ;
+			H->SurfHistoryDone() ;
+			say("Borradas %d notas de %s", gone, pn.c_str()) ;
+			break ;
+		}
+		mkPad[c] = pd ;
+		mkHeldSt.clear() ;
+		mkScreenFocus(c) ;
+		if (mkDown[B_SELECT]) { mkModUsed[B_SELECT] = true ; say("Elegido el pad %d: %s", pd + 1, pn.c_str()) ; break ; }
+		say("Pad %d: %s", pd + 1, pn.c_str()) ;
+		mkSoundOn(idx, c, kit, note, mkVelOf(val)) ;
+		break ;
+	}
+	case L_KEYS: {
+		I_Instrument *in = mkMel(c) ;
+		if (!in) { in = mkKit(c) ; if (!in) { say("Esta pista no tiene instrumento MIDI") ; break ; } }
+		int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
+		if (pitch < 0) break ;
+		if (!mkKit(c)) mkNote[c] = pitch ;
+		mkSoundOn(idx, c, in, pitch, mkVelOf(val)) ;
+		break ;
+	}
+	case L_STEP: {
+		if (!mkKit(c) && !mkMel(c)) { say("Esta pista no tiene instrumento MIDI") ; break ; }
+		Clip *clip = mkClip(c) ;
+		int pages = clip ? clip->pages : 1 ;
+		if (mkPage[c] >= (pages > 0 ? pages : 1)) mkPage[c] = 0 ;
+		mkStepPress(c, mkPage[c] * 16 + idx) ;
+		break ;
+	}
+	}
+	for (int b = 0; b < B_COUNT; b++)
+		if (mkDown[b] && (b == B_MUTE || b == B_SOLO || b == B_SELECT || b == B_STOP || b == B_ERASE || b == B_DUPLICATE)) mkModUsed[b] = true ;
+	mkRepUpdate() ;
+}
+
+static void mkPadUp(int idx) {
+	mkPadHeld[idx] = false ;
+	mkSoundOff(idx) ;
+	int L = mkPressL[idx] ;
+	if (L == L_STEP) mkStepRelease(mkTrack(), mkPage[mkTrack()] * 16 + idx) ;
+	if (idx == mkBarKey) { mkBarHeld = -1 ; mkBarKey = -1 ; }
+	mkRepUpdate() ;
+}
+
+/************************************************************
+ los botones
+ ************************************************************/
+static int mkModeOf(int b) {
+	switch (b) {
+	case B_PATTERN: return M_CLIPS ;
+	case B_SCENE: return M_SCENES ;
+	case B_GROUP: return M_TRACKS ;
+	case B_PADMODE: return M_KIT ;
+	case B_KEYBOARD: return M_KEYS ;
+	case B_STEP: return M_STEP ;
+	case B_VOLUME: return M_MIXER ;
+	default: return -1 ;
+	}
+}
+
+static void mkTransportPlay(bool restart) {
+	Player *player = Player::GetInstance() ;
+	int c = mkTrack() ;
+	int cell = mkCell(c) ;
+	unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
+	int row = cell >= 0 ? cell / SONG_CHANNEL_COUNT : 0 ;
+	if (player->IsRunning()) {
+		if (!restart) { say("Ya suena (Shift + Play o Restart: desde el inicio)") ; return ; }
+		player->Transport() ;   // se detiene y vuelve a arrancar: los clips desde su inicio
+	}
+	player->TransportWith(id != 0xFF ? c : -1, row) ;
+	say(restart ? "Play desde el inicio" : "Play") ;
+}
+
+static void mkButton(int b, bool down) {
+	Project *p = P() ;
+	Player *player = Player::GetInstance() ;
+	unsigned long now = System::GetInstance()->GetClock() ;
+	if (b < 0 || b >= B_COUNT) return ;
+	mkDown[b] = down ;
+	int c = mkTrack() ;
+	if (!down) {   // soltar
+		if (b == mkHold.btn) {   // el toque de primera: usado o largo, regresa
+			if (mkHold.used || now - mkHold.t >= 400) mkSetMode(mkHold.prev) ;
+			mkHold.btn = -1 ;
+		}
+		if (b == B_NOTEREPEAT) { mkRepHeld = false ; mkRepUpdate() ; }
+		if (b == B_DUPLICATE) mkDupSrc = -1 ;
+		if (b == B_EVENTS) { mkBarHeld = mkBarKey = -1 ; }
+		if (!mkModUsed[b] && !mkDown[B_SHIFT]) {   // solos, sin pad: a la pista elegida
+			const char *nm = p->TrackExists(c) ? p->GetTrackName(c) : "" ;
+			switch (b) {
+			case B_MUTE:
+				UIController::GetInstance()->ToggleMute(c, c) ;
+				say(player->IsChannelMuted(c) ? "Mute: %s" : "Suena: %s", nm) ;
+				break ;
+			case B_SOLO:
+				H->SurfSolo(c) ;
+				say(H->SurfSoloed(c) ? "Solo: %s" : "Solo quitado", nm) ;
+				break ;
+			case B_SELECT:
+				H->SurfArm(c) ;
+				say(H->SurfArmed(c) ? "Rec arm: %s" : "Desarmada: %s", nm) ;
+				break ;
+			case B_STOP:
+				if (player->IsRunning()) { player->Transport() ; say("Stop") ; }
+				break ;
+			default: break ;
+			}
+		}
+		return ;
+	}
+	// apretar
+	if (mkHold.btn >= 0 && b != mkHold.btn) mkHold.used = true ;
+	mkModUsed[b] = false ;
+	int m = mkModeOf(b) ;
+	if (m >= 0) {
+		if (mkDown[B_SHIFT]) { mkHold.btn = -1 ; mkSetMode(m) ; return ; }   // Shift + modo: se queda
+		if (m == mkMode) return ;
+		MkHold h = {b, mkMode, now, false} ;
+		mkHold = h ;
+		mkSetMode(m) ;
+		return ;
+	}
+	switch (b) {
+	case B_SHIFT: case B_EVENTS: case B_SELECT: case B_SOLO: case B_ERASE: case B_DUPLICATE: case B_TEMPO: case B_SWING:
+		break ;   // se sostienen
+	case B_MUTE:
+		if (mkDown[B_SHIFT]) {   // Shift + Mute: todas suenan, sin solo
+			mkModUsed[B_MUTE] = true ;
+			for (int t = 0; t < SONG_CHANNEL_COUNT; t++) {
+				if (H->SurfSoloed(t)) H->SurfSolo(t) ;
+				if (p->TrackExists(t) && player->IsChannelMuted(t)) UIController::GetInstance()->ToggleMute(t, t) ;
+			}
+			say("Todas las pistas suenan (sin mute ni solo)") ;
+		}
+		break ;
+	case B_STOP:
+		if (mkDown[B_SHIFT]) { mkModUsed[B_STOP] = true ; player->StopAllClips() ; say("Stop: todos los clips (el reloj sigue)") ; }
+		break ;
+	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
+		int d = b == B_LEFT ? -1 : 1 ;
+		for (int t = c + d; t >= 0 && t < SONG_CHANNEL_COUNT; t += d)
+			if (p->TrackExists(t)) {
+				H->SurfSetCursor(t, mkCurRow()) ;
+				mkFocusCell = -1 ;
+				mkHeldSt.clear() ;
+				if (t < mkCol) mkCol = t ;
+				if (t >= mkCol + 4) mkCol = t - 3 ;
+				say("Pista %d: %s", t + 1, p->GetTrackName(t)) ;
+				mkShowScreen() ;
+				break ;
+			}
+		break ;
+	}
+	case B_PLAY: mkTransportPlay(mkDown[B_SHIFT]) ; break ;
+	case B_RESTART: mkTransportPlay(true) ; break ;
+	case B_REC: {   // grabar en la celda (la pista armada); otra vez: termina / cancela
+		int rc = -1, rr = -1 ;
+		if (MidiCapture::RecState(&rc, &rr)) { H->SurfRecAt(rc, rr) ; break ; }
+		int cell = mkCell(c) ;
+		if (cell < 0) break ;
+		mkFocusCell = cell ;
+		H->SurfRecAt(c, cell / SONG_CHANNEL_COUNT) ;
+		break ;
+	}
+	case B_TAP:
+		if (mkDown[B_SHIFT]) {
+			Variable *v = p->FindVariable(VAR_METRONOME) ;
+			if (v) { v->SetInt(v->GetInt() ? 0 : 1) ; say(v->GetInt() ? "Metrónomo prendido" : "Metrónomo apagado") ; }
+		} else {
+			p->OnTempoTap() ;
+			say("Tempo: %d", p->GetTempo()) ;
+		}
+		break ;
+	case B_FOLLOW:
+		mkFollow = !mkFollow ;
+		say(mkFollow ? "La pantalla sigue al Mikro" : "La pantalla ya no sigue al Mikro") ;
+		if (mkFollow) mkShowScreen() ;
+		break ;
+	case B_NOTES: H->SurfCapture() ; break ;
+	case B_PERFORM: mkShowView(VT_SONG) ; break ;
+	case B_PLUGIN: {
+		int owner = p->GetTrackInstrument(c) ;
+		if (owner < 0) { say("Esta pista no tiene instrumento") ; break ; }
+		VD->currentInstrument_ = owner ;
+		mkShowView(VT_INSTRUMENT) ;
+		break ;
+	}
+	case B_FIXEDVEL:
+		if (mkDown[B_SHIFT]) { mkSetVel(100, false) ; break ; }
+		mkFixedVel = !mkFixedVel ;
+		say(mkFixedVel ? "Velocity fija: 100" : "Velocity: la fuerza del golpe") ;
+		break ;
+	case B_NOTEREPEAT:
+		if (mkDown[B_SHIFT]) { mkRepPin = !mkRepPin ; say(mkRepPin ? "Note Repeat fijo: %s" : "Note Repeat apagado", mkRateName[mkRepRate]) ; }
+		else { mkRepHeld = true ; say("Note Repeat: %s (la tira cambia la velocidad)", mkRateName[mkRepRate]) ; }
+		mkRepUpdate() ;
+		break ;
+	default: break ;
+	}
+}
+
+static void mkEncoder(int d) {
+	Project *p = P() ;
+	int c = mkTrack() ;
+	if (mkHold.btn >= 0) mkHold.used = true ;
+	if (mkDown[B_TEMPO]) {
+		Variable *v = p->FindVariable(VAR_TEMPO) ;
+		int t = v->GetInt() + d * (mkDown[B_SHIFT] ? 10 : 1) ;
+		v->SetInt(t < 20 ? 20 : t > 999 ? 999 : t) ;
+		say("Tempo: %d", v->GetInt()) ;
+		return ;
+	}
+	if (mkDown[B_SWING]) {
+		Variable *v = p->FindVariable(VAR_SWING) ;
+		int s = v->GetInt() + d ;
+		v->SetInt(s < 50 ? 50 : s > 75 ? 75 : s) ;
+		say("Swing: %d", v->GetInt()) ;
+		return ;
+	}
+	if (mkDown[B_VOLUME]) {   // el volumen de la pista elegida, de a 1 dB
+		Mixer *m = Mixer::GetInstance() ;
+		int v = m->GetChannelVolume(c) ;
+		float db = v > 0 ? 20.0f * log10f(v / 255.0f) : -60.0f ;
+		db += d ;
+		if (db > 0) db = 0 ;
+		int nv = db <= -60.0f ? 0 : int(255.0f * powf(10.0f, db / 20.0f) + 0.5f) ;
+		m->SetChannelVolume(c, nv) ;
+		if (nv == 0) say("Volumen %s: apagado", p->GetTrackName(c)) ;
+		else say("Volumen %s: %d dB", p->GetTrackName(c), int(floorf(db + 0.5f))) ;
+		return ;
+	}
+	int L = mkLayout() ;
+	if (L == L_STEP && !mkHeldSt.empty()) { mkSetVel(d * 4, true) ; return ; }
+	switch (L) {
+	case L_CLIPS:
+		if (mkDown[B_SHIFT]) break ;
+		mkCol += d ;
+		if (mkCol < 0) mkCol = 0 ;
+		if (mkCol > SONG_CHANNEL_COUNT - 4) mkCol = SONG_CHANNEL_COUNT - 4 ;
+		say("Pistas %d a %d, filas %d a %d", mkCol + 1, mkCol + 4, mkRow + 1, mkRow + 4) ;
+		break ;
+	case L_SCENES: {
+		mkSceneRow += d * 4 ;
+		if (mkSceneRow < 0) mkSceneRow = 0 ;
+		if (mkSceneRow > SONG_ROW_COUNT - 16) mkSceneRow = SONG_ROW_COUNT - 16 ;
+		say("Escenas %d a %d", mkSceneRow + 1, mkSceneRow + 16) ;
+		break ;
+	}
+	case L_MIXER:
+		mkMixCol = d > 0 ? 4 : 0 ;
+		say("Mixer: pistas %d a %d", mkMixCol + 1, mkMixCol + 4) ;
+		break ;
+	case L_KEYS: {
+		if (mkDown[B_SHIFT]) break ;
+		int n = mkDegOct(), b = mkKbBaseOf(c) + (d > 0 ? n : -n) ;
+		if (mkFromDeg(b) >= 0 && mkFromDeg(b + 15) >= 0) mkKbBase[c] = b ;
+		say("Teclado: desde %s", mkNoteName(mkFromDeg(mkKbBase[c])).c_str()) ;
+		break ;
+	}
+	case L_STEP: {
+		Clip *clip = mkClip(c) ;
+		int pages = clip && clip->pages > 0 ? clip->pages : 1 ;
+		int pg = mkPage[c] + (d > 0 ? 1 : -1) ;
+		if (pg < 0) pg = 0 ;
+		if (pg > pages - 1) pg = pages - 1 ;
+		mkPage[c] = pg ;
+		mkHeldSt.clear() ;
+		mkScreenFocus(c) ;
+		say("Compás %d de %d", pg + 1, pages) ;
+		break ;
+	}
+	default: break ;
+	}
+	if (mkDown[B_SHIFT] && (L == L_SHIFT)) {   // Shift + perilla: en Clips, las filas; en Teclado, la escala
+		if (mkMode == M_CLIPS) {
+			mkRow += d * 4 ;
+			if (mkRow < 0) mkRow = 0 ;
+			if (mkRow > SONG_ROW_COUNT - 4) mkRow = SONG_ROW_COUNT - 4 ;
+			if (mkRow < VD->songOffset_ || mkRow + 3 >= VD->songOffset_ + 8) H->SurfScroll(mkRow < H->SurfMaxOffset() ? mkRow : H->SurfMaxOffset()) ;
+			say("Filas %d a %d", mkRow + 1, mkRow + 4) ;
+		} else if (mkMode == M_KEYS) {
+			Variable *v = p->FindVariable(VAR_SCALE) ;
+			int s = ((v->GetInt() + d) % scaleCount + scaleCount) % scaleCount ;
+			v->SetInt(s) ;
+			mkKbBase[c] = -1 ;
+			say("Escala: %s", scaleNames[s]) ;
+		}
+	}
+}
+
+static void mkStrip(int v) {
+	mkStripVal = v ;
+	int c = mkTrack() ;
+	if (mkLayout() == L_STEP && !mkHeldSt.empty()) {
+		if (v > 0) mkSetVel(1 + (v - 1) * 126 / 199, false) ;
+		return ;
+	}
+	if (mkRepActive()) {
+		if (v <= 0) return ;
+		int r = (v - 1) * 6 / 200 ;
+		if (r != mkRepRate) { mkRepRate = r ; say("Note Repeat: %s", mkRateName[r]) ; mkRepUpdate() ; }
+		return ;
+	}
+	(void)c ;
+	// la palanca (izquierda, X): como un Kaoss, al soltar regresa al centro
+	chanchoStick[0] = v <= 0 ? 0.0f : (v - 100.5f) / 99.5f ;
+}
+
+/************************************************************
+ luces
+ ************************************************************/
+// los 17 colores del Mikro: el más cercano (por tono; sin color: blanco)
+static int mkHue(int r, int g, int b) {
+	int mx = r > g ? (r > b ? r : b) : (g > b ? g : b) ;
+	int mn = r < g ? (r < b ? r : b) : (g < b ? g : b) ;
+	if (mx < 16) return 0 ;
+	if (mx - mn < mx / 4) return 17 ;   // casi gris: blanco
+	float h ;
+	float dd = float(mx - mn) ;
+	if (mx == r) h = 60.0f * fmodf((g - b) / dd, 6.0f) ;
+	else if (mx == g) h = 60.0f * ((b - r) / dd + 2.0f) ;
+	else h = 60.0f * ((r - g) / dd + 4.0f) ;
+	if (h < 0) h += 360.0f ;
+	static const float hues[16] = {0, 22, 33, 45, 58, 80, 120, 150, 180, 200, 230, 255, 270, 290, 310, 335} ;
+	int best = 0 ;
+	float bd = 999.0f ;
+	for (int i = 0; i < 16; i++) {
+		float d = fabsf(h - hues[i]) ;
+		if (d > 180.0f) d = 360.0f - d ;
+		if (d < bd) { bd = d ; best = i ; }
+	}
+	return best + 1 ;
+}
+enum { DIM = 0, NORMAL = 2, BRIGHT = 3 } ;
+static unsigned char mkPadVal(int color, int lvl) { return color <= 0 ? 0 : (unsigned char)((color << 2) | lvl) ; }
+static unsigned char mkTrackPad(int t, int lvl) {
+	int tci = P()->GetTrackColor(t) ;
+	return mkPadVal(mkHue(TC[tci][0], TC[tci][1], TC[tci][2]), lvl) ;
+}
+static const int C_RED = 1, C_ORANGE = 2, C_YELLOW = 5, C_GREEN = 7, C_BLUE = 11, C_WHITE = 17 ;
+static void mkPadLed(int idx, unsigned char v) { mkLed[39 + idx] = v ; }
+
+static void mkLights() {
+	Project *p = P() ;
+	Player *player = Player::GetInstance() ;
+	memset(mkLed, 0, sizeof(mkLed)) ;
+	bool blink = H->SurfBlink() ;
+	int c = mkTrack() ;
+	int L = mkLayout() ;
+	// los botones: los modos (el que está, brilla), lo sostenido, transporte
+	const unsigned char OFF = 0, BD = 0x7c, BN = 0x7e, BB = 0x7f ;
+	int modeBtn[7] = {B_PATTERN, B_SCENE, B_GROUP, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
+	for (int m = 0; m < 7; m++) mkLed[modeBtn[m]] = m == mkMode ? BB : BD ;
+	int holdBtns[] = {B_SHIFT, B_EVENTS, B_SELECT, B_SOLO, B_MUTE, B_ERASE, B_DUPLICATE, B_STOP, B_TEMPO, B_SWING} ;
+	for (size_t i = 0; i < sizeof(holdBtns) / sizeof(int); i++) mkLed[holdBtns[i]] = mkDown[holdBtns[i]] ? BB : BD ;
+	mkLed[B_PLAY] = player->IsRunning() ? BB : BD ;
+	mkLed[B_RESTART] = BD ;
+	{
+		int rs = MidiCapture::RecState() ;
+		mkLed[B_REC] = rs == 2 ? BB : rs == 1 ? (blink ? BB : BD) : BD ;
+	}
+	mkLed[B_TAP] = BD ;
+	mkLed[B_FOLLOW] = mkFollow ? BN : BD ;
+	mkLed[B_NOTES] = MidiCapture::LastNoteMs() ? BB : BD ;
+	mkLed[B_NOTEREPEAT] = mkRepPin ? (blink ? BB : BN) : mkRepHeld ? BB : BD ;
+	mkLed[B_FIXEDVEL] = mkFixedVel ? BB : BD ;
+	mkLed[B_PERFORM] = mkLed[B_PLUGIN] = BD ;
+	mkLed[B_LEFT] = mkLed[B_RIGHT] = BD ;
+	(void)OFF ;
+	// los pads
+	switch (L) {
+	case L_SHIFT: {
+		static const int col[17] = {0, C_WHITE, C_WHITE, 0, 0, 10, 10, 10, 10, C_RED, C_ORANGE, 10, 10, C_GREEN, C_GREEN, C_GREEN, C_GREEN} ;
+		for (int n = 1; n <= 16; n++) {
+			int idx = (3 - (n - 1) / 4) * 4 + (n - 1) % 4 ;
+			int cc = col[n] ;
+			if (n == 12 && !mkCopied) cc = 0 ;
+			mkPadLed(idx, mkPadVal(cc, NORMAL)) ;
+		}
+		break ;
+	}
+	case L_TRACKS:
+		for (int t = 0; t < SONG_CHANNEL_COUNT && t < 16; t++) {
+			if (!p->TrackExists(t)) continue ;
+			int idx = (3 - t / 4) * 4 + t % 4 ;
+			unsigned char v = mkTrackPad(t, t == c ? BRIGHT : DIM) ;
+			if (player->IsChannelMuted(t)) v = mkPadVal(C_WHITE, DIM) ;
+			if (mkDown[B_SOLO] && H->SurfSoloed(t)) v = mkPadVal(C_BLUE, BRIGHT) ;
+			if (mkDown[B_SELECT] && H->SurfArmed(t)) v = mkPadVal(C_RED, BRIGHT) ;
+			if (mkDown[B_STOP] && player->IsRunning() && player->IsChannelPlaying(t)) v = mkPadVal(C_RED, blink ? BRIGHT : NORMAL) ;
+			mkPadLed(idx, v) ;
+		}
+		break ;
+	case L_CLIPS: {
+		int recCh = -1, recRow = -1 ;
+		int recState = MidiCapture::RecState(&recCh, &recRow) ;
+		for (int r = 0; r < 4; r++)
+			for (int k = 0; k < 4; k++) {
+				int t = mkCol + k, row = mkRow + r ;
+				if (t >= SONG_CHANNEL_COUNT || row >= SONG_ROW_COUNT || !p->TrackExists(t)) continue ;
+				unsigned char d = VD->song_->data_[t + SONG_CHANNEL_COUNT * row] ;
+				bool playing = player->IsRunning() && player->IsChannelPlaying(t) && VD->currentPlayChain_[t] != 0xFF && VD->songPlayPos_[t] == row ;
+				QueueingMode q = player->GetQueueingMode(t) ;
+				bool queued = player->IsRunning() && q != QM_NONE && player->GetQueuePosition(t) == row && q != QM_PHRASESTOP && q != QM_CHAINSTOP ;
+				unsigned char v = 0 ;
+				if (d != 0xFF) v = H->SurfCellOff(t, d) ? mkPadVal(C_WHITE, DIM) : mkTrackPad(t, DIM) ;
+				else if (H->SurfArmed(t)) v = mkPadVal(C_RED, DIM) ;
+				if (playing) v = mkPadVal(C_GREEN, BRIGHT) ;
+				else if (queued) v = blink ? mkPadVal(C_GREEN, BRIGHT) : v ;
+				if (recState && t == recCh && row == recRow) v = (recState == 2 || blink) ? mkPadVal(C_RED, BRIGHT) : mkPadVal(C_RED, DIM) ;
+				if (mkDupSrc == t + SONG_CHANNEL_COUNT * row) v = blink ? mkPadVal(C_WHITE, BRIGHT) : mkPadVal(C_WHITE, DIM) ;
+				mkPadLed(r * 4 + k, v) ;
+			}
+		break ;
+	}
+	case L_SCENES:
+		for (int i = 0; i < 16; i++) {
+			int row = mkSceneRow + i ;
+			if (row >= SONG_ROW_COUNT) break ;
+			bool has = false, play = false ;
+			for (int t = 0; t < SONG_CHANNEL_COUNT; t++) {
+				if (!p->TrackExists(t)) continue ;
+				if (VD->song_->data_[t + SONG_CHANNEL_COUNT * row] != 0xFF) has = true ;
+				if (player->IsRunning() && player->IsChannelPlaying(t) && VD->songPlayPos_[t] == row && VD->currentPlayChain_[t] != 0xFF) play = true ;
+			}
+			mkPadLed(i, play ? mkPadVal(C_GREEN, BRIGHT) : has ? mkPadVal(C_WHITE, DIM) : 0) ;
+		}
+		break ;
+	case L_MIXER:
+		for (int k = 0; k < 4; k++) {
+			int t = mkMixCol + k ;
+			if (t >= SONG_CHANNEL_COUNT || !p->TrackExists(t)) continue ;
+			int lv = mkLevel(t) ;
+			for (int l = 1; l <= lv; l++) mkPadLed((4 - l) * 4 + k, mkTrackPad(t, player->IsChannelMuted(t) ? DIM : NORMAL)) ;
+		}
+		break ;
+	case L_KIT: {
+		SampleInstrument *kit = mkKit(c) ;
+		if (!kit) break ;
+		int base = kit->KitBase() ;
+		unsigned char id ;
+		Clip *clip = mkClip(c, &id) ;
+		int play = clip ? mkPlayStep(c, id) : -1 ;
+		for (int pd = 0; pd < 16; pd++) {
+			int idx = (3 - pd / 4) * 4 + pd % 4 ;
+			bool has = kit->KitHasPad(base + pd) ;
+			bool hit = false ;
+			if (clip && play >= 0)
+				for (size_t i = 0; i < clip->notes.size() && !hit; i++)
+					hit = clip->notes[i].start == play && clip->notes[i].pitch == base + pd && !clip->notes[i].off ;
+			unsigned char v = has ? mkTrackPad(c, DIM) : 0 ;
+			if (kit->KitPadMuted(base + pd)) v = mkPadVal(C_WHITE, DIM) ;
+			else if (hit || mkPadHeld[idx]) v = mkTrackPad(c, BRIGHT) ;
+			if (pd == mkPad[c] && !kit->KitPadMuted(base + pd)) v = hit ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
+			mkPadLed(idx, v) ;
+		}
+		break ;
+	}
+	case L_KEYS: {
+		int root = ((p->GetScaleRoot() % 12) + 12) % 12 ;
+		for (int n = 1; n <= 16; n++) {
+			int idx = (3 - (n - 1) / 4) * 4 + (n - 1) % 4 ;
+			int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
+			if (pitch < 0) continue ;
+			bool isRoot = ((pitch - root) % 12 + 12) % 12 == 0 ;
+			unsigned char v = mkTrackPad(c, isRoot ? NORMAL : DIM) ;
+			if (mkPadHeld[idx]) v = mkPadVal(C_GREEN, BRIGHT) ;
+			mkPadLed(idx, v) ;
+		}
+		break ;
+	}
+	case L_STEP: {
+		if (!mkKit(c) && !mkMel(c)) break ;
+		unsigned char id ;
+		Clip *clip = mkClip(c, &id) ;
+		int pages = clip ? clip->pages : 1 ;
+		if (mkPage[c] >= (pages > 0 ? pages : 1)) mkPage[c] = 0 ;
+		int play = clip ? mkPlayStep(c, id) : -1 ;
+		int pitch = mkStepPitch(c) ;
+		bool mel = mkMel(c) != 0 ;
+		for (int i = 0; i < 16; i++) {
+			int st = mkPage[c] * 16 + i ;
+			int ni = mkFindNote(clip, st, pitch), ci = (ni < 0 && mel) ? mkCoverNote(clip, st, pitch) : ni ;
+			unsigned char v = 0 ;
+			if (ni >= 0) v = clip->notes[ni].off ? mkPadVal(C_WHITE, DIM) : mkPadVal(C_WHITE, clip->notes[ni].vel > 80 ? BRIGHT : NORMAL) ;
+			else if (ci >= 0) v = clip->notes[ci].off ? 0 : mkTrackPad(c, DIM) ;   // sigue sonando
+			if (st == play) v = (ci >= 0 && !clip->notes[ci].off) ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_GREEN, DIM) ;
+			mkPadLed(i, v) ;
+		}
+		break ;
+	}
+	case L_BARS: {
+		unsigned char id ;
+		Clip *clip = mkClip(c, &id) ;
+		int pages = clip ? clip->pages : 0 ;
+		int play = clip ? mkPlayStep(c, id) : -1 ;
+		int ls = 0, le = pages - 1 ;
+		if (clip && clip->loopStart >= 0) { ls = clip->loopStart ; le = clip->loopEnd ; }
+		for (int b = 0; b < 16; b++) {
+			unsigned char v = 0 ;
+			if (play >= 0 && play / 16 == b) v = mkPadVal(C_GREEN, BRIGHT) ;
+			else if (b < pages && b >= ls && b <= le) v = mkPadVal(C_WHITE, b == mkPage[c] ? BRIGHT : DIM) ;
+			mkPadLed(b, v) ;
+		}
+		break ;
+	}
+	}
+	// la tira: la palanca (desde el centro), la velocidad del repeat o la velocity
+	if (mkRepActive() && !(L == L_STEP && !mkHeldSt.empty())) {
+		for (int i = 0; i < 25; i++) mkLed[55 + i] = (i * 6 / 25 == mkRepRate) ? BB : BD ;
+	} else if (L == L_STEP && !mkHeldSt.empty()) {
+		Clip *clip = mkClip(c) ;
+		int ni = clip ? mkFindNote(clip, mkHeldSt.back().step, mkHeldSt.back().pitch) : -1 ;
+		int vel = ni >= 0 ? clip->notes[ni].vel : 0 ;
+		int n = vel * 25 / 127 ;
+		for (int i = 0; i < 25; i++) mkLed[55 + i] = i < n ? BN : 0 ;
+	} else {
+		float x = chanchoStick[0] ;
+		int pos = int((x + 1.0f) * 12.0f + 0.5f), mid = 12 ;
+		for (int i = 0; i < 25; i++) {
+			bool on = (i >= mid && i <= pos) || (i <= mid && i >= pos) ;
+			mkLed[55 + i] = i == mid ? BD : on ? BN : 0 ;
+		}
+	}
+	if (!mkLedValid || memcmp(mkLed, mkLedSent, sizeof(mkLed))) {
+		unsigned char rep[81] ;
+		rep[0] = 0x80 ;
+		memcpy(rep + 1, mkLed, 80) ;
+		mkWrite(rep, 81) ;
+		memcpy(mkLedSent, mkLed, sizeof(mkLed)) ;
+		mkLedValid = true ;
+	}
+}
+
+/************************************************************
+ la pantallita (128 x 32): la letra de Chancho (8 x 8), 4 renglones de 16
+ ************************************************************/
+static void mkPix(int x, int y, bool on) {
+	if (x < 0 || x >= 128 || y < 0 || y >= 32) return ;
+	unsigned char &b = mkScr[(y / 8) * 128 + x] ;
+	if (on) b &= ~(1 << (y % 8)) ;
+	else b |= (1 << (y % 8)) ;
+}
+// sin acentos (la letra tiene 128): á -> a, ñ -> n, ◀ -> <, ▶ -> >
+static std::string mkAscii(const std::string &s) {
+	std::string o ;
+	for (size_t i = 0; i < s.size();) {
+		unsigned char ch = s[i] ;
+		if (ch < 0x80) { o += char(ch) ; i++ ; continue ; }
+		unsigned cp = 0 ;
+		int n = 0 ;
+		if ((ch & 0xE0) == 0xC0) { cp = ch & 0x1F ; n = 1 ; }
+		else if ((ch & 0xF0) == 0xE0) { cp = ch & 0x0F ; n = 2 ; }
+		else if ((ch & 0xF8) == 0xF0) { cp = ch & 0x07 ; n = 3 ; }
+		i++ ;
+		for (int k = 0; k < n && i < s.size(); k++, i++) cp = (cp << 6) | (s[i] & 0x3F) ;
+		switch (cp) {
+		case 0xE1: case 0xC1: o += cp == 0xE1 ? 'a' : 'A' ; break ;
+		case 0xE9: case 0xC9: o += cp == 0xE9 ? 'e' : 'E' ; break ;
+		case 0xED: case 0xCD: o += cp == 0xED ? 'i' : 'I' ; break ;
+		case 0xF3: case 0xD3: o += cp == 0xF3 ? 'o' : 'O' ; break ;
+		case 0xFA: case 0xDA: case 0xFC: case 0xDC: o += (cp == 0xFA || cp == 0xFC) ? 'u' : 'U' ; break ;
+		case 0xF1: o += 'n' ; break ;
+		case 0xD1: o += 'N' ; break ;
+		case 0x25C0: o += '<' ; break ;
+		case 0x25B6: o += '>' ; break ;
+		case 0xB7: o += '.' ; break ;
+		case 0x2192: o += '>' ; break ;
+		case 0xBF: case 0xA1: break ;
+		default: o += '?' ; break ;
+		}
+	}
+	return o ;
+}
+static void mkText(int col, int row, const std::string &s, bool inv = false) {
+	std::string a = mkAscii(s) ;
+	for (size_t i = 0; i < a.size() && col + int(i) < 16; i++) {
+		int ch = (unsigned char)a[i] ;
+		if (ch >= 128) ch = '?' ;
+		for (int y = 0; y < 8; y++)
+			for (int x = 0; x < 8; x++) {
+				bool ink = font[ch * 8 + x + y * FONT_WIDTH] == 0 ;
+				mkPix((col + int(i)) * 8 + x, row * 8 + y, inv ? !ink : ink) ;
+			}
+	}
+}
+
+static void mkScreen() {
+	Project *p = P() ;
+	Player *player = Player::GetInstance() ;
+	memset(mkScr, 0xFF, sizeof(mkScr)) ;
+	int c = mkTrack() ;
+	int L = mkLayout() ;
+	char b[64] ;
+	// arriba (invertido): el modo
+	std::string title ;
+	switch (L) {
+	case L_SHIFT: title = "SHIFT: EDITAR" ; break ;
+	case L_BARS: title = "COMPASES" ; break ;
+	case L_TRACKS:
+		title = mkDown[B_MUTE] ? "PISTAS: MUTE" : mkDown[B_SOLO] ? "PISTAS: SOLO" : mkDown[B_SELECT] ? "PISTAS: ARMAR" : mkDown[B_STOP] ? "PISTAS: STOP" : "PISTAS" ;
+		break ;
+	case L_CLIPS: title = mkDown[B_ERASE] ? "CLIPS: CORTAR" : mkDown[B_DUPLICATE] ? "CLIPS: DUPLICAR" : mkDown[B_SELECT] ? "CLIPS: ELEGIR" : "CLIPS" ; break ;
+	case L_SCENES: title = "ESCENAS" ; break ;
+	case L_KIT: title = "KIT" ; break ;
+	case L_KEYS: title = "TECLADO" ; break ;
+	case L_STEP: title = "PASOS" ; break ;
+	default: title = "MIXER" ; break ;
+	}
+	for (int y = 0; y < 8; y++) for (int x = 0; x < 128; x++) mkPix(x, y, true) ;
+	mkText(0, 0, title, true) ;
+	{
+		int rs = MidiCapture::RecState() ;
+		const char *st = rs ? "REC" : player->IsRunning() ? ">" : "" ;
+		mkText(16 - int(strlen(st)), 0, st, true) ;
+	}
+	// la pista
+	if (p->TrackExists(c)) {
+		snprintf(b, sizeof(b), "P%d %s", c + 1, p->GetTrackName(c)) ;
+		mkText(0, 1, b) ;
+	}
+	// lo del modo
+	b[0] = 0 ;
+	switch (L) {
+	case L_CLIPS: snprintf(b, sizeof(b), "P%d-%d  F%d-%d", mkCol + 1, mkCol + 4, mkRow + 1, mkRow + 4) ; break ;
+	case L_SCENES: snprintf(b, sizeof(b), "filas %d-%d", mkSceneRow + 1, mkSceneRow + 16) ; break ;
+	case L_MIXER: snprintf(b, sizeof(b), "pistas %d-%d", mkMixCol + 1, mkMixCol + 4) ; break ;
+	case L_KIT: case L_STEP: case L_BARS: {
+		Clip *clip = mkClip(c) ;
+		int pages = clip && clip->pages > 0 ? clip->pages : 1 ;
+		std::string what ;
+		if (SampleInstrument *kit = mkKit(c)) {
+			what = kit->PadName(kit->KitBase() + mkPad[c]) ;
+			if (what.empty()) { char t[16] ; snprintf(t, sizeof(t), "pad %d", mkPad[c] + 1) ; what = t ; }
+		} else if (mkMel(c)) what = mkNoteName(mkMelNote(c)) ;
+		else what = "(sin MIDI)" ;
+		if (what.size() > 9) what = what.substr(0, 9) ;
+		if (L == L_KIT) snprintf(b, sizeof(b), "%s", what.c_str()) ;
+		else snprintf(b, sizeof(b), "%-9s c%d/%d", what.c_str(), mkPage[c] + 1, pages) ;
+		break ;
+	}
+	case L_KEYS:
+		if (mkKit(c) || mkMel(c)) snprintf(b, sizeof(b), "desde %s", mkNoteName(mkFromDeg(mkKbBaseOf(c))).c_str()) ;
+		break ;
+	case L_SHIFT: snprintf(b, sizeof(b), "1 desh  2 rehac") ; break ;
+	default: break ;
+	}
+	mkText(0, 2, b) ;
+	// abajo: lo último que pasó (unos segundos; si no cabe, corre) o el tempo
+	unsigned long now = System::GetInstance()->GetClock() ;
+	std::string m = mkAscii(mkMsg) ;
+	if (!m.empty() && now - mkMsgT < 3000) {
+		if (m.size() > 16) {
+			int extra = int(m.size()) - 16 ;
+			int sh = now - mkMsgT < 700 ? 0 : int((now - mkMsgT - 700) / 120) ;
+			if (sh > extra) sh = extra ;
+			m = m.substr(sh, 16) ;
+		}
+		mkText(0, 3, m) ;
+	} else {
+		if (mkRepActive()) snprintf(b, sizeof(b), "%d BPM  NR %s", p->GetTempo(), mkRateName[mkRepRate]) ;
+		else snprintf(b, sizeof(b), "%d BPM  sw %d", p->GetTempo(), p->FindVariable(VAR_SWING) ? p->FindVariable(VAR_SWING)->GetInt() : 50) ;
+		mkText(0, 3, b) ;
+	}
+	if ((!mkScrValid || memcmp(mkScr, mkScrSent, sizeof(mkScr))) && now - mkScrT >= 40) {
+		static const unsigned char hi[9] = {0xE0, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x02, 0x00} ;
+		static const unsigned char lo[9] = {0xE0, 0x00, 0x00, 0x02, 0x00, 0x80, 0x00, 0x02, 0x00} ;
+		unsigned char rep[9 + 256] ;
+		memcpy(rep, hi, 9) ;
+		memcpy(rep + 9, mkScr, 256) ;
+		mkWrite(rep, sizeof(rep)) ;
+		memcpy(rep, lo, 9) ;
+		memcpy(rep + 9, mkScr + 256, 256) ;
+		mkWrite(rep, sizeof(rep)) ;
+		memcpy(mkScrSent, mkScr, sizeof(mkScr)) ;
+		mkScrValid = true ;
+		mkScrT = now ;
+	}
+}
+
+static void mkReset() {
+	memset(mkDown, 0, sizeof(mkDown)) ;
+	memset(mkPadHeld, 0, sizeof(mkPadHeld)) ;
+	for (int i = 0; i < 16; i++) { mkSnd[i].ch = -1 ; mkPressL[i] = -1 ; }
+	mkHold.btn = -1 ;
+	mkHeldSt.clear() ;
+	mkRepHeld = false ;
+	mkLedValid = mkScrValid = false ;
+	chanchoStick[0] = 0 ;
+	mkStripVal = 0 ;
+}
+
+/************************************************************
+ la clase
+ ************************************************************/
+void MaschineMikroMK3::Start() {
+	static bool started = false ;
+	if (started) return ;
+	started = true ;
+	for (int i = 0; i < 16; i++) mkSnd[i].ch = -1 ;
+	const char *v = Config::GetInstance()->GetValue("LPSCREEN") ;   // "LP + pantalla": también para el Mikro
+	mkFollow = !(v && !strcasecmp(v, "NO")) ;
+	pthread_t th ;
+	if (pthread_create(&th, 0, mkThread, 0) == 0) pthread_detach(th) ;
+}
+
+bool MaschineMikroMK3::Connected() { return mkConn ; }
+
+bool MaschineMikroMK3::Poll(SurfaceHost &host) {
+	H = &host ;
+	VD = host.SurfData() ;
+	TC = host.SurfTrackColors() ;
+	std::deque<MkEv> q ;
+	std::string tmsg ;
+	pthread_mutex_lock(&mkMx) ;
+	q.swap(mkQ) ;
+	mkTold = false ;
+	tmsg.swap(mkThreadMsg) ;
+	bool conn = mkFd >= 0 ;
+	pthread_mutex_unlock(&mkMx) ;
+	bool changed = false ;
+	if (conn != mkConn) {
+		mkConn = conn ;
+		mkReset() ;
+		changed = true ;
+		if (conn) { say("Maschine Mikro MK3 conectado") ; mkShowScreen() ; }
+		else say("Maschine Mikro MK3 desconectado") ;
+	}
+	if (!tmsg.empty()) { say("%s", tmsg.c_str()) ; changed = true ; }
+	if (!VD || !VD->project_ || !mkConn) return changed ;
+	for (size_t i = 0; i < q.size(); i++) {
+		const MkEv &e = q[i] ;
+		switch (e.type) {
+		case EV_BTN: mkButton(e.a, e.b != 0) ; break ;
+		case EV_ENC: mkEncoder(e.a) ; break ;
+		case EV_STRIP: mkStrip(e.a) ; break ;
+		case EV_PADON: mkPadDown(e.a, e.b) ; break ;
+		case EV_PADOFF: mkPadUp(e.a) ; break ;
+		case EV_REPEAT: mkRepFire() ; break ;
+		default: break ;
+		}
+		if (e.type != EV_REPEAT) changed = true ;
+	}
+	if (changed) { H->SurfDirty() ; mkLights() ; mkScreen() ; }
+	return changed ;
+}
+
+void MaschineMikroMK3::Tick(SurfaceHost &host) {
+	Poll(host) ;
+	if (!mkConn || !VD || !VD->project_) return ;
+	mkRepUpdate() ;
+	mkLights() ;
+	mkScreen() ;
+}
+
+void MaschineMikroMK3::ScreenChanged(SurfaceHost &host, ViewType vt) {
+	H = &host ;
+	VD = host.SurfData() ;
+	TC = host.SurfTrackColors() ;
+	mkScreenView = vt ;
+	if (int(vt) == mkWantView) { mkWantView = -1 ; return ; }
+	if (!mkFollow || !mkConn || !VD || !VD->project_) return ;
+	int c = VD->songX_ ;
+	int m = mkMode ;
+	if (vt == VT_SONG && (m == M_KIT || m == M_KEYS || m == M_STEP || m == M_MIXER)) m = M_CLIPS ;
+	else if (vt == VT_MIXER) m = M_MIXER ;
+	else if (vt == VT_CLIP && m != M_KIT && m != M_KEYS && m != M_STEP && c >= 0 && c < SONG_CHANNEL_COUNT) {
+		if (mkKit(c)) m = M_KIT ;
+		else if (mkMel(c)) m = M_KEYS ;
+		mkFocusCell = c + SONG_CHANNEL_COUNT * (VD->songY_ + VD->songOffset_) ;
+	}
+	if (m != mkMode) {
+		mkMode = m ;
+		mkHeldSt.clear() ;
+		mkHold.btn = -1 ;
+	}
+}
+
+int MaschineMikroMK3::Ring(SurfaceHost &host, int &cell) {
+	H = &host ;
+	VD = host.SurfData() ;
+	if (!mkConn || !VD || !VD->project_) return 0 ;
+	switch (mkLayout()) {
+	case L_CLIPS: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;
+	case L_MIXER: case L_TRACKS: return 2 ;
+	case L_KIT: case L_KEYS: case L_STEP: case L_BARS:
+		cell = mkCell(mkTrack()) ;
+		return cell >= 0 ? 3 : 0 ;
+	default: return 0 ;
+	}
+}
