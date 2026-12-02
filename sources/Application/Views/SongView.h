@@ -10,10 +10,11 @@
 #include "Application/Instruments/InstrumentPresets.h"
 #include "Application/Views/ModalDialogs/PresetDialog.h"
 #include "Application/Views/SoundLauncher.h"
+#include "Application/Surfaces/ControlSurface.h"
 
 class SongView;
 
-class SongView : public View, public LaunchHost {
+class SongView : public View, public LaunchHost, public SurfaceHost {
   public:
     SongView(GUIWindow &w, ViewData *viewData, const char *song);
     ~SongView();
@@ -141,35 +142,43 @@ class SongView : public View, public LaunchHost {
     void openMidiPick();
 public:
     void OnMidiSend(bool ok, int value);
-    // trk2als: el Launchpad MK2 (superficie de control): sus luces (cada
-    // cuadro) y sus botones
+    // trk2als: la superficie de control (Launchpad...: Application/Surfaces):
+    // sus luces cada cuadro, sus botones, y la pantalla que cambió
     void LaunchpadTick();
-    void LaunchpadFollowView(ViewType vt);   // la pantalla cambió (desde la consola o desde el Launchpad)
-    void lpShowScreen();
+    void LaunchpadFollowView(ViewType vt);
     bool LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2);
-    int lpMaxOffset();
-    void lpSolo(int c);
     void toggleClipOff();
     bool cellOff(int col, unsigned char d);
     bool toggleCellOff(int col, int row);
-    int lpSeqTrack();
-    int lpSeqCell(int c);
-    void lpSeqLights(int *want);
-    bool lpSeqPress(int r, int col);
-    void lpSeqRelease(int r, int col);
-    Clip *lpSeqClip(int c, unsigned char *idOut);
-    Clip *lpSeqMake(int c, int pagesAtLeast);
-    void lpSeqVelocity(int d);
-    void lpSeqNudge(int d);
-    void lpSeqArrow(int d1);
-    void lpScreenFocus(int c);
-    void lpBarPress(int c, int b, int key, bool mel);
-    bool lpStepPress(int c, int st, int pitch, I_Instrument *in, bool mel);
-    I_Instrument *lpMel(int c);
-    bool lpCanSeq(int c);
-    void lpSay(const char *fmt, ...);
-    void lpHistory();
-    void lpHistoryDone();
+    // SurfaceHost: lo que Chancho le ofrece a la superficie
+    virtual ViewData *SurfData();
+    virtual const unsigned char (*SurfTrackColors())[3];
+    virtual void SurfDirty();
+    virtual void SurfSay(const char *text);
+    virtual bool SurfBlink();
+    virtual bool SurfIsAudio(int track);
+    virtual std::string SurfClipLabel(int track, unsigned char clip);
+    virtual int SurfMaxOffset();
+    virtual void SurfScroll(int offset);
+    virtual void SurfSetCursor(int track, int row);
+    virtual void SurfLaunchScene(int row);
+    virtual void SurfShowView(ViewType vt);
+    virtual bool SurfSoloed(int track);
+    virtual void SurfSolo(int track);
+    virtual void SurfToggleMute(int track);
+    virtual bool SurfArmed(int track);
+    virtual void SurfArm(int track);
+    virtual void SurfRecAt(int track, int row);
+    virtual void SurfCut(int track, int row);
+    virtual int SurfPaste(int track, int row, int fromCell, int &skipped);
+    virtual int SurfNewClip(int track, int row);
+    virtual bool SurfCellOff(int track, unsigned char d) { return cellOff(track, d); }
+    virtual bool SurfToggleCellOff(int track, int row) { return toggleCellOff(track, row); }
+    virtual void SurfHistory();
+    virtual void SurfHistoryInstr(int track);
+    virtual void SurfHistoryDone();
+    virtual bool SurfUndo(bool redo) { return Undo(redo); }
+    bool armed_;   // rec arm desde la superficie: la pista del cursor graba en las celdas vacías
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync
     unsigned char freeClip(); // .primer instrumento que no usa ninguna phrase ni pista de audio

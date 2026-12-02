@@ -73,6 +73,7 @@ COMMONDIRS := \
 	../sources/Application/Audio \
 	../sources/Application/FX \
 	../sources/Application/Views \
+	../sources/Application/Surfaces \
 	../sources/Application/Views/ModalDialogs \
 	../sources/Application/Views/BaseClasses \
 	../sources/Application/Model \
@@ -284,6 +285,7 @@ COMMONFILES := \
 	NewProjectDialog.o \
 	ImportSampleDialog.o \
 	MixerView.o ClipView.o NullView.o \
+	Surfaces.o LaunchpadMK2.o \
 	SongView.o SoundLauncher.o ViewData.o ConsoleView.o ProjectView.o InstrumentView.o UIController.o \
 	View.o ModalView.o FieldView.o UIField.o UIIntField.o \
 	UIIntVarOffField.o UIIntVarField.o ViewEvent.o I_Action.o\

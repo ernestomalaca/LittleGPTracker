@@ -1,4 +1,5 @@
 #include "MidiOut.h"
+#include "Application/Surfaces/ControlSurface.h"
 #include "Application/Model/Config.h"
 #include "System/Console/Trace.h"
 #include <stdlib.h>
@@ -155,25 +156,30 @@ void MidiOut::SendAt(const unsigned char *b,int n,double atSecs,int to) {
 }
 
 bool MidiOut::IsSurface(const char *path) {
+	// trk2als: ¿alguna superficie de control (Application/Surfaces) reconoce
+	// el aparato? (su id de USB y su nombre ALSA); la que sí, queda activa
 	if (!path) return false ;
 	const char *e1=getenv("TRK_LP"), *e2=getenv("TRK_LP_OUT") ;
-	if ((e1 && !strcmp(e1,path)) || (e2 && !strcmp(e2,path))) return true ;
+	if ((e1 && !strcmp(e1,path)) || (e2 && !strcmp(e2,path))) { Surfaces::SetActive(Surfaces::First()) ; return true ; }
 	int card=-1, d=-1 ;
 	if (sscanf(path,"/dev/snd/midiC%dD%d",&card,&d)!=2) return false ;
-	char p[64], b[64] ;
+	char ids[2][64] ;
 	const char *files[2]={"usbid","id"} ;
 	for (int k=0;k<2;k++) {
+		ids[k][0]=0 ;
+		char p[64] ;
 		snprintf(p,sizeof(p),"/proc/asound/card%d/%s",card,files[k]) ;
 		int fd=open(p,O_RDONLY) ;
 		if (fd<0) continue ;
-		int n=read(fd,b,sizeof(b)-1) ;
+		int n=read(fd,ids[k],sizeof(ids[k])-1) ;
 		close(fd) ;
-		if (n<=0) continue ;
-		b[n]=0 ;
-		if (k==0 && !strncasecmp(b,"1235:0069",9)) return true ;   // Launchpad MK2
-		if (k==1 && (strcasestr(b,"launchpad") || !strncasecmp(b,"MK2",3))) return true ;
+		ids[k][n>0?n:0]=0 ;
+		char *nl=strchr(ids[k],'\n') ;
+		if (nl) *nl=0 ;
 	}
-	return false ;
+	ControlSurface *s=Surfaces::Find(ids[0],ids[1]) ;
+	if (s) Surfaces::SetActive(s) ;
+	return s!=0 ;
 }
 
 #else
