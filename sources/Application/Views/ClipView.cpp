@@ -1252,9 +1252,9 @@ void ClipView::OnFocus() {
 // trk2als: kit: vienes del instrumento (o el Launchpad eligió un pad o un
 // compás): el cursor, en la fila de ese pad y en ese compás
 void ClipView::applyKitFocus() {
-    if (viewData_->kitPitch_ >= 0 && viewData_->kitPitchCh_ == viewData_->songX_ && kit()) {
-        int b = kitBase();
-        if (viewData_->kitPitch_ >= b && viewData_->kitPitch_ < b + 16 && cursorPitch_ != viewData_->kitPitch_) {
+    if (viewData_->kitPitch_ >= 0 && viewData_->kitPitchCh_ == viewData_->songX_) {
+        int b = kit() ? kitBase() : 0, n = kit() ? 16 : MAX_PITCH + 1;   // (melódico: cualquier nota; viene del Launchpad)
+        if (viewData_->kitPitch_ >= b && viewData_->kitPitch_ < b + n && cursorPitch_ != viewData_->kitPitch_) {
             cursorPitch_ = viewData_->kitPitch_;
             keepVisible();
         }

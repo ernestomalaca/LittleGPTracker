@@ -23,6 +23,7 @@
 #include "Application/Instruments/InstrumentPresets.h"
 #include "UIController.h"
 #include "Application/Model/Mixer.h"
+#include "Application/Model/Scale.h"
 #include "Application/Instruments/Sticks.h"
 #include <math.h>
 #include "VuMeterUtil.h"
@@ -35,6 +36,7 @@
 #include "Application/Views/MidiCapture.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdarg.h>
 
 // trk2als: carga del audio (pico del último segundo) y su estimado en la
 // consola de referencia: CONSOLEFACTOR en config.xml (cuántas veces más lenta
@@ -3250,6 +3252,8 @@ static int lpSub_ = 0;    // en la Mixer: 0 volumen, 1 eco, 2 rev, 3 stop, 4 mut
 static int lpScreenView_ = VT_SONG;   // la pantalla que se ve (ver LaunchpadFollowView)
 static bool lpScreenOn();
 static SampleInstrument *lpKit(Project *project, int c);
+static int lpBarColor(Clip *clip, int b, bool shown, int play, int tr, int tg, int tb);
+static int lpDeg(Project *p, int pitch);
 static bool lpShift_ = false;      // User 2 sostenido: Shift (en todos los modos)
 static bool lpLeftHeld_ = false, lpRightHeld_ = false;   // Session: ◀ + clip = cortar; ▶ = pegar / duplicar
 static int lpDupSrc_ = -1;        // ▶ sostenido: el clip que se duplica (celda)
@@ -3873,7 +3877,7 @@ void SongView::LaunchpadTick() {
             int c = lpSeqTrack();
             int cell = lpSeqCell(c);
             unsigned char id = cell >= 0 ? viewData_->song_->data_[cell] : 0xFF;
-            if (id != 0xFF && lpKit(project, c) &&
+            if (id != 0xFF && lpCanSeq(c) &&
                 ((lpScreenView_ == VT_CLIP && viewData_->songX_ == c && viewData_->currentChain_ != id) || lpScreenView_ == VT_SONG))
                 lpShowScreen();
         }
@@ -3940,18 +3944,19 @@ static std::string lpModeText() {
  ************************************************************/
 
 static int lpTrack_ = -1;          // la pista del secuenciador (-1: la del cursor)
-static int lpPad_[SONG_CHANNEL_COUNT];    // el pad elegido (0..15) de cada pista
-static int lpPage_[SONG_CHANNEL_COUNT];   // el primer compás de los dos que se ven
-static int lpHeldNote_ = -1, lpHeldCh_ = -1;   // el pad que suena (se suelta al soltarlo)
+static int lpPad_[SONG_CHANNEL_COUNT];    // batería: el pad elegido (0..15) de cada pista
+static int lpPage_[SONG_CHANNEL_COUNT];   // el compás que se ve (batería: el primero de los dos)
+static int lpHalf_[SONG_CHANNEL_COUNT];   // melódico: la mitad del compás (0: pasos 1-8; 1: 9-16)
+static int lpMelBase_[SONG_CHANNEL_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1};   // melódico: el grado de la fila de abajo
+static int lpHeldNote_ = -1, lpHeldCh_ = -1;   // la nota que suena (se suelta al soltar el pad)
 static int lpVel_ = 100;           // la velocity de los pasos nuevos (▲ ▼ sin pasos sostenidos)
-struct LpStep { int step; bool wasOn; };
-static std::vector<LpStep> lpHeldSt_;   // pasos sostenidos (▲ ▼ velocity, ◀ ▶ nudge)
+struct LpStep { int step, pitch; bool wasOn; };
+static std::vector<LpStep> lpHeldSt_;   // pasos sostenidos (▲ ▼ velocity, ◀ ▶ nudge, otro paso = largo)
 static bool lpStepMod_ = false;    // se movió algo mientras se sostenían: no se borran al soltar
-static int lpBarHeld_ = -1;        // el compás sostenido (otro = loop del rango)
-static bool lpBarUsed_ = false;
+static int lpBarHeld_ = -1, lpBarKey_ = -1;   // el compás sostenido (y su pad) (otro = loop del rango)
 static int lpBarLast_ = -1;        // el último compás tocado (dos toques = loop solo ahí)
 static unsigned long lpBarT_ = 0;
-static const int LP_TRACKS = 6;    // los redondos: 6 pistas, Shift y Play
+static const int LP_TRACKS = 6;    // los redondos: 6 pistas, uno libre y Play
 static const int LP_PLAY = 19;
 
 static SampleInstrument *lpKit(Project *project, int c) {
@@ -3962,6 +3967,73 @@ static SampleInstrument *lpKit(Project *project, int c) {
     if (!in || in->GetType() != IT_SAMPLE) return 0;
     SampleInstrument *si = (SampleInstrument *)in;
     return si->IsKit() ? si : 0;
+}
+
+// el instrumento de una pista MIDI que no es kit (0: no hay, o es de audio)
+I_Instrument *SongView::lpMel(int c) {
+    Project *project = viewData_->project_;
+    if (c < 0 || !project->TrackExists(c) || isAudioColumn(c) || lpKit(project, c)) return 0;
+    int owner = project->GetTrackInstrument(c);
+    if (owner < 0) return 0;
+    if (lpMelBase_[c] < 0) {   // de entrada: donde están las notas del clip (si no, la raíz cerca del C2)
+        Clip *clip = lpSeqClip(c, 0);
+        int root = ((project->GetScaleRoot() % 12) + 12) % 12, rp = 48 + root;
+        if (clip && !clip->notes.empty()) {
+            int lo = 127;
+            for (size_t i = 0; i < clip->notes.size(); i++) if (clip->notes[i].pitch < lo) lo = clip->notes[i].pitch;
+            rp = lo - (((lo - root) % 12) + 12) % 12;   // la raíz en o debajo de la más grave
+        }
+        lpMelBase_[c] = lpDeg(project, rp < 0 ? 0 : rp);
+    }
+    return project->GetInstrumentBank()->GetInstrument(owner);
+}
+
+bool SongView::lpCanSeq(int c) {
+    return lpKit(viewData_->project_, c) || lpMel(c);
+}
+
+// la escala del proyecto: grados (como en el clip)
+static int lpDeg(Project *p, int pitch) {
+    int d = 0;
+    for (int q = 0; q < pitch; q++) if (InScale(p->GetScale(), p->GetScaleRoot(), q)) d++;
+    return d;
+}
+static int lpFromDeg(Project *p, int d) {
+    if (d < 0) return -1;
+    for (int q = 0; q <= 127; q++)
+        if (InScale(p->GetScale(), p->GetScaleRoot(), q)) { if (d == 0) return q; d--; }
+    return -1;
+}
+static int lpDegOct(Project *p) {
+    int n = 0;
+    for (int q = 0; q < 12; q++) if (InScale(p->GetScale(), p->GetScaleRoot(), q)) n++;
+    return n > 0 ? n : 12;
+}
+// trk2als: el aviso de abajo con lo que hizo el Launchpad ("Mute: Bajo")
+void SongView::lpSay(const char *fmt, ...) {
+    char b[80];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof(b), fmt, ap);
+    va_end(ap);
+    View::SetNotification(b);
+}
+
+static std::string noteNameShort(int pitch) {   // "C3" (C3 = 60)
+    static const char *n[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    if (pitch < 0) return "-";
+    char b[12];
+    snprintf(b, sizeof(b), "%s%d", n[pitch % 12], pitch / 12 - 2);
+    return b;
+}
+
+// melódico: la nota de la fila r (0 arriba .. 7 abajo); -1 = ninguna
+static int lpRowPitch(Project *p, int c, int r) {
+    if (lpMelBase_[c] < 0) {   // de entrada: la raíz cerca del C3, abajo
+        int root = p->GetScaleRoot();
+        lpMelBase_[c] = lpDeg(p, 48 + ((root % 12) + 12) % 12);
+    }
+    return lpFromDeg(p, lpMelBase_[c] + 7 - r);
 }
 
 int SongView::lpSeqTrack() {
@@ -3995,8 +4067,8 @@ Clip *SongView::lpSeqClip(int c, unsigned char *idOut) {
     return id != 0xFF ? &viewData_->song_->clips_->Get(id) : 0;
 }
 
-// las páginas que se ven arriba: las dos desde lpPage_, solo las que tiene el
-// clip; con el loop en un solo compás, una sola (la elegida)
+// batería: las páginas que se ven arriba: las dos desde lpPage_, solo las
+// que tiene el clip; con el loop en un solo compás, una sola (la elegida)
 static bool lpPageShown(Clip *clip, int p0, int page) {
     int pages = clip ? clip->pages : 1;
     if (page < p0 || page > p0 + 1 || page >= (pages > 0 ? pages : 1)) return false;
@@ -4011,6 +4083,28 @@ static int lpFindNote(Clip *clip, int step, int pitch) {
     return -1;
 }
 
+// la nota de esa altura que suena en ese paso (empiece ahí o antes)
+static int lpCoverNote(Clip *clip, int step, int pitch) {
+    if (!clip) return -1;
+    for (size_t i = 0; i < clip->notes.size(); i++) {
+        const ClipNote &n = clip->notes[i];
+        if (n.pitch == pitch && step >= n.start && step < n.start + n.len) return int(i);
+    }
+    return -1;
+}
+
+// los compases (batería: abajo a la derecha; melódico: con Shift, arriba)
+static int lpBarColor(Clip *clip, int b, bool shown, int play, int tr, int tg, int tb) {
+    int pages = clip ? clip->pages : 0;
+    int ls = 0, le = pages - 1;
+    if (clip && clip->loopStart >= 0) { ls = clip->loopStart; le = clip->loopEnd; }
+    int v = 0;
+    if (b < pages) v = (b >= ls && b <= le) ? lpRGB(tr, tg, tb) : lpRGB(int(tr * 0.15f), int(tg * 0.15f), int(tb * 0.15f));
+    if (shown) v = lpRGB(4, 63, 12);
+    if (play >= 0 && play / 16 == b) v = lpRGB(50, 50, 50);
+    return v;
+}
+
 void SongView::lpSeqLights(int *want) {
     Project *project = viewData_->project_;
     Player *player = Player::GetInstance();
@@ -4023,7 +4117,8 @@ void SongView::lpSeqLights(int *want) {
     }
     want[LP_PLAY] = player->IsRunning() ? lpRGB(4, 63, 12) : lpRGB(63, 4, 4);
     SampleInstrument *kit = lpKit(project, c);
-    if (!kit) return;   // (melódico: viene después)
+    I_Instrument *mel = kit ? 0 : lpMel(c);
+    if (!kit && !mel) return;
     int tci = project->GetTrackColor(c);
     int tr = trackColors[tci][0] / 4, tg = trackColors[tci][1] / 4, tb = trackColors[tci][2] / 4;
     int full = lpRGB(tr, tg, tb), dim = lpRGB(int(tr * 0.35f), int(tg * 0.35f), int(tb * 0.35f));
@@ -4031,12 +4126,41 @@ void SongView::lpSeqLights(int *want) {
     unsigned char id;
     Clip *clip = lpSeqClip(c, &id);
     int pages = clip ? clip->pages : 0;
-    int base = kit->KitBase(), pitch = base + lpPad_[c];
     int play = clip ? lpPlayStep(viewData_, c, id) : -1;
+    want[104] = want[105] = lpRGB(24, 24, 24);
+    if (mel) {   // melódico: filas = notas de la escala, columnas = 8 pasos
+        if (lpPage_[c] >= CLIP_MAX_PAGES) lpPage_[c] = CLIP_MAX_PAGES - 1;
+        int page = lpPage_[c], st0 = page * 16 + lpHalf_[c] * 8;
+        bool pageOk = page < (pages > 0 ? pages : 1);
+        int root = project->GetScaleRoot();
+
+        for (int r = 0; r < 8; r++) {
+            int pitch = lpRowPitch(project, c, r);
+            bool isRoot = pitch >= 0 && ((pitch - root) % 12 + 12) % 12 == 0;
+            for (int k = 0; k < 8; k++) {
+                int led = (8 - r) * 10 + (k + 1), st = st0 + k;
+                if (pitch < 0 || !pageOk) continue;
+                int v = isRoot ? dim : lpRGB(3, 3, 4);
+                int ni = lpFindNote(clip, st, pitch), ci = ni >= 0 ? ni : lpCoverNote(clip, st, pitch);
+                if (ni >= 0 && clip->notes[ni].off) v = lpRGB(5, 5, 7);
+                else if (ni >= 0) { int w = 14 + clip->notes[ni].vel * 49 / 127; v = lpRGB(w, w, w); }
+                else if (ci >= 0) v = clip->notes[ci].off ? lpRGB(3, 3, 4) : lpRGB(9, 9, 10);   // sigue sonando
+                if (st == play) v = (ci >= 0 && !clip->notes[ci].off) ? GREEN : lpRGB(4, 12, 6);
+                want[led] = v;
+            }
+        }
+        if (lpShift_) {   // Shift: arriba, los compases (1-8; y 9-16 en la segunda fila)
+            for (int b = 0; b < 16; b++) {
+                if (b >= 8 && pages <= 8) break;
+                want[(8 - b / 8) * 10 + (b % 8 + 1)] = lpBarColor(clip, b, b == page, play, tr, tg, tb);
+            }
+        }
+        want[106] = want[107] = lpRGB(24, 24, 24);
+        return;
+    }
+    int base = kit->KitBase(), pitch = base + lpPad_[c];
     if (lpPage_[c] >= CLIP_MAX_PAGES - 1) lpPage_[c] = CLIP_MAX_PAGES - 2;
     int p0 = lpPage_[c];
-    int ls = 0, le = pages - 1;   // el loop (sin loop: todo el clip)
-    if (clip && clip->loopStart >= 0) { ls = clip->loopStart; le = clip->loopEnd; }
     // arriba: los 32 pasos del pad elegido (blancos; más brillo, más velocity)
     for (int r = 0; r < 4; r++)
         for (int k = 0; k < 8; k++) {
@@ -4067,19 +4191,10 @@ void SongView::lpSeqLights(int *want) {
         if (pd == lpPad_[c]) v = muted ? lpRGB(63, 32, 0) : hit ? GREEN : lpRGB(50, 50, 50);
         want[led] = v;
     }
-    // abajo a la derecha: los compases (en el loop, más claros; los que se ven,
-    // verdes; el que suena, blanco)
-    for (int b = 0; b < 16; b++) {
-        int led = (4 - b / 4) * 10 + (b % 4 + 5);
-        int v = 0;
-        if (b < pages) v = (b >= ls && b <= le) ? full : lpRGB(int(tr * 0.15f), int(tg * 0.15f), int(tb * 0.15f));
-        if (lpPageShown(clip, p0, b)) v = GREEN;
-        if (play >= 0 && play / 16 == b) v = lpRGB(50, 50, 50);
-        want[led] = v;
-    }
-    // ▲ ▼ velocity; ◀ ▶ nudge (con pasos sostenidos)
-    want[104] = want[105] = lpRGB(24, 24, 24);
-    if (!lpHeldSt_.empty()) want[106] = want[107] = lpRGB(24, 24, 24);
+    // abajo a la derecha: los compases
+    for (int b = 0; b < 16; b++)
+        want[(4 - b / 4) * 10 + (b % 4 + 5)] = lpBarColor(clip, b, lpPageShown(clip, p0, b), play, tr, tg, tb);
+    if (!lpHeldSt_.empty()) want[106] = want[107] = lpRGB(24, 24, 24);   // ◀ ▶ nudge (con pasos sostenidos)
 }
 
 // antes de editar: la Session a la historia (Select+L)
@@ -4131,13 +4246,28 @@ static void lpPadOff() {
     lpHeldNote_ = lpHeldCh_ = -1;
 }
 
+// que suene una nota mientras se sostiene el pad (kit parado: el golpe entero)
+static void lpAudition(int c, I_Instrument *in, int note) {
+    Player *player = Player::GetInstance();
+    lpPadOff();
+    if (!in) return;
+    if (!player->IsRunning() && in->GetType() == IT_SAMPLE && ((SampleInstrument *)in)->IsKit()) {
+        player->PreviewNote(c, in, note);
+        return;
+    }
+    MixerService::GetInstance()->Lock();
+    player->LiveNoteOn(c, in, note, lpVel_);
+    MixerService::GetInstance()->Unlock();
+    lpHeldNote_ = note;
+    lpHeldCh_ = c;
+}
+
 // ▲ ▼ con pasos sostenidos: su velocity; sin: la de los pasos nuevos
 void SongView::lpSeqVelocity(int d) {
     int c = lpSeqTrack();
-    SampleInstrument *kit = lpKit(viewData_->project_, c);
     Clip *clip = lpSeqClip(c, 0);
     char m[48];
-    if (lpHeldSt_.empty() || !kit || !clip) {
+    if (lpHeldSt_.empty() || !clip) {
         lpVel_ += d;
         if (lpVel_ < 1) lpVel_ = 1;
         if (lpVel_ > 127) lpVel_ = 127;
@@ -4146,10 +4276,10 @@ void SongView::lpSeqVelocity(int d) {
         return;
     }
     lpHistory();
-    int pitch = kit->KitBase() + lpPad_[c], last = 0;
+    int last = 0;
     MixerService::GetInstance()->Lock();
     for (size_t k = 0; k < lpHeldSt_.size(); k++) {
-        int ni = lpFindNote(clip, lpHeldSt_[k].step, pitch);
+        int ni = lpFindNote(clip, lpHeldSt_[k].step, lpHeldSt_[k].pitch);
         if (ni < 0) continue;
         int v = clip->notes[ni].vel + d;
         clip->notes[ni].vel = last = v < 1 ? 1 : v > 127 ? 127 : v;
@@ -4164,17 +4294,12 @@ void SongView::lpSeqVelocity(int d) {
 // ◀ ▶ con pasos sostenidos: nudge (1/24 de paso); se quedan en su paso
 void SongView::lpSeqNudge(int d) {
     int c = lpSeqTrack();
-    SampleInstrument *kit = lpKit(viewData_->project_, c);
     Clip *clip = lpSeqClip(c, 0);
-    if (lpHeldSt_.empty() || !kit || !clip) {
-        View::SetNotification("Nudge: mantén uno o varios pasos y usa ◀ ▶");
-        return;
-    }
     lpHistory();
-    int pitch = kit->KitBase() + lpPad_[c], last = 0;
+    int last = 0;
     MixerService::GetInstance()->Lock();
-    for (size_t k = 0; k < lpHeldSt_.size(); k++) {
-        int ni = lpFindNote(clip, lpHeldSt_[k].step, pitch);
+    for (size_t k = 0; k < lpHeldSt_.size() && clip; k++) {
+        int ni = lpFindNote(clip, lpHeldSt_[k].step, lpHeldSt_[k].pitch);
         if (ni < 0) continue;
         int t = clip->notes[ni].tick + d;
         clip->notes[ni].tick = last = t < 0 ? 0 : t > CLIP_TICKS - 1 ? CLIP_TICKS - 1 : t;
@@ -4186,6 +4311,51 @@ void SongView::lpSeqNudge(int d) {
     if (last == 0) snprintf(m, sizeof(m), "Nudge: en la rejilla");
     else snprintf(m, sizeof(m), "Nudge +%d/24 de paso", last);
     View::SetNotification(m);
+}
+
+// ▲ ▼ ◀ ▶ en el secuenciador (Shift + ◀ ▶ deshace / rehace, aparte)
+void SongView::lpSeqArrow(int d1) {
+    int c = lpSeqTrack();
+    Project *project = viewData_->project_;
+    bool mel = lpMel(c) != 0;
+    if (d1 == 104 || d1 == 105) {
+        if (lpShift_ && mel) {   // Shift + ▲ ▼: octava
+            int n = lpDegOct(project), b = lpMelBase_[c] + (d1 == 104 ? n : -n);
+            if (lpFromDeg(project, b) >= 0 && lpFromDeg(project, b + 7) >= 0) lpMelBase_[c] = b;
+            char m[40];
+            snprintf(m, sizeof(m), "Octava: desde %s", noteNameShort(lpRowPitch(project, c, 7)).c_str());
+            View::SetNotification(m);
+            lpScreenFocus(c);
+        } else lpSeqVelocity(d1 == 104 ? 8 : -8);
+        return;
+    }
+    if (!lpHeldSt_.empty()) { lpSeqNudge(d1 == 106 ? -1 : 1); return; }
+    if (!mel) {
+        View::SetNotification("Nudge: mantén uno o varios pasos y usa ◀ ▶");
+        return;
+    }
+    // melódico sin nada sostenido: los otros 8 pasos
+    Clip *clip = lpSeqClip(c, 0);
+    int pages = clip ? clip->pages : 1;
+    int idx = lpPage_[c] * 2 + lpHalf_[c] + (d1 == 106 ? -1 : 1);
+    if (idx < 0 || idx >= (pages > 0 ? pages : 1) * 2) return;
+    lpPage_[c] = idx / 2;
+    lpHalf_[c] = idx % 2;
+    lpSay("Pasos %d a %d, compás %d", lpHalf_[c] * 8 + 1, lpHalf_[c] * 8 + 8, lpPage_[c] + 1);
+    lpScreenFocus(c);
+}
+
+// la pantalla (el clip) sigue lo que se ve en el secuenciador
+void SongView::lpScreenFocus(int c) {
+    if (lpScreenView_ != VT_CLIP || viewData_->songX_ != c) return;
+    viewData_->kitPitchCh_ = c;
+    if (lpMel(c)) {
+        viewData_->kitPitch_ = lpRowPitch(viewData_->project_, c, 4);
+        viewData_->kitStep_ = lpPage_[c] * 16 + lpHalf_[c] * 8;
+    } else if (SampleInstrument *kit = lpKit(viewData_->project_, c)) {
+        viewData_->kitPitch_ = kit->KitBase() + lpPad_[c];
+        viewData_->kitStep_ = lpPage_[c] * 16;
+    }
 }
 
 // "LP + pantalla" (Proyecto > Tempo y MIDI; config.xml LPSCREEN): el
@@ -4202,10 +4372,9 @@ void SongView::lpShowScreen() {
     ViewType vt = lpMode_ == 1 ? VT_MIXER : VT_SONG;
     if (lpMode_ == 2) {
         int c = lpSeqTrack();
-        SampleInstrument *kit = lpKit(viewData_->project_, c);
         int cell = lpSeqCell(c);
         unsigned char id = cell >= 0 ? viewData_->song_->data_[cell] : 0xFF;
-        if (kit && id != 0xFF) {
+        if (lpCanSeq(c) && id != 0xFF) {
             int row = cell / SONG_CHANNEL_COUNT, rows = View::songRowCount_;
             viewData_->songX_ = c;
             if (row < viewData_->songOffset_ || row >= viewData_->songOffset_ + rows) viewData_->songOffset_ = row;
@@ -4213,9 +4382,10 @@ void SongView::lpShowScreen() {
             clampRows();
             viewData_->currentChain_ = id;
             viewData_->chainRow_ = 0;
-            viewData_->kitPitch_ = kit->KitBase() + lpPad_[c];
-            viewData_->kitPitchCh_ = c;
-            viewData_->kitStep_ = lpPage_[c] * 16;
+            int keep = lpScreenView_;
+            lpScreenView_ = VT_CLIP;   // (para que lpScreenFocus ponga el cursor)
+            lpScreenFocus(c);
+            lpScreenView_ = keep;
             vt = VT_CLIP;
         }
     }
@@ -4226,14 +4396,14 @@ void SongView::lpShowScreen() {
 }
 
 // la pantalla cambió: el Launchpad se va al modo que le toca (la Session,
-// la Mixer, o el secuenciador en un clip de kit)
+// la Mixer, o el secuenciador en un clip MIDI)
 void SongView::LaunchpadFollowView(ViewType vt) {
     lpScreenView_ = vt;
     if (!lpScreenOn() || lpSurf_ <= 0 || !viewData_ || !viewData_->project_) return;
     int m = lpMode_;
     if (vt == VT_SONG) m = 0;
     else if (vt == VT_MIXER) m = 1;
-    else if (vt == VT_CLIP && lpKit(viewData_->project_, viewData_->songX_)) {
+    else if (vt == VT_CLIP && lpCanSeq(viewData_->songX_)) {
         m = 2;
         lpTrack_ = viewData_->songX_;
     }
@@ -4243,16 +4413,159 @@ void SongView::LaunchpadFollowView(ViewType vt) {
     }
 }
 
+// un compás: un toque = verlo; dos toques = loop solo ahí (otra vez: sin
+// loop); sostener uno y tocar otro = loop del rango; uno apagado alarga el clip
+void SongView::lpBarPress(int c, int b, int key, bool mel) {
+    unsigned long now = System::GetInstance()->GetClock();
+    Clip *clip = lpSeqClip(c, 0);
+    int pages = clip ? clip->pages : 0;
+    if (lpBarHeld_ >= 0 && lpBarHeld_ != b) {   // el rango
+        int a = lpBarHeld_ < b ? lpBarHeld_ : b, z = lpBarHeld_ < b ? b : lpBarHeld_;
+        lpHistory();
+        clip = lpSeqMake(c, z + 1);
+        if (clip) {
+            MixerService::GetInstance()->Lock();
+            clip->loopStart = a;
+            clip->loopEnd = z;
+            MixerService::GetInstance()->Unlock();
+            lpPage_[c] = a;
+            lpHalf_[c] = 0;
+            char m[40];
+            snprintf(m, sizeof(m), "Loop: compases %d a %d", a + 1, z + 1);
+            View::SetNotification(m);
+        }
+        lpHistoryDone();
+        lpBarLast_ = -1;
+        return;
+    }
+    lpBarHeld_ = b;
+    lpBarKey_ = key;
+    if (b == lpBarLast_ && now - lpBarT_ < 400 && b < pages) {   // dos toques
+        lpBarLast_ = -1;
+        lpHistory();
+        MixerService::GetInstance()->Lock();
+        bool only = clip->loopStart == b && clip->loopEnd == b;
+        clip->loopStart = only ? -1 : b;
+        clip->loopEnd = only ? -1 : b;
+        MixerService::GetInstance()->Unlock();
+        lpPage_[c] = (only && !mel) ? (b & ~1) : b;   // solo ese compás
+        lpHalf_[c] = 0;
+        char m[40];
+        if (only) snprintf(m, sizeof(m), "Loop apagado: suena todo el clip");
+        else snprintf(m, sizeof(m), "Loop: solo el compás %d", b + 1);
+        View::SetNotification(m);
+        lpHistoryDone();
+        return;
+    }
+    lpBarLast_ = b;
+    lpBarT_ = now;
+    if (b >= pages && b > 0) {   // uno apagado: el clip se alarga hasta ahí
+        lpHistory();
+        lpSeqMake(c, b + 1);
+        lpHistoryDone();
+    }
+    clip = lpSeqClip(c, 0);
+    if (mel) lpPage_[c] = b;
+    else lpPage_[c] = (clip && clip->loopStart >= 0 && clip->loopStart == clip->loopEnd) ? b : (b & ~1);
+    lpHalf_[c] = 0;
+    if (b >= pages && b > 0) lpSay("El clip ahora mide %d compases", b + 1);
+    else lpSay("Compás %d", b + 1);
+    lpScreenFocus(c);
+    isDirty_ = true;
+}
+
+// un paso (de ese pitch): pintar, sostener; con Shift: desactivar
+bool SongView::lpStepPress(int c, int st, int pitch, I_Instrument *in, bool mel) {
+    Clip *clip = lpSeqClip(c, 0);
+    int ni = lpFindNote(clip, st, pitch);
+    int ci = (ni < 0 && mel) ? lpCoverNote(clip, st, pitch) : ni;
+    if (lpShift_) {   // Shift + paso: desactivar / activar la nota
+        if (ci < 0) return true;
+        lpHistory();
+        MixerService::GetInstance()->Lock();
+        clip->notes[ci].off = !clip->notes[ci].off;
+        MixerService::GetInstance()->Unlock();
+        View::SetNotification(clip->notes[ci].off ? "Nota desactivada (no suena)" : "Nota activada");
+        lpHistoryDone();
+        return true;
+    }
+    if (mel && clip) {   // otra nota sostenida en la misma fila, antes: su largo llega hasta aquí
+        for (size_t k = 0; k < lpHeldSt_.size(); k++) {
+            const LpStep &h = lpHeldSt_[k];
+            if (h.pitch != pitch || st <= h.step) continue;
+            int hi = lpFindNote(clip, h.step, pitch);
+            if (hi < 0) continue;
+            int len = st - h.step + 1;
+            for (size_t i = 0; i < clip->notes.size(); i++)   // (sin encimarse con la siguiente)
+                if (clip->notes[i].pitch == pitch && clip->notes[i].start > h.step && clip->notes[i].start - h.step < len)
+                    len = clip->notes[i].start - h.step;
+            if (h.step + len > clip->Steps()) len = clip->Steps() - h.step;
+            lpHistory();
+            MixerService::GetInstance()->Lock();
+            clip->notes[hi].len = len < 1 ? 1 : len;
+            MixerService::GetInstance()->Unlock();
+            lpStepMod_ = true;
+            char m[32];
+            snprintf(m, sizeof(m), "Largo: %d paso%s", len, len == 1 ? "" : "s");
+            View::SetNotification(m);
+            lpHistoryDone();
+            return true;
+        }
+    }
+    if (ni >= 0) {   // ya está: se quita al soltar (si no se movió nada)
+        LpStep h = {st, pitch, true};
+        lpHeldSt_.push_back(h);
+        if (lpHeldSt_.size() == 1) lpStepMod_ = false;
+        lpAudition(c, in, pitch);
+        return true;
+    }
+    if (ci >= 0) {   // en medio de una nota: se sostiene esa (no se borra)
+        LpStep h = {clip->notes[ci].start, pitch, false};
+        lpHeldSt_.push_back(h);
+        if (lpHeldSt_.size() == 1) lpStepMod_ = false;
+        return true;
+    }
+    int busy = 0;
+    if (clip)
+        for (size_t i = 0; i < clip->notes.size(); i++)
+            if (st >= clip->notes[i].start && st < clip->notes[i].start + clip->notes[i].len) busy++;
+    if (busy >= VOICE_COUNT) {
+        View::SetNotification("Máximo 4 notas a la vez");
+        return true;
+    }
+    lpHistory();
+    clip = lpSeqMake(c, st / 16 + 1);
+    if (!clip) { lpHistoryDone(); return true; }
+    ClipNote n;
+    n.start = st;
+    n.pitch = pitch;
+    n.vel = lpVel_;
+    MixerService::GetInstance()->Lock();
+    size_t at = 0;
+    while (at < clip->notes.size() && clip->notes[at].start <= st) at++;
+    clip->notes.insert(clip->notes.begin() + at, n);
+    MixerService::GetInstance()->Unlock();
+    lpHistoryDone();
+    if (mel) lpSay("%s en el paso %d (compás %d)", noteNameShort(pitch).c_str(), st % 16 + 1, st / 16 + 1);
+    else lpSay("Golpe en el paso %d (compás %d)", st % 16 + 1, st / 16 + 1);
+    LpStep h = {st, pitch, false};
+    lpHeldSt_.push_back(h);
+    if (lpHeldSt_.size() == 1) lpStepMod_ = false;
+    if (mel) lpAudition(c, in, pitch);
+    return true;
+}
+
 bool SongView::lpSeqPress(int r, int col) {
     Project *project = viewData_->project_;
     Player *player = Player::GetInstance();
     if (col == 9) {
-        if (r == 6) return true;   // (libre: Shift ahora es User 2)
+        if (r == 6) return true;   // (libre)
         if (r == 7) {   // Play / Stop: como Start en el clip (sin nada lanzado, suena este clip)
             int c = lpSeqTrack();
             int cell = lpSeqCell(c);
             if (cell >= 0 && viewData_->song_->data_[cell] != 0xFF) player->EditorStart(c, cell / SONG_CHANNEL_COUNT);
             else player->Transport();
+            lpSay(player->IsRunning() ? "Play" : "Stop");
             isDirty_ = true;
             return true;
         }
@@ -4262,57 +4575,31 @@ bool SongView::lpSeqPress(int r, int col) {
         lpHeldSt_.clear();
         lpShowScreen();
         char m[48];
-        snprintf(m, sizeof(m), lpKit(project, t) ? "Launchpad: secuenciador, pista %d" : "Launchpad: pista %d (melódico viene después)", t + 1);
+        snprintf(m, sizeof(m), lpKit(project, t) ? "Launchpad: batería, pista %d" : lpMel(t) ? "Launchpad: melódico, pista %d" : "Launchpad: pista %d (sin instrumento)", t + 1);
         View::SetNotification(m);
         isDirty_ = true;
         return true;
     }
     int c = lpSeqTrack();
+    int k = col - 1;
+    if (I_Instrument *mel = lpMel(c)) {   // melódico
+        Clip *clip = lpSeqClip(c, 0);
+        int pages = clip ? clip->pages : 0;
+        if (lpShift_ && (r == 0 || (r == 1 && pages > 8))) {   // Shift: arriba, los compases
+            lpBarPress(c, r * 8 + k, r * 10 + col, true);
+            return true;
+        }
+        int pitch = lpRowPitch(project, c, r);
+        int page = lpPage_[c];
+        if (pitch < 0 || page >= (pages > 0 ? pages : 1)) return true;
+        return lpStepPress(c, page * 16 + lpHalf_[c] * 8 + k, pitch, mel, true);
+    }
     SampleInstrument *kit = lpKit(project, c);
     if (!kit) return false;
-    int k = col - 1;
     if (r < 4) {   // un paso
         int st = lpPage_[c] * 16 + r * 8 + k;
-        int pitch = kit->KitBase() + lpPad_[c];
-        Clip *clip = lpSeqClip(c, 0);
-        if (!lpPageShown(clip, lpPage_[c], st / 16)) return true;   // (apagado: nada)
-        int ni = lpFindNote(clip, st, pitch);
-        if (lpShift_) {   // Shift + paso: desactivar / activar la nota
-            if (ni < 0) return true;
-            lpHistory();
-            MixerService::GetInstance()->Lock();
-            clip->notes[ni].off = !clip->notes[ni].off;
-            MixerService::GetInstance()->Unlock();
-            View::SetNotification(clip->notes[ni].off ? "Nota desactivada (no suena)" : "Nota activada");
-            lpHistoryDone();
-            return true;
-        }
-        LpStep h = {st, ni >= 0};
-        lpHeldSt_.push_back(h);
-        if (lpHeldSt_.size() == 1) lpStepMod_ = false;
-        if (ni >= 0) return true;   // ya está: se quita al soltar (si no se movió nada)
-        int busy = 0;
-        if (clip)
-            for (size_t i = 0; i < clip->notes.size(); i++)
-                if (st >= clip->notes[i].start && st < clip->notes[i].start + clip->notes[i].len) busy++;
-        if (busy >= VOICE_COUNT) {
-            View::SetNotification("Máximo 4 notas a la vez");
-            return true;
-        }
-        lpHistory();
-        clip = lpSeqMake(c, st / 16 + 1);
-        if (!clip) { lpHistoryDone(); return true; }
-        ClipNote n;
-        n.start = st;
-        n.pitch = pitch;
-        n.vel = lpVel_;
-        MixerService::GetInstance()->Lock();
-        size_t at = 0;
-        while (at < clip->notes.size() && clip->notes[at].start <= st) at++;
-        clip->notes.insert(clip->notes.begin() + at, n);
-        MixerService::GetInstance()->Unlock();
-        lpHistoryDone();
-        return true;
+        if (!lpPageShown(lpSeqClip(c, 0), lpPage_[c], st / 16)) return true;   // (apagado: nada)
+        return lpStepPress(c, st, kit->KitBase() + lpPad_[c], kit, false);
     }
     if (k < 4) {   // un pad: se elige y suena (Shift: se silencia)
         int pd = (7 - r) * 4 + k;
@@ -4329,113 +4616,56 @@ bool SongView::lpSeqPress(int r, int col) {
         }
         lpPad_[c] = pd;
         lpHeldSt_.clear();
-        if (lpScreenView_ == VT_CLIP && viewData_->songX_ == c) {   // la pantalla: el cursor en ese pad
-            viewData_->kitPitch_ = note;
-            viewData_->kitPitchCh_ = c;
+        {
+            std::string pn = kit->PadName(note);
+            lpSay("Pad %d: %s", pd + 1, pn.empty() ? "(vacío)" : pn.c_str());
         }
-        lpPadOff();
-        if (!player->IsRunning()) player->PreviewNote(c, kit, note);
-        else {
-            MixerService::GetInstance()->Lock();
-            player->LiveNoteOn(c, kit, note, lpVel_);
-            MixerService::GetInstance()->Unlock();
-            lpHeldNote_ = note;
-            lpHeldCh_ = c;
-        }
+        lpScreenFocus(c);
+        lpAudition(c, kit, note);
         isDirty_ = true;
         return true;
     }
-    // un compás: un toque = verlo (con el que sigue); dos toques = loop solo
-    // ahí (otra vez: sin loop); sostener uno y tocar otro = loop del rango
-    int b = (r - 4) * 4 + (k - 4);
-    unsigned long now = System::GetInstance()->GetClock();
-    unsigned char id;
-    Clip *clip = lpSeqClip(c, &id);
-    int pages = clip ? clip->pages : 0;
-    if (lpBarHeld_ >= 0 && lpBarHeld_ != b) {   // el rango
-        int a = lpBarHeld_ < b ? lpBarHeld_ : b, z = lpBarHeld_ < b ? b : lpBarHeld_;
-        lpHistory();
-        clip = lpSeqMake(c, z + 1);
-        if (clip) {
-            MixerService::GetInstance()->Lock();
-            clip->loopStart = a;
-            clip->loopEnd = z;
-            MixerService::GetInstance()->Unlock();
-            lpPage_[c] = a;
-            char m[40];
-            snprintf(m, sizeof(m), "Loop: compases %d a %d", a + 1, z + 1);
-            View::SetNotification(m);
-        }
-        lpHistoryDone();
-        lpBarUsed_ = true;
-        lpBarLast_ = -1;
-        return true;
-    }
-    lpBarHeld_ = b;
-    lpBarUsed_ = false;
-    if (b == lpBarLast_ && now - lpBarT_ < 400 && b < pages) {   // dos toques
-        lpBarLast_ = -1;
-        lpHistory();
-        MixerService::GetInstance()->Lock();
-        bool only = clip->loopStart == b && clip->loopEnd == b;
-        clip->loopStart = only ? -1 : b;
-        clip->loopEnd = only ? -1 : b;
-        MixerService::GetInstance()->Unlock();
-        lpPage_[c] = only ? (b & ~1) : b;   // solo ese compás arriba
-        char m[40];
-        if (only) snprintf(m, sizeof(m), "Loop apagado: suena todo el clip");
-        else snprintf(m, sizeof(m), "Loop: solo el compás %d", b + 1);
-        View::SetNotification(m);
-        lpHistoryDone();
-        return true;
-    }
-    lpBarLast_ = b;
-    lpBarT_ = now;
-    if (b >= pages && b > 0) {   // uno apagado: el clip se alarga hasta ahí
-        lpHistory();
-        lpSeqMake(c, b + 1);
-        lpHistoryDone();
-    }
-    clip = lpSeqClip(c, 0);
-    lpPage_[c] = (clip && clip->loopStart >= 0 && clip->loopStart == clip->loopEnd) ? b : (b & ~1);
-    if (lpScreenView_ == VT_CLIP && viewData_->songX_ == c) viewData_->kitStep_ = b * 16;   // la pantalla, en ese compás
-    isDirty_ = true;
+    lpBarPress(c, (r - 4) * 4 + (k - 4), r * 10 + col, false);
     return true;
 }
 
-// soltar en el secuenciador: Shift, pasos (el que ya estaba se quita si no
-// se le movió nada), compases
+// soltar en el secuenciador: pasos (el que ya estaba se quita si no se le
+// movió nada), compases
 void SongView::lpSeqRelease(int r, int col) {
     if (col == 9) return;
+    if (r * 10 + col == lpBarKey_) { lpBarHeld_ = -1; lpBarKey_ = -1; return; }
     int c = lpSeqTrack();
     int k = col - 1;
-    if (r < 4) {
-        int st = lpPage_[c] * 16 + r * 8 + k;
-        for (size_t i = 0; i < lpHeldSt_.size(); i++) {
-            if (lpHeldSt_[i].step != st) continue;
-            bool remove = lpHeldSt_[i].wasOn && !lpStepMod_;
-            lpHeldSt_.erase(lpHeldSt_.begin() + i);
-            if (remove) {
-                SampleInstrument *kit = lpKit(viewData_->project_, c);
-                Clip *clip = lpSeqClip(c, 0);
-                int ni = kit ? lpFindNote(clip, st, kit->KitBase() + lpPad_[c]) : -1;
-                if (ni >= 0) {
-                    lpHistory();
-                    MixerService::GetInstance()->Lock();
-                    clip->notes.erase(clip->notes.begin() + ni);
-                    MixerService::GetInstance()->Unlock();
-                    lpHistoryDone();
-                }
+    int st = -1, pitch = -1;
+    if (lpMel(c)) {
+        pitch = lpRowPitch(viewData_->project_, c, r);
+        st = lpPage_[c] * 16 + lpHalf_[c] * 8 + k;
+    } else if (SampleInstrument *kit = lpKit(viewData_->project_, c)) {
+        if (r >= 4) return;
+        pitch = kit->KitBase() + lpPad_[c];
+        st = lpPage_[c] * 16 + r * 8 + k;
+    } else return;
+    Clip *clip = lpSeqClip(c, 0);
+    for (size_t i = 0; i < lpHeldSt_.size(); i++) {
+        const LpStep &h = lpHeldSt_[i];
+        bool mine = h.pitch == pitch && (h.step == st || (!h.wasOn && lpCoverNote(clip, st, pitch) >= 0 && lpCoverNote(clip, st, pitch) == lpFindNote(clip, h.step, pitch)));
+        if (!mine) continue;
+        bool remove = h.wasOn && !lpStepMod_ && h.step == st;
+        lpHeldSt_.erase(lpHeldSt_.begin() + i);
+        if (remove) {
+            int ni = lpFindNote(clip, st, pitch);
+            if (ni >= 0) {
+                lpHistory();
+                MixerService::GetInstance()->Lock();
+                clip->notes.erase(clip->notes.begin() + ni);
+                MixerService::GetInstance()->Unlock();
+                lpHistoryDone();
+                lpSay("Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1);
             }
-            break;
         }
-        if (lpHeldSt_.empty()) lpStepMod_ = false;
-        return;
+        break;
     }
-    if (k >= 4) {
-        int b = (r - 4) * 4 + (k - 4);
-        if (b == lpBarHeld_) lpBarHeld_ = -1;
-    }
+    if (lpHeldSt_.empty()) lpStepMod_ = false;
 }
 
 bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2) {
@@ -4482,16 +4712,14 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     Player *player = Player::GetInstance();
     int offset = viewData_->songOffset_;
     bool mixer = (lpMode_ == 1);
-    bool faders = mixer && lpSub_ != 1;
     if (hi == 0xB0) {   // los de arriba
         if (d1 == 110) {   // User 2: Shift (mientras se sostiene)
             lpShift_ = true;
         } else if (lpShift_ && (d1 == 106 || d1 == 107)) {   // Shift + ◀ ▶: deshacer / rehacer
             lpHeldSt_.clear();
             Undo(d1 == 107);
-        } else if (d1 >= 104 && d1 <= 107 && lpMode_ == 2) {   // ▲ ▼ velocity; ◀ ▶ nudge
-            if (d1 == 104 || d1 == 105) lpSeqVelocity(d1 == 104 ? 8 : -8);
-            else lpSeqNudge(d1 == 106 ? -1 : 1);
+        } else if (d1 >= 104 && d1 <= 107 && lpMode_ == 2) {   // ▲ ▼ velocity (Shift: octava); ◀ ▶ nudge / pasos
+            lpSeqArrow(d1);
         } else if ((d1 == 106 || d1 == 107) && lpMode_ == 0) {   // se sostienen (ver los clips)
             if (d1 == 106) lpLeftHeld_ = true;
             else { lpRightHeld_ = true; lpDupSrc_ = -1; }
@@ -4508,6 +4736,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
                 viewData_->songOffset_ = o;
                 viewData_->songY_ = abs - o;
                 clampRows();
+                lpSay("Escenas %d a %d", o + 1, o + 8);
             }
         } else if ((d1 == 108 && lpMode_ != 0) || (d1 == 111 && lpMode_ != 1) || (d1 == 109 && lpMode_ != 2)) {
             LpHold h = {1000 + d1, lpMode_, now, false};
@@ -4546,6 +4775,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             int h = (col - 1) / 4, pd = r * 4 + (col - 1) % 4;
             lpXYHeld_[h].push_back(pd);
             lpXYApply(h);
+            lpSay("Palanca %s: X %+d  Y %+d", h ? "derecha" : "izquierda", int(chanchoStick[2 * h] * 100), int(chanchoStick[2 * h + 1] * 100));
             isDirty_ = true;
             return true;
         }
@@ -4555,14 +4785,24 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             int l = 4 - r;
             if (l == 1 && lpLevel(lpSub_, c) == 1) l = 0;
             lpSetLevel(lpSub_, c, l);
+            if (lpSub_ == 0) {
+                if (l == 0) lpSay("Volumen %s: apagado", project->GetTrackName(c));
+                else lpSay("Volumen %s: %d dB", project->GetTrackName(c), int(lpDb_[l]));
+            } else lpSay("%s %s: %d %%", lpSub_ == 2 ? "Eco" : "Rev", project->GetTrackName(c), l * 25);
             isDirty_ = true;
             return true;
         }
         // abajo: stop, mute, solo, rec arm de la pista
-        if (r == 4) player->StopTrack(c);
-        else if (r == 5) UIController::GetInstance()->ToggleMute(c, c);
-        else if (r == 6) lpSolo(c);
-        else {   // rec arm: la pista del cursor (la que toca el controlador)
+        if (r == 4) {
+            player->StopTrack(c);
+            lpSay("Stop: %s", project->GetTrackName(c));
+        } else if (r == 5) {
+            UIController::GetInstance()->ToggleMute(c, c);
+            lpSay(player->IsChannelMuted(c) ? "Mute: %s" : "Suena: %s", project->GetTrackName(c));
+        } else if (r == 6) {
+            lpSolo(c);
+            lpSay(soloed_[c] ? "Solo: %s" : "Solo quitado", project->GetTrackName(c));
+        } else {   // rec arm: la pista del cursor (la que toca el controlador)
             if (lpArm_ && viewData_->songX_ == c) lpArm_ = false;
             else {
                 lpArm_ = true;
@@ -4570,7 +4810,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
                 viewData_->songX_ = c;
             }
             char m[40];
-            snprintf(m, sizeof(m), lpArm_ ? "Launchpad: pista %d armada" : "Launchpad: pista %d desarmada", c + 1);
+            snprintf(m, sizeof(m), lpArm_ ? "Rec arm: %s" : "Desarmada: %s", project->GetTrackName(c));
             SetNotification(m);
         }
         isDirty_ = true;
@@ -4582,6 +4822,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         viewData_->chainRow_ = 0;
         player->LaunchScene(row);
         sceneLaunched();
+        lpSay("Escena %d", row + 1);
         isDirty_ = true;
         return true;
     }
@@ -4644,8 +4885,16 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             return true;
         }
     }
-    if (viewData_->song_->data_[ci] != 0xFF) player->LaunchClip(c, row);
-    else if (!viewData_->song_->noStop_[ci]) player->StopTrack(c, row);
+    unsigned char cd = viewData_->song_->data_[ci];
+    if (cd != 0xFF) {
+        player->LaunchClip(c, row);
+        const std::string &nm = viewData_->song_->GetClipName(cd);
+        if (nm.empty()) lpSay("Lanza el clip %02X en %s", cd, project->GetTrackName(c));
+        else lpSay("Lanza %s en %s", nm.c_str(), project->GetTrackName(c));
+    } else if (!viewData_->song_->noStop_[ci]) {
+        player->StopTrack(c, row);
+        lpSay("Stop: %s", project->GetTrackName(c));
+    }
     isDirty_ = true;
     return true;
 }

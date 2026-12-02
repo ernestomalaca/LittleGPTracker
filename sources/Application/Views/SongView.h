@@ -158,6 +158,13 @@ public:
     Clip *lpSeqMake(int c, int pagesAtLeast);
     void lpSeqVelocity(int d);
     void lpSeqNudge(int d);
+    void lpSeqArrow(int d1);
+    void lpScreenFocus(int c);
+    void lpBarPress(int c, int b, int key, bool mel);
+    bool lpStepPress(int c, int st, int pitch, I_Instrument *in, bool mel);
+    I_Instrument *lpMel(int c);
+    bool lpCanSeq(int c);
+    void lpSay(const char *fmt, ...);
     void lpHistory();
     void lpHistoryDone();
 private:
