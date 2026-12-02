@@ -69,9 +69,16 @@ enum { L_CLIPS, L_SCENES, L_TRACKS, L_KIT, L_KEYS, L_STEP, L_MIXER, L_BARS, L_SH
  el hilo: abre el aparato, lee sus reportes y los deja en la cola
  ************************************************************/
 enum { EV_BTN, EV_ENC, EV_STRIP, EV_PADON, EV_PADOFF, EV_REPEAT, EV_CONN } ;
-struct MkEv { int type, a, b ; } ;
+struct MkEv { int type, a, b ; unsigned long t ; } ;
 
 static pthread_mutex_t mkMx = PTHREAD_MUTEX_INITIALIZER ;
+// escribir al aparato tarda (USB: varios ms por reporte): lo hace otro hilo,
+// con su propio candado, para que ni los pads ni el hilo principal esperen
+static pthread_mutex_t mkIoMx = PTHREAD_MUTEX_INITIALIZER ;    // el fd mientras se escribe o se cierra
+static pthread_mutex_t mkOutMx = PTHREAD_MUTEX_INITIALIZER ;   // lo pendiente de mandar
+static pthread_cond_t mkOutCv = PTHREAD_COND_INITIALIZER ;
+static unsigned char mkOutLed[81], mkOutScr[2][265] ;
+static bool mkOutLedPend = false, mkOutScrPend = false ;
 static int mkFd = -1, mkOutFd = -1 ;   // el aparato (o la fifo de prueba) y, en prueba, adónde va lo que sale
 static bool mkTest = false ;
 static std::deque<MkEv> mkQ ;
@@ -93,7 +100,7 @@ static void mkWake() {
 
 // (con mkMx tomado)
 static void mkPushLocked(int type, int a, int b) {
-	if (mkQ.size() < 512) { MkEv e = {type, a, b} ; mkQ.push_back(e) ; }
+	if (mkQ.size() < 512) { MkEv e = {type, a, b, System::GetInstance()->GetClock()} ; mkQ.push_back(e) ; }
 	if (!mkTold) { mkTold = true ; mkWake() ; }
 }
 
@@ -172,8 +179,10 @@ static void mkParse(const unsigned char *b, int n) {
 }
 
 static void mkCloseLocked() {
+	pthread_mutex_lock(&mkIoMx) ;
 	if (mkFd >= 0) close(mkFd) ;
 	mkFd = -1 ;
+	pthread_mutex_unlock(&mkIoMx) ;
 	memset(mkBtnPrev, 0, sizeof(mkBtnPrev)) ;
 	memset(mkPadDownT, 0, sizeof(mkPadDownT)) ;
 	mkEncPrev = -1 ;
@@ -207,8 +216,10 @@ static void *mkThread(void *) {
 			}
 			lastWhy = "" ;
 			pthread_mutex_lock(&mkMx) ;
+			pthread_mutex_lock(&mkIoMx) ;
 			mkFd = fd ;
 			mkTest = tin != 0 ;
+			pthread_mutex_unlock(&mkIoMx) ;
 			mkPushLocked(EV_CONN, 1, 0) ;
 			pthread_mutex_unlock(&mkMx) ;
 		}
@@ -252,14 +263,47 @@ static void *mkThread(void *) {
 	return 0 ;
 }
 
-static void mkWrite(const unsigned char *b, int n) {
-	pthread_mutex_lock(&mkMx) ;
+static void mkWriteIo(const unsigned char *b, int n) {
+	pthread_mutex_lock(&mkIoMx) ;
 	int fd = mkTest ? mkOutFd : mkFd ;
 	if (fd >= 0) {
 		int w = write(fd, b, n) ;
 		(void)w ;
 	}
-	pthread_mutex_unlock(&mkMx) ;
+	pthread_mutex_unlock(&mkIoMx) ;
+}
+
+// solo lo último: si las luces cambian tres veces mientras se escribe, va la tercera
+static void *mkWriter(void *) {
+	unsigned char led[81], scr[2][265] ;
+	for (;;) {
+		pthread_mutex_lock(&mkOutMx) ;
+		while (!mkOutLedPend && !mkOutScrPend) pthread_cond_wait(&mkOutCv, &mkOutMx) ;
+		bool l = mkOutLedPend, sc = mkOutScrPend ;
+		if (l) memcpy(led, mkOutLed, sizeof(led)) ;
+		if (sc) memcpy(scr, mkOutScr, sizeof(scr)) ;
+		mkOutLedPend = mkOutScrPend = false ;
+		pthread_mutex_unlock(&mkOutMx) ;
+		if (l) mkWriteIo(led, sizeof(led)) ;   // (las luces primero: son las que se notan)
+		if (sc) { mkWriteIo(scr[0], sizeof(scr[0])) ; mkWriteIo(scr[1], sizeof(scr[1])) ; }
+	}
+	return 0 ;
+}
+
+static void mkSendLed(const unsigned char *rep) {
+	pthread_mutex_lock(&mkOutMx) ;
+	memcpy(mkOutLed, rep, sizeof(mkOutLed)) ;
+	mkOutLedPend = true ;
+	pthread_cond_signal(&mkOutCv) ;
+	pthread_mutex_unlock(&mkOutMx) ;
+}
+static void mkSendScreen(const unsigned char *hiRep, const unsigned char *loRep) {
+	pthread_mutex_lock(&mkOutMx) ;
+	memcpy(mkOutScr[0], hiRep, 265) ;
+	memcpy(mkOutScr[1], loRep, 265) ;
+	mkOutScrPend = true ;
+	pthread_cond_signal(&mkOutCv) ;
+	pthread_mutex_unlock(&mkOutMx) ;
 }
 
 /************************************************************
@@ -312,7 +356,6 @@ static unsigned char mkLed[80], mkLedSent[80] ;
 static bool mkLedValid = false ;
 static unsigned char mkScr[512], mkScrSent[512] ;
 static bool mkScrValid = false ;
-static unsigned long mkScrT = 0 ;
 
 static void say(const char *fmt, ...) {
 	char b[96] ;
@@ -1603,7 +1646,7 @@ static void mkLights() {
 		unsigned char rep[81] ;
 		rep[0] = 0x80 ;
 		memcpy(rep + 1, mkLed, 80) ;
-		mkWrite(rep, 81) ;
+		mkSendLed(rep) ;
 		memcpy(mkLedSent, mkLed, sizeof(mkLed)) ;
 		mkLedValid = true ;
 	}
@@ -1739,19 +1782,17 @@ static void mkScreen() {
 		else snprintf(b, sizeof(b), "%d BPM  sw %d", p->GetTempo(), p->FindVariable(VAR_SWING) ? p->FindVariable(VAR_SWING)->GetInt() : 50) ;
 		mkText(0, 3, b) ;
 	}
-	if ((!mkScrValid || memcmp(mkScr, mkScrSent, sizeof(mkScr))) && now - mkScrT >= 40) {
+	if (!mkScrValid || memcmp(mkScr, mkScrSent, sizeof(mkScr))) {
 		static const unsigned char hi[9] = {0xE0, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x02, 0x00} ;
 		static const unsigned char lo[9] = {0xE0, 0x00, 0x00, 0x02, 0x00, 0x80, 0x00, 0x02, 0x00} ;
-		unsigned char rep[9 + 256] ;
-		memcpy(rep, hi, 9) ;
-		memcpy(rep + 9, mkScr, 256) ;
-		mkWrite(rep, sizeof(rep)) ;
-		memcpy(rep, lo, 9) ;
-		memcpy(rep + 9, mkScr + 256, 256) ;
-		mkWrite(rep, sizeof(rep)) ;
+		unsigned char a[9 + 256], b2[9 + 256] ;
+		memcpy(a, hi, 9) ;
+		memcpy(a + 9, mkScr, 256) ;
+		memcpy(b2, lo, 9) ;
+		memcpy(b2 + 9, mkScr + 256, 256) ;
+		mkSendScreen(a, b2) ;
 		memcpy(mkScrSent, mkScr, sizeof(mkScr)) ;
 		mkScrValid = true ;
-		mkScrT = now ;
 	}
 }
 
@@ -1779,6 +1820,7 @@ void MaschineMikroMK3::Start() {
 	mkFollow = !(v && !strcasecmp(v, "NO")) ;
 	pthread_t th ;
 	if (pthread_create(&th, 0, mkThread, 0) == 0) pthread_detach(th) ;
+	if (pthread_create(&th, 0, mkWriter, 0) == 0) pthread_detach(th) ;
 }
 
 bool MaschineMikroMK3::Connected() { return mkConn ; }
@@ -1795,7 +1837,7 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 	tmsg.swap(mkThreadMsg) ;
 	bool conn = mkFd >= 0 ;
 	pthread_mutex_unlock(&mkMx) ;
-	bool changed = false ;
+	bool changed = false, mkLeds = false ;
 	if (conn != mkConn) {
 		mkConn = conn ;
 		mkReset() ;
@@ -1805,8 +1847,22 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 	}
 	if (!tmsg.empty()) { say("%s", tmsg.c_str()) ; changed = true ; }
 	if (!VD || !VD->project_ || !mkConn) return changed ;
+	static int latLogged = 0 ;
 	for (size_t i = 0; i < q.size(); i++) {
 		const MkEv &e = q[i] ;
+		// tocar un pad en Kit / Teclado solo suena (y se ve en el Mikro): sin
+		// redibujar la pantalla de Chancho, que tarda y atrasaría el siguiente golpe
+		bool quiet = false ;
+		int padBefore = mkPad[mkTrack()] ;
+		if (e.type == EV_PADON) {
+			int L = mkLayout() ;
+			quiet = (L == L_KIT || L == L_KEYS) && !mkDown[B_MUTE] && !mkDown[B_SOLO] && !mkDown[B_SELECT] && !mkDown[B_ERASE] ;
+			unsigned long late = System::GetInstance()->GetClock() - e.t ;
+			if (latLogged < 10 || (late >= 8 && latLogged < 300)) {   // (para revisar en log.txt: del USB al sonido)
+				latLogged++ ;
+				Trace::Log("MIKRO", "pad %d: %lu ms desde que llegó (%d en la tanda)", e.a, late, int(q.size())) ;
+			}
+		} else if (e.type == EV_PADOFF) quiet = mkPressL[e.a] == L_KIT || mkPressL[e.a] == L_KEYS ;
 		switch (e.type) {
 		case EV_BTN: mkButton(e.a, e.b != 0) ; break ;
 		case EV_ENC: mkEncoder(e.a) ; break ;
@@ -1816,9 +1872,11 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 		case EV_REPEAT: mkRepFire() ; break ;
 		default: break ;
 		}
-		if (e.type != EV_REPEAT) changed = true ;
+		if (e.type == EV_REPEAT || (quiet && mkPad[mkTrack()] == padBefore)) { mkLeds = true ; continue ; }
+		changed = true ;
 	}
-	if (changed) { H->SurfDirty() ; mkLights() ; mkScreen() ; }
+	if (changed) H->SurfDirty() ;
+	if (changed || mkLeds) { mkLights() ; mkScreen() ; }
 	return changed ;
 }
 
