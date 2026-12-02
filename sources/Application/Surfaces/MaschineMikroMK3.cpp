@@ -30,6 +30,7 @@
 #include "System/System/System.h"
 #include "System/Console/Trace.h"
 #include <pthread.h>
+#include <sched.h>
 #include <poll.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -68,7 +69,7 @@ enum { L_CLIPS, L_SCENES, L_TRACKS, L_KIT, L_KEYS, L_STEP, L_MIXER, L_BARS, L_SH
 /************************************************************
  el hilo: abre el aparato, lee sus reportes y los deja en la cola
  ************************************************************/
-enum { EV_BTN, EV_ENC, EV_STRIP, EV_PADON, EV_PADOFF, EV_REPEAT, EV_CONN } ;
+enum { EV_BTN, EV_ENC, EV_STRIP, EV_PADON, EV_PADOFF, EV_REPEAT, EV_CONN, EV_EARLY } ;
 struct MkEv { int type, a, b ; unsigned long t ; } ;
 
 static pthread_mutex_t mkMx = PTHREAD_MUTEX_INITIALIZER ;
@@ -143,6 +144,12 @@ static int mkOpenDevice(std::string &why) {
 static unsigned char mkBtnPrev[6] ;
 static int mkEncPrev = -1, mkStripPrev = 0 ;
 static bool mkPadDownT[16] ;   // (del hilo) qué pads están apretados
+// FIXED VEL: la fuerza no importa, así que el golpe suena con la primera
+// presión que pase de este umbral (de 4095), sin esperar a que el Mikro
+// termine de medir la fuerza y mande su aviso de golpe
+static const int MK_EARLY_MIN = 256 ;
+static bool mkEarly[16] ;            // ese pad sonó antes del aviso
+static unsigned long mkEarlyT[16] ;  // cuándo
 
 // tocar en Kit / Teclado lo hace el hilo que lee, en cuanto llega el golpe:
 // el hilo principal puede estar dibujando y atrasaría el sonido (unos ms
@@ -214,8 +221,15 @@ static void mkParse(const unsigned char *b, int n) {
 			if (i > 1 && idx == 0 && evt == 0 && val == 0) break ;
 			if (idx > 15) continue ;
 			if (evt == 0x40 || evt == 0x10 || evt == 0x00) mkPressure[idx] = val ;
-			if ((evt == 0x10 || (evt == 0x00 && val > 0)) && !mkPadDownT[idx]) {
+			if (mkEarly[idx] && (evt == 0x10 || evt == 0x00) && val > 0) {   // el aviso del golpe que ya sonó: cuánto se adelantó
+				mkPushLocked(EV_EARLY, idx, int(System::GetInstance()->GetClock() - mkEarlyT[idx])) ;
+				mkEarly[idx] = false ;
+				continue ;
+			}
+			bool early = evt == 0x40 && val >= MK_EARLY_MIN && mkFastFixed && !mkPadDownT[idx] && mkFast[idx].on && mkFast[idx].in && !mkFastBlocked() ;
+			if (early || ((evt == 0x10 || (evt == 0x00 && val > 0)) && !mkPadDownT[idx])) {
 				mkPadDownT[idx] = true ;
+				if (early) { mkEarly[idx] = true ; mkEarlyT[idx] = System::GetInstance()->GetClock() ; }
 				bool fast = mkFast[idx].on && mkFast[idx].in && !mkFastBlocked() ;
 				if (fast) {
 					int v = mkFastFixed ? 100 : val >> 5 ;
@@ -223,8 +237,10 @@ static void mkParse(const unsigned char *b, int n) {
 					acts.push_back(a) ;
 				}
 				mkPushLocked(EV_PADON, idx, val | (fast ? 0x10000 : 0)) ;   // (ya sonó: el hilo principal no lo repite)
-			} else if ((evt == 0x30 || evt == 0x20) && mkPadDownT[idx]) {
+			} else if (((evt == 0x30 || evt == 0x20) || (evt == 0x40 && val == 0 && mkEarly[idx])) && mkPadDownT[idx]) {
+				// (un roce que sonó antes y nunca fue golpe: al volver la presión a 0 se suelta)
 				mkPadDownT[idx] = false ;
+				mkEarly[idx] = false ;
 				mkPressure[idx] = 0 ;
 				MkFastAct a = {idx, 0, 0, 0, 0, false} ;
 				acts.push_back(a) ;
@@ -243,6 +259,7 @@ static void mkCloseLocked() {
 	pthread_mutex_unlock(&mkIoMx) ;
 	memset(mkBtnPrev, 0, sizeof(mkBtnPrev)) ;
 	memset(mkPadDownT, 0, sizeof(mkPadDownT)) ;
+	memset(mkEarly, 0, sizeof(mkEarly)) ;
 	mkEncPrev = -1 ;
 	mkStripPrev = 0 ;
 	mkPushLocked(EV_CONN, 0, 0) ;
@@ -250,6 +267,18 @@ static void mkCloseLocked() {
 
 static void *mkThread(void *) {
 	const char *tin = getenv("TRK_MIKRO") ;
+#if defined(__linux__)
+	{   // en tiempo real, debajo del audio (70 y 60): que otra carga no le quite el turno al leer un golpe
+		const char *cfg = Config::GetInstance()->GetValue("AUDIORT") ;
+		if (!(cfg && !strcmp(cfg, "NO"))) {
+			struct sched_param sp ;
+			memset(&sp, 0, sizeof(sp)) ;
+			sp.sched_priority = 50 ;
+			int r = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) ;
+			Trace::Log("MIKRO", r == 0 ? "lector en tiempo real (FIFO 50)" : "lector sin tiempo real (error %d)", r) ;
+		}
+	}
+#endif
 	std::string lastWhy ;
 	unsigned char buf[64] ;
 	for (;;) {
@@ -1972,6 +2001,11 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 			break ;
 		case EV_PADOFF: mkPadUp(e.a) ; break ;
 		case EV_REPEAT: mkRepFire() ; break ;
+		case EV_EARLY: {
+			static int earlyLogged = 0 ;
+			if (earlyLogged++ < 300) Trace::Log("MIKRO", "pad %d: sonó %d ms antes del aviso del Mikro (FIXED VEL)", e.a, e.b) ;
+			continue ;
+		}
 		default: break ;
 		}
 		if (e.type == EV_REPEAT || (quiet && mkPad[mkTrack()] == padBefore)) { mkLeds = true ; continue ; }
