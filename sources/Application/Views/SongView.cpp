@@ -3246,6 +3246,9 @@ std::string SongView::blockState() {
 static int lpSurf_ = 0;   // trk2als: Launchpads conectados (sus luces: al final del archivo)
 static int lpMode_ = 0;   // 0 = Session, 1 = Mixer, 2 = User 1 (secuenciador)
 static int lpSub_ = 0;    // en la Mixer: 0 volumen, 1 eco, 2 rev, 3 stop, 4 mute, 5 solo, 6 rec arm
+static int lpScreenView_ = VT_SONG;   // la pantalla que se ve (ver LaunchpadFollowView)
+static bool lpScreenOn();
+static SampleInstrument *lpKit(Project *project, int c);
 static bool lpArm_ = false;   // rec arm: la pista del cursor graba en las celdas vacías
 // "toque de primera" (como el Push): un botón de modo que se mantiene y se usa
 // regresa al soltarlo a donde estaba; tocado y soltado, se queda
@@ -3815,6 +3818,14 @@ void SongView::LaunchpadTick() {
         want[108] = lpRGB(24, 24, 24);   // Session: para regresar
         want[111] = lpRGB(63, 22, 0);    // Mixer (el modo)
     } else if (lpMode_ == 2) {
+        if (lpScreenOn() && lpHoldMode_.btn < 0) {   // el clip cambió (otro suena, o se creó): la pantalla lo sigue
+            int c = lpSeqTrack();
+            int cell = lpSeqCell(c);
+            unsigned char id = cell >= 0 ? viewData_->song_->data_[cell] : 0xFF;
+            if (id != 0xFF && lpKit(project, c) &&
+                ((lpScreenView_ == VT_CLIP && viewData_->songX_ == c && viewData_->currentChain_ != id) || lpScreenView_ == VT_SONG))
+                lpShowScreen();
+        }
         lpSeqLights(want);
         want[108] = lpRGB(24, 24, 24);
         want[111] = lpRGB(24, 24, 24);
@@ -4112,6 +4123,62 @@ void SongView::lpSeqNudge(int d) {
     View::SetNotification(m);
 }
 
+// "LP + pantalla" (Proyecto > Tempo y MIDI; config.xml LPSCREEN): el
+// Launchpad y la pantalla cambian juntos de modo
+static bool lpScreenOn() {
+    const char *v = Config::GetInstance()->GetValue("LPSCREEN");
+    return !(v && !strcasecmp(v, "NO"));
+}
+
+// la pantalla del modo del Launchpad: Session, Mixer o el clip del
+// secuenciador (celda vacía: la Session, hasta el primer paso)
+void SongView::lpShowScreen() {
+    if (!lpScreenOn() || lpSurf_ <= 0 || !viewData_ || !viewData_->project_) return;
+    ViewType vt = lpMode_ == 1 ? VT_MIXER : VT_SONG;
+    if (lpMode_ == 2) {
+        int c = lpSeqTrack();
+        SampleInstrument *kit = lpKit(viewData_->project_, c);
+        int cell = lpSeqCell(c);
+        unsigned char id = cell >= 0 ? viewData_->song_->data_[cell] : 0xFF;
+        if (kit && id != 0xFF) {
+            int row = cell / SONG_CHANNEL_COUNT, rows = View::songRowCount_;
+            viewData_->songX_ = c;
+            if (row < viewData_->songOffset_ || row >= viewData_->songOffset_ + rows) viewData_->songOffset_ = row;
+            viewData_->songY_ = row - viewData_->songOffset_;
+            clampRows();
+            viewData_->currentChain_ = id;
+            viewData_->chainRow_ = 0;
+            viewData_->kitPitch_ = kit->KitBase() + lpPad_[c];
+            viewData_->kitPitchCh_ = c;
+            viewData_->kitStep_ = lpPage_[c] * 16;
+            vt = VT_CLIP;
+        }
+    }
+    if (vt == lpScreenView_ && vt != VT_CLIP) return;
+    ViewEvent ve(VET_SWITCH_VIEW, &vt);
+    SetChanged();
+    NotifyObservers(&ve);
+}
+
+// la pantalla cambió: el Launchpad se va al modo que le toca (la Session,
+// la Mixer, o el secuenciador en un clip de kit)
+void SongView::LaunchpadFollowView(ViewType vt) {
+    lpScreenView_ = vt;
+    if (!lpScreenOn() || lpSurf_ <= 0 || !viewData_ || !viewData_->project_) return;
+    int m = lpMode_;
+    if (vt == VT_SONG) m = 0;
+    else if (vt == VT_MIXER) m = 1;
+    else if (vt == VT_CLIP && lpKit(viewData_->project_, viewData_->songX_)) {
+        m = 2;
+        lpTrack_ = viewData_->songX_;
+    }
+    if (m != lpMode_) {
+        lpMode_ = m;
+        lpHeldSt_.clear();
+        lpShift_ = false;
+    }
+}
+
 bool SongView::lpSeqPress(int r, int col) {
     Project *project = viewData_->project_;
     Player *player = Player::GetInstance();
@@ -4129,6 +4196,7 @@ bool SongView::lpSeqPress(int r, int col) {
         if (!project->TrackExists(t)) return false;
         lpTrack_ = t;
         lpHeldSt_.clear();
+        lpShowScreen();
         char m[48];
         snprintf(m, sizeof(m), lpKit(project, t) ? "Launchpad: secuenciador, pista %d" : "Launchpad: pista %d (melódico viene después)", t + 1);
         View::SetNotification(m);
@@ -4196,6 +4264,10 @@ bool SongView::lpSeqPress(int r, int col) {
         }
         lpPad_[c] = pd;
         lpHeldSt_.clear();
+        if (lpScreenView_ == VT_CLIP && viewData_->songX_ == c) {   // la pantalla: el cursor en ese pad
+            viewData_->kitPitch_ = note;
+            viewData_->kitPitchCh_ = c;
+        }
         lpPadOff();
         if (!player->IsRunning()) player->PreviewNote(c, kit, note);
         else {
@@ -4258,6 +4330,7 @@ bool SongView::lpSeqPress(int r, int col) {
         lpHistoryDone();
     }
     lpPage_[c] = b & ~1;
+    if (lpScreenView_ == VT_CLIP && viewData_->songX_ == c) viewData_->kitStep_ = b * 16;   // la pantalla, en ese compás
     isDirty_ = true;
     return true;
 }
@@ -4320,7 +4393,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             if (lpHoldSub_.used || now - lpHoldSub_.t >= 400) { lpSub_ = lpHoldSub_.prev; changed = true; }
             lpHoldSub_.btn = -1;
         }
-        if (changed) { SetNotification(lpModeText().c_str()); isDirty_ = true; }
+        if (changed) { lpShowScreen(); SetNotification(lpModeText().c_str()); isDirty_ = true; }
         return changed;
     }
     {   // otro botón mientras se mantiene uno de modo: ese ya se usó
@@ -4356,6 +4429,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             lpHoldMode_ = h;
             lpMode_ = d1 == 108 ? 0 : d1 == 111 ? 1 : 2;
             if (lpMode_ == 2) lpTrack_ = viewData_->songX_;   // empieza en la pista del cursor
+            lpShowScreen();
             SetNotification(lpModeText().c_str());
         } else if (d1 == 110) {
             View::SetNotification("Launchpad: User 2 viene después");

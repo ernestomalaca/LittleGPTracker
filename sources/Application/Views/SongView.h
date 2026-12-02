@@ -144,6 +144,8 @@ public:
     // trk2als: el Launchpad MK2 (superficie de control): sus luces (cada
     // cuadro) y sus botones
     void LaunchpadTick();
+    void LaunchpadFollowView(ViewType vt);   // la pantalla cambió (desde la consola o desde el Launchpad)
+    void lpShowScreen();
     bool LaunchpadEvent(unsigned char status, unsigned char d1, unsigned char d2);
     int lpMaxOffset();
     void lpSolo(int c);

@@ -1245,7 +1245,13 @@ void ClipView::OnFocus() {
         keepVisible();
     }
     if (cursorStep_ >= total() && total() > 0) cursorStep_ = total() - 1;
-    // trk2als: kit: vienes del instrumento: el cursor, en la fila del pad que tenías
+    applyKitFocus();
+    playStep_ = -1;
+}
+
+// trk2als: kit: vienes del instrumento (o el Launchpad eligió un pad o un
+// compás): el cursor, en la fila de ese pad y en ese compás
+void ClipView::applyKitFocus() {
     if (viewData_->kitPitch_ >= 0 && viewData_->kitPitchCh_ == viewData_->songX_ && kit()) {
         int b = kitBase();
         if (viewData_->kitPitch_ >= b && viewData_->kitPitch_ < b + 16 && cursorPitch_ != viewData_->kitPitch_) {
@@ -1253,8 +1259,10 @@ void ClipView::OnFocus() {
             keepVisible();
         }
     }
+    if (viewData_->kitStep_ >= 0 && viewData_->kitStep_ < total() && cursorStep_ / 16 != viewData_->kitStep_ / 16)
+        cursorStep_ = viewData_->kitStep_;
     viewData_->kitPitch_ = -1;
-    playStep_ = -1;
+    viewData_->kitStep_ = -1;
 }
 
 /************************************************************
@@ -1546,6 +1554,7 @@ bool ClipView::NoticePos(int &x, int &y, int &maxChars) {
 }
 
 void ClipView::DrawView() {
+    if (viewData_->kitPitch_ >= 0 || viewData_->kitStep_ >= 0) applyKitFocus();   // (el Launchpad)
     Clear();
     ClearShapes();
     // trk2als: el clip vacío (sin crear): sus compases son los de la silueta

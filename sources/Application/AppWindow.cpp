@@ -1390,6 +1390,7 @@ void AppWindow::Update(Observable &o, I_ObservableData *d) {
         TrimShapeLayers(0);
         _shapesDirty = true;
         _currentView->SetFocus(*vt);
+        if (_songView) _songView->LaunchpadFollowView(*vt);   // trk2als: el Launchpad cambia de modo con la pantalla
         _isDirty = true;
         GUIWindow::Clear(backgroundColor_, true);
         Clear(true);

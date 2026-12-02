@@ -789,6 +789,7 @@ void ProjectView::buildMenu() {
     add(5, "Controlador", 0, MK_CTRL, 0, 0, 0, 0);   // trk2als: grabar, play, pistas... desde el MIDI
     add(5, "MIDI in", 0, MK_MIDIIN, 0, 1, 1, 1);   // trk2als: de qué aparato se escuchan notas y controles
     add(5, "Sync out", 0, MK_CLOCK, 0, 1, 1, 1);   // trk2als: tempo y play/stop a una máquina de afuera
+    add(5, "LP + pantalla", 0, MK_LPSCREEN, 0, 1, 1, 1);   // trk2als: el Launchpad y la pantalla cambian juntos de modo
     add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
     add(5, "Sensibilidad", 0, MK_STICKSENS, 10, 100, 5, 25);   // trk2als: de las palancas
 #ifdef WEBSERVER
@@ -817,6 +818,10 @@ std::string ProjectView::menuValue(const MItem &it) {
     }
     if (it.kind == MK_STICKSENS) { snprintf(b, sizeof(b), "%d%%", chanchoStickSensPct()); return b; }
     if (it.kind == MK_CLOCK) return MidiOut::ClockOn() ? "sí" : "no";
+    if (it.kind == MK_LPSCREEN) {
+        const char *v = Config::GetInstance()->GetValue("LPSCREEN");
+        return (v && !strcasecmp(v, "NO")) ? "aparte" : "juntos";
+    }
     if (it.kind == MK_MIDIIN) {
         std::string n = MidiKeys::Input();
         return n.empty() ? "-" : n;
@@ -931,6 +936,13 @@ void ProjectView::menuChange(MItem &it, int delta) {
         isDirty_ = true;
         return;
     }
+    if (it.kind == MK_LPSCREEN) {   // config.xml (sin nada: juntos)
+        const char *v = Config::GetInstance()->GetValue("LPSCREEN");
+        bool apart = v && !strcasecmp(v, "NO");
+        Config::GetInstance()->SetPersistent("LPSCREEN", apart ? "YES" : "NO");
+        isDirty_ = true;
+        return;
+    }
     if (it.kind == MK_SCENENEXT) {   // se guarda en config.xml: vale para todos los proyectos
         const char *sn = Config::GetInstance()->GetValue("SCENENEXT");
         bool on = sn && !strcasecmp(sn, "YES");
@@ -990,7 +1002,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         else if (mask == EPBM_A) {
             if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
             else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
-            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN) menuChange(it, 1);
+            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN) menuChange(it, 1);
         }
         return true;
     }

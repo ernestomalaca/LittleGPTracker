@@ -103,6 +103,7 @@ class ClipView : public View {
     bool targets(std::vector<Note> &notes, std::vector<int> &idx);
     void nudge(int d);
     void toggleOff();   // B + Select: desactivar / activar
+    void applyKitFocus();
     void quantize();   // trk2als: X + Y: a la rejilla (lo que diga el Proyecto)
     std::vector<int> held_;   // trk2als: teclas MIDI apretadas en esta pista
   public:
