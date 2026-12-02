@@ -467,6 +467,23 @@ static int mkTrack() {
 	return (c >= 0 && c < SONG_CHANNEL_COUNT) ? c : 0 ;
 }
 static int mkCurRow() { return VD->songY_ + VD->songOffset_ ; }
+// el cuadro de 4 x 4 no pasa de la última pista que existe
+static int mkColMax() {
+	Project *p = P() ;
+	int n = 0 ;
+	for (int t = 0; t < SONG_CHANNEL_COUNT; t++) if (p && p->TrackExists(t)) n = t + 1 ;
+	return n > 4 ? n - 4 : 0 ;
+}
+static void mkMoveRows(int d) {   // el cuadro hacia arriba / abajo (la pantalla de Chancho lo sigue)
+	mkRow += d ;
+	if (mkRow < 0) mkRow = 0 ;
+	if (mkRow > SONG_ROW_COUNT - 4) mkRow = SONG_ROW_COUNT - 4 ;
+	if (mkRow < VD->songOffset_ || mkRow + 3 >= VD->songOffset_ + 8) {
+		int off = mkRow < VD->songOffset_ ? mkRow : mkRow + 4 - 8 ;
+		if (off < 0) off = 0 ;
+		H->SurfScroll(off < H->SurfMaxOffset() ? off : H->SurfMaxOffset()) ;
+	}
+}
 
 static SampleInstrument *mkKit(int c) {
 	Project *p = P() ;
@@ -640,7 +657,7 @@ static void mkSetMode(int m) {
 	mkDupSrc = -1 ;
 	if (m == M_CLIPS) {   // el cuadro: donde está el cursor
 		int c = mkTrack() ;
-		if (c < mkCol || c >= mkCol + 4) mkCol = c > SONG_CHANNEL_COUNT - 4 ? SONG_CHANNEL_COUNT - 4 : c ;
+		if (c < mkCol || c >= mkCol + 4) mkCol = c > mkColMax() ? mkColMax() : c ;
 		int r = mkCurRow() ;
 		if (r < mkRow || r >= mkRow + 4) mkRow = r ;
 	}
@@ -1599,12 +1616,9 @@ static void mkEncoder(int d) {
 	int L = mkLayout() ;
 	if (L == L_STEP && !mkHeldSt.empty()) { mkSetVel(d * 4, true) ; return ; }
 	switch (L) {
-	case L_CLIPS:
-		if (mkDown[B_SHIFT]) break ;
-		mkCol += d ;
-		if (mkCol < 0) mkCol = 0 ;
-		if (mkCol > SONG_CHANNEL_COUNT - 4) mkCol = SONG_CHANNEL_COUNT - 4 ;
-		say("Pistas %d a %d, filas %d a %d", mkCol + 1, mkCol + 4, mkRow + 1, mkRow + 4) ;
+	case L_CLIPS:   // la perilla: arriba / abajo por las filas (las pistas, con ◀ ▶)
+		mkMoveRows(d) ;
+		say("Filas %d a %d", mkRow + 1, mkRow + 4) ;
 		break ;
 	case L_SCENES: {
 		mkSceneRow += d * 4 ;
@@ -1639,11 +1653,8 @@ static void mkEncoder(int d) {
 	default: break ;
 	}
 	if (mkDown[B_SHIFT] && (L == L_SHIFT)) {   // Shift + perilla: en Clips, las filas; en Teclado, la escala
-		if (mkMode == M_CLIPS) {
-			mkRow += d * 4 ;
-			if (mkRow < 0) mkRow = 0 ;
-			if (mkRow > SONG_ROW_COUNT - 4) mkRow = SONG_ROW_COUNT - 4 ;
-			if (mkRow < VD->songOffset_ || mkRow + 3 >= VD->songOffset_ + 8) H->SurfScroll(mkRow < H->SurfMaxOffset() ? mkRow : H->SurfMaxOffset()) ;
+		if (mkMode == M_CLIPS) {   // Shift + perilla: de 4 en 4 filas
+			mkMoveRows(d * 4) ;
 			say("Filas %d a %d", mkRow + 1, mkRow + 4) ;
 		} else if (mkMode == M_KEYS) {
 			Variable *v = p->FindVariable(VAR_SCALE) ;
