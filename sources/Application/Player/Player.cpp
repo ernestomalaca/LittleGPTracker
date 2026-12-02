@@ -63,7 +63,7 @@ Player::Player() {
         midiLastNote_[ch] = -1; midiLastVel_[ch] = 0; midiSerial_[ch] = 0;
     }
     countInRec_ = true;
-    for (int i = 0; i < SONG_CHANNEL_COUNT; i++) { launched_[i] = -1; stopCell_[i] = -1; }
+    for (int i = 0; i < SONG_CHANNEL_COUNT; i++) { launched_[i] = -1; stopCell_[i] = -1; editWinClip_[i] = -1; }
     sceneRow_ = scenePending_ = -1; sceneStart_ = 0;
     for (int i = 0; i < SONG_CHANNEL_COUNT; i++) { clipFolRow_[i] = clipFolPend_[i] = -1; clipFolStart_[i] = 0; }
     followHold_ = false;
@@ -547,6 +547,10 @@ void Player::playAudioCell(int channel) {
     if (bars == 0) return;
     I_Instrument *instrument =
         project_->GetInstrumentBank()->GetInstrument(clip);
+    {   // trk2als: desactivado: corre pero no suena
+        Variable *off = instrument ? instrument->FindVariable(SIP_CLIPOFF) : 0;
+        if (off && off->GetInt()) { mixer_->StopInstrument(channel); audioStarted_[channel] = true; return; }
+    }
     Variable *root = instrument->FindVariable(SIP_ROOTNOTE);
     int note = root ? root->GetInt() : 60;
 
@@ -1081,6 +1085,16 @@ void Player::moveToNextStep() {
             if (gs->TriggerChannel(i)) { // If groove says it is time to play
                 if (viewData_->currentPlayPhrase_[i] != 0xFF) {
                     int pos = (viewData_->phrasePlayPos_[i]) + 1;
+                    // trk2als: editando media página en el Launchpad: da vueltas
+                    // ahí (si nada espera entrar en la pista)
+                    int wc = editWinClip_[i];
+                    if (wc >= 0 && viewData_->currentPlayChain_[i] == wc && liveQueueingMode_[i] == QM_NONE) {
+                        int cur = viewData_->chainPlayPos_[i] * 16 + viewData_->phrasePlayPos_[i];
+                        if (cur >= editWinTo_[i] || cur < editWinFrom_[i]) {
+                            updateChainPos(editWinFrom_[i] / 16, i, editWinFrom_[i] % 16);
+                            continue;
+                        }
+                    }
                     if (pos != 16) {
                         updatePhrasePos(pos, i);
                     } else {   // el siguiente compás del clip
@@ -1735,6 +1749,30 @@ void Player::Transport() {
         QueueChannel(i, c ? QM_TICKSTART : QM_NONE, c ? launched_[i] : 0, 0);
     }
     Start(PM_LIVE, false);   // (sin nada lanzado, corre el reloj: el metrónomo, Link)
+}
+
+void Player::SetEditWindow(int channel, int clip, int from, int to) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return;
+    editWinFrom_[channel] = from;
+    editWinTo_[channel] = to;
+    editWinClip_[channel] = clip;
+}
+
+int Player::EditWindow(int channel, int &from, int &to) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return -1;
+    from = editWinFrom_[channel];
+    to = editWinTo_[channel];
+    return editWinClip_[channel];
+}
+
+// trk2als: el loop de audio de la pista cambió (desactivado / activado): que
+// se calle o vuelva a entrar en su lugar
+void Player::AudioCellChanged(int channel) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT || !isAudio(channel)) return;
+    mixer_->Lock();
+    mixer_->StopInstrument(channel);
+    audioStarted_[channel] = false;
+    mixer_->Unlock();
 }
 
 void Player::playClipStep(int channel) {

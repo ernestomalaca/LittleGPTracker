@@ -3256,6 +3256,7 @@ static bool lpScreenOn();
 static SampleInstrument *lpKit(Project *project, int c);
 static int lpBarColor(Clip *clip, int b, bool shown, int play, int tr, int tg, int tb);
 static int lpDeg(Project *p, int pitch);
+static std::string hex2(int v);
 static bool lpShift_ = false;      // User 2 sostenido: Shift (en todos los modos)
 static bool lpLeftHeld_ = false, lpRightHeld_ = false;   // Session: ◀ + clip = cortar; ▶ = pegar / duplicar
 static int lpDupSrc_ = -1;        // ▶ sostenido: el clip que se duplica (celda)
@@ -3482,7 +3483,7 @@ void SongView::drawBlockGrid() {
                     FillRect(x + w / 2 - 3, y + h / 2 - 3, 6, 6, Mix(bg, fg, gridPct(lightBg, 18)), 1);
             } else {
                 // trk2als: desactivado (Shift + clip en el Launchpad): hueco, como las notas desactivadas
-                bool clipOff = !audio && cell != newSlotCell_ && viewData_->song_->clips_->Get(d).off;
+                bool clipOff = cell != newSlotCell_ && cellOff(i, d);
                 GUIColor ink = bg;
                 if (clipOff) {
                     FillRect(x, y, w, h, lit ? Mix(bg, fg, gridPct(lightBg, 11)) : cellBg, 3);
@@ -3787,8 +3788,18 @@ void SongView::LaunchpadTick() {
             for (int i = 0; i < 112; i++) lpSent_[i] = 0;
         }
     }
-    if (n <= 0 || !viewData_ || !viewData_->project_) { lpXYReleaseAll(); return; }
+    if (n <= 0 || !viewData_ || !viewData_->project_) {
+        lpXYReleaseAll();
+        for (int ch = 0; ch < SONG_CHANNEL_COUNT; ch++) Player::GetInstance()->SetEditWindow(ch, -1, 0, 0);
+        return;
+    }
     if (lpMode_ != 1 || lpSub_ != 1) lpXYReleaseAll();   // (las palancas XY solo en la Mixer)
+    for (int ch = 0; ch < SONG_CHANNEL_COUNT; ch++) {   // la media página que da vueltas: solo mientras se edita
+        int wf, wt;
+        if (Player::GetInstance()->EditWindow(ch, wf, wt) >= 0 &&
+            !(lpMode_ == 2 && ch == lpSeqTrack() && viewData_->project_ && lpMel(ch)))
+            Player::GetInstance()->SetEditWindow(ch, -1, 0, 0);
+    }
     Project *project = viewData_->project_;
     Player *player = Player::GetInstance();
     int want[112];
@@ -3819,7 +3830,7 @@ void SongView::LaunchpadTick() {
             float f = player->IsChannelMuted(c) ? 0.12f : 0.45f;
             int dim = lpRGB(int(trackColors[tci][0] / 4 * f), int(trackColors[tci][1] / 4 * f), int(trackColors[tci][2] / 4 * f));
             if (d != 0xFF) rowHas = true;
-            if (d != 0xFF && !isAudioColumn(c) && viewData_->song_->clips_->Get(d).off) dim = lpRGB(5, 5, 6);   // desactivado: gris
+            if (cellOff(c, d)) dim = lpRGB(5, 5, 6);   // desactivado: gris
             if (playing) { want[led] = GREEN; rowPlay = true; }
             else if (queued) { want[led] = blink ? GREEN : dim; rowQueued = true; }
             else if (d != 0xFF) want[led] = dim;
@@ -3925,22 +3936,48 @@ void SongView::LaunchpadTick() {
     if (k > 1) lpSysex(body, k);
 }
 
+// trk2als: clip desactivado: el MIDI lo guarda en su Clip; el de audio, en su
+// instrumento (el loop)
+bool SongView::cellOff(int col, unsigned char d) {
+    if (d == 0xFF) return false;
+    if (!isAudioColumn(col)) return viewData_->song_->clips_->Get(d).off;
+    I_Instrument *in = viewData_->project_->GetInstrumentBank()->GetInstrument(d);
+    Variable *v = in ? in->FindVariable(SIP_CLIPOFF) : 0;
+    return v && v->GetInt();
+}
+
+// cambia (a la historia); dice cómo quedó
+bool SongView::toggleCellOff(int col, int row) {
+    unsigned char d = viewData_->song_->data_[col + SONG_CHANNEL_COUNT * row];
+    bool off = !cellOff(col, d);
+    if (isAudioColumn(col)) {   // (el de audio vive en su instrumento: no va a la historia; otra vez lo regresa)
+        I_Instrument *in = viewData_->project_->GetInstrumentBank()->GetInstrument(d);
+        Variable *v = in ? in->FindVariable(SIP_CLIPOFF) : 0;
+        if (v) v->SetInt(off ? 1 : 0);
+        Player *pl = Player::GetInstance();
+        if (pl->IsRunning() && viewData_->currentPlayChain_[col] == d) pl->AudioCellChanged(col);
+        isDirty_ = true;
+        return off;
+    }
+    lpHistory();
+    Clip &cl = viewData_->song_->clips_->Get(d);
+    MixerService::GetInstance()->Lock();
+    cl.off = off;
+    MixerService::GetInstance()->Unlock();
+    lpHistoryDone();
+    return off;
+}
+
 // trk2als: B + X en la Session (Shift + clip en el Launchpad): el clip se
 // desactiva (se lanza pero no suena; se ve hueco) o se activa
 void SongView::toggleClipOff() {
     int col = viewData_->songX_, row = viewData_->songY_ + viewData_->songOffset_;
     unsigned char d = viewData_->song_->data_[col + SONG_CHANNEL_COUNT * row];
     if (d == 0xFF) { View::SetNotification("aquí no hay clip"); return; }
-    if (isAudioColumn(col)) { View::SetNotification("Solo los clips MIDI se desactivan"); return; }
-    lpHistory();
-    Clip &cl = viewData_->song_->clips_->Get(d);
-    MixerService::GetInstance()->Lock();
-    cl.off = !cl.off;
-    MixerService::GetInstance()->Unlock();
+    bool off = toggleCellOff(col, row);
     char m[48];
-    snprintf(m, sizeof(m), cl.off ? "Clip %02X desactivado (no suena)" : "Clip %02X activado", d);
+    snprintf(m, sizeof(m), off ? "Clip %s desactivado (no suena)" : "Clip %s activado", isAudioColumn(col) ? clipLabel(d).c_str() : hex2(d).c_str());
     View::SetNotification(m);
-    lpHistoryDone();
 }
 
 // solo en el Launchpad: como B + Start en Chancho, una pista a la vez. Otra
@@ -4045,6 +4082,12 @@ void SongView::lpSay(const char *fmt, ...) {
     vsnprintf(b, sizeof(b), fmt, ap);
     va_end(ap);
     View::SetNotification(b);
+}
+
+static std::string hex2(int v) {
+    char b[4];
+    snprintf(b, sizeof(b), "%02X", v & 0xFF);
+    return b;
 }
 
 static std::string noteNameShort(int pitch) {   // "C3" (C3 = 60)
@@ -4184,7 +4227,15 @@ void SongView::lpSeqLights(int *want) {
                 want[(8 - b / 8) * 10 + (b % 8 + 1)] = lpBarColor(clip, b, b == page, play, tr, tg, tb);
             }
         }
-        want[106] = want[107] = lpRGB(24, 24, 24);
+        {   // ◀ ▶: la mitad que se ve (clara) y la que da vueltas (naranja)
+            int wf, wt;
+            bool win = player->EditWindow(c, wf, wt) == id && id != 0xFF;
+            for (int h = 0; h < 2; h++) {
+                int v = h == lpHalf_[c] ? lpRGB(40, 40, 40) : lpRGB(10, 10, 10);
+                if (win && wf == page * 16 + h * 8) v = lpRGB(63, 22, 0);
+                want[106 + h] = v;
+            }
+        }
         return;
     }
     int base = kit->KitBase(), pitch = base + lpPad_[c];
@@ -4358,19 +4409,38 @@ void SongView::lpSeqArrow(int d1) {
         } else lpSeqVelocity(d1 == 104 ? 8 : -8);
         return;
     }
+    bool other = d1 == 106 ? lpRightHeld_ : lpLeftHeld_;
+    if (d1 == 106) lpLeftHeld_ = true;
+    else lpRightHeld_ = true;
     if (!lpHeldSt_.empty()) { lpSeqNudge(d1 == 106 ? -1 : 1); return; }
     if (!mel) {
         View::SetNotification("Nudge: mantén uno o varios pasos y usa ◀ ▶");
         return;
     }
-    // melódico sin nada sostenido: los otros 8 pasos
-    Clip *clip = lpSeqClip(c, 0);
-    int pages = clip ? clip->pages : 1;
-    int idx = lpPage_[c] * 2 + lpHalf_[c] + (d1 == 106 ? -1 : 1);
-    if (idx < 0 || idx >= (pages > 0 ? pages : 1) * 2) return;
-    lpPage_[c] = idx / 2;
-    lpHalf_[c] = idx % 2;
-    lpSay("Pasos %d a %d, compás %d", lpHalf_[c] * 8 + 1, lpHalf_[c] * 8 + 8, lpPage_[c] + 1);
+    // melódico: ◀ = la primera mitad del compás, ▶ = la segunda; dos toques =
+    // da vueltas solo ahí (para editar sin que se salga); ◀ + ▶ = suena todo
+    Player *player = Player::GetInstance();
+    if (other) {
+        player->SetEditWindow(c, -1, 0, 0);
+        lpSay("Suena todo el clip");
+        return;
+    }
+    static int last = -1;
+    static unsigned long lastT = 0;
+    unsigned long now = System::GetInstance()->GetClock();
+    bool twice = last == d1 && now - lastT < 400;
+    last = d1;
+    lastT = now;
+    lpHalf_[c] = d1 == 106 ? 0 : 1;
+    unsigned char id;
+    Clip *clip = lpSeqClip(c, &id);
+    int from = lpPage_[c] * 16 + lpHalf_[c] * 8, wf, wt;
+    bool win = player->EditWindow(c, wf, wt) >= 0;
+    if (clip && (twice || win)) {
+        player->SetEditWindow(c, id, from, from + 7);
+        if (twice) last = -1;
+        lpSay("Da vueltas: pasos %d a %d del compás %d (◀ + ▶: todo)", lpHalf_[c] * 8 + 1, lpHalf_[c] * 8 + 8, lpPage_[c] + 1);
+    } else lpSay("Pasos %d a %d del compás %d", lpHalf_[c] * 8 + 1, lpHalf_[c] * 8 + 8, lpPage_[c] + 1);
     lpScreenFocus(c);
 }
 
@@ -4497,6 +4567,12 @@ void SongView::lpBarPress(int c, int b, int key, bool mel) {
     if (mel) lpPage_[c] = b;
     else lpPage_[c] = (clip && clip->loopStart >= 0 && clip->loopStart == clip->loopEnd) ? b : (b & ~1);
     lpHalf_[c] = 0;
+    {   // la media página que da vueltas se va con lo que ves
+        int wf, wt;
+        unsigned char id;
+        if (mel && Player::GetInstance()->EditWindow(c, wf, wt) >= 0 && lpSeqClip(c, &id))
+            Player::GetInstance()->SetEditWindow(c, id, b * 16, b * 16 + 7);
+    }
     if (b >= pages && b > 0) lpSay("El clip ahora mide %d compases", b + 1);
     else lpSay("Compás %d", b + 1);
     lpScreenFocus(c);
@@ -4861,14 +4937,8 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     if (lpShift_) {   // Shift + clip: desactivarlo (se lanza pero no suena) o activarlo
         unsigned char d = viewData_->song_->data_[ci];
         if (d == 0xFF) return true;
-        if (isAudioColumn(c)) { lpSay("Solo los clips MIDI se desactivan"); return true; }
-        lpHistory();
-        Clip &cl = viewData_->song_->clips_->Get(d);
-        MixerService::GetInstance()->Lock();
-        cl.off = !cl.off;
-        MixerService::GetInstance()->Unlock();
-        lpSay(cl.off ? "Clip %02X desactivado (no suena)" : "Clip %02X activado", d);
-        lpHistoryDone();
+        bool off = toggleCellOff(c, row);
+        lpSay(off ? "Clip %s desactivado (no suena)" : "Clip %s activado", isAudioColumn(c) ? clipLabel(d).c_str() : hex2(d).c_str());
         return true;
     }
     if (lpLeftHeld_ || lpRightHeld_) {   // ◀ + clip: cortar; ▶ + vacío: pegar; ▶ + clip y otro: duplicar

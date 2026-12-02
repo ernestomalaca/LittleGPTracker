@@ -320,6 +320,7 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s acid onda",SIP_S_AWAV,acidWaves,2,0)) ;
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
 	 Insert(new Variable("audio clip",SIP_CLIP,0)) ;
+	 Insert(new Variable("audio clip off",SIP_CLIPOFF,0)) ;
 	 Insert(new Variable("s zones",SIP_S_ZONES,"")) ;
 	 Insert(new Variable("s palancas",SIP_P_MAP,"")) ;   // trk2als: vacío = los de fábrica
 	 Insert(new Variable("s kit",SIP_S_KIT,0)) ;

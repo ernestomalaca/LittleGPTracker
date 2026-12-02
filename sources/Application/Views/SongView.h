@@ -150,6 +150,8 @@ public:
     int lpMaxOffset();
     void lpSolo(int c);
     void toggleClipOff();
+    bool cellOff(int col, unsigned char d);
+    bool toggleCellOff(int col, int row);
     int lpSeqTrack();
     int lpSeqCell(int c);
     void lpSeqLights(int *want);

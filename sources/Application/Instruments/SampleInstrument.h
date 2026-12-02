@@ -164,6 +164,7 @@ struct PadParams {
 } ;
 #define SIP_S_ZONES MAKE_FOURCC('S', 'Z', 'O', 'N')   // trk2als: zonas "lo,hi,raíz,cents,loopIni,loopFin,sample;..."
 #define SIP_CLIP MAKE_FOURCC('C', 'L', 'I', 'P')      // trk2als: 1 = es un loop de pista de audio (cargado desde la Song)
+#define SIP_CLIPOFF MAKE_FOURCC('C', 'O', 'F', 'F')   // trk2als: el loop de audio desactivado (se lanza pero no suena)
 
 enum SimplerSliceBy { SSB_REGION=0, SSB_MANUAL=1 } ;
 // trk2als: clip de audio estilo Live

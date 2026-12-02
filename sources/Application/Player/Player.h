@@ -66,6 +66,11 @@ public:
 	// compás (sin nada sonando, arranca ya); Transport = la barra espaciadora:
 	// arranca (vuelven los clips que estaban lanzados) o detiene todo
 	void LaunchClip(int channel, int row) ;
+	void AudioCellChanged(int channel) ;   // trk2als: su loop se desactivó / activó
+	// trk2als: el secuenciador del Launchpad: la pista da vueltas solo en esos
+	// pasos de ese clip (media página) mientras se edita; -1: nada
+	void SetEditWindow(int channel,int clip,int from,int to) ;
+	int EditWindow(int channel,int &from,int &to) ;   // el clip (o -1)
 	void StopTrack(int channel, int cell = -1) ;   // cell: la fila de la celda vacía que la detiene
 	// la fila de la celda vacía que va a detener la pista (se ve en blanco), o -1
 	int StopCell(int channel) { return stopCell_[channel] ; }
@@ -294,6 +299,7 @@ public:
 	void EditorStart(int channel, int row) ;
 private:
 	int launched_[SONG_CHANNEL_COUNT] ;   // trk2als: la fila que estaba sonando al parar (-1 nada)
+	int editWinClip_[SONG_CHANNEL_COUNT], editWinFrom_[SONG_CHANNEL_COUNT], editWinTo_[SONG_CHANNEL_COUNT] ;
 	bool countIn_ ;          // en la precuenta (no suena nada más)
 	int countStep_ ;
 	bool countFirst_ ;
