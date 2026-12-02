@@ -4009,6 +4009,8 @@ static std::string lpModeText() {
  ************************************************************/
 
 static int lpTrack_ = -1;          // la pista del secuenciador (-1: la del cursor)
+static int lpFocusCell_ = -1;      // la última celda con la que se hizo algo (lanzar, duplicar, pegar,
+                                   // desactivar...): el secuenciador abre esa
 static int lpPad_[SONG_CHANNEL_COUNT];    // batería: el pad elegido (0..15) de cada pista
 static int lpPage_[SONG_CHANNEL_COUNT];   // el compás que se ve (batería: el primero de los dos)
 static int lpHalf_[SONG_CHANNEL_COUNT];   // melódico: la mitad del compás (0: pasos 1-8; 1: 9-16)
@@ -4114,6 +4116,7 @@ int SongView::lpSeqTrack() {
 
 int SongView::lpSeqCell(int c) {
     if (!viewData_ || !viewData_->project_ || !viewData_->project_->TrackExists(c)) return -1;
+    if (lpFocusCell_ >= 0 && lpFocusCell_ % SONG_CHANNEL_COUNT == c) return lpFocusCell_;
     Player *player = Player::GetInstance();
     if (player->IsRunning() && player->IsChannelPlaying(c) && viewData_->currentPlayChain_[c] != 0xFF) {
         int row = viewData_->songPlayPos_[c];
@@ -4505,6 +4508,7 @@ void SongView::LaunchpadFollowView(ViewType vt) {
     else if (vt == VT_CLIP && lpCanSeq(viewData_->songX_)) {
         m = 2;
         lpTrack_ = viewData_->songX_;
+        lpFocusCell_ = viewData_->songX_ + SONG_CHANNEL_COUNT * (viewData_->songY_ + viewData_->songOffset_);
     }
     if (m != lpMode_) {
         lpMode_ = m;
@@ -4677,6 +4681,7 @@ bool SongView::lpSeqPress(int r, int col) {
         int t = r;   // las pistas
         if (!project->TrackExists(t)) return false;
         lpTrack_ = t;
+        if (lpFocusCell_ % SONG_CHANNEL_COUNT != t) lpFocusCell_ = -1;   // otra pista: lo que suena (o la fila del cursor)
         lpHeldSt_.clear();
         lpShowScreen();
         char m[48];
@@ -4847,7 +4852,8 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             LpHold h = {1000 + d1, lpMode_, now, false};
             lpHoldMode_ = h;
             lpMode_ = d1 == 108 ? 0 : d1 == 111 ? 1 : 2;
-            if (lpMode_ == 2) lpTrack_ = viewData_->songX_;   // empieza en la pista del cursor
+            if (lpMode_ == 2)   // el último clip que se tocó en la Session (si no, la pista del cursor)
+                lpTrack_ = lpFocusCell_ >= 0 ? lpFocusCell_ % SONG_CHANNEL_COUNT : viewData_->songX_;
             lpShowScreen();
             SetNotification(lpModeText().c_str());
         }
@@ -4938,6 +4944,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         unsigned char d = viewData_->song_->data_[ci];
         if (d == 0xFF) return true;
         bool off = toggleCellOff(c, row);
+        lpFocusCell_ = ci;
         lpSay(off ? "Clip %s desactivado (no suena)" : "Clip %s activado", isAudioColumn(c) ? clipLabel(d).c_str() : hex2(d).c_str());
         return true;
     }
@@ -4956,6 +4963,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
             sesClip_.push_back(cell);
             MixerService::GetInstance()->Lock();
             song->data_[ci] = 0xFF;
+            if (lpFocusCell_ == ci) lpFocusCell_ = -1;
             MixerService::GetInstance()->Unlock();
             View::SetNotification("clip cortado (▶ + celda: pegarlo)");
             lpHistoryDone();
@@ -4963,6 +4971,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         }
         if (lpDupSrc_ < 0 && d != 0xFF) {   // el clip que se va a duplicar
             lpDupSrc_ = ci;
+            lpFocusCell_ = ci;
             View::SetNotification("toca dónde duplicarlo");
             isDirty_ = true;
             return true;
@@ -4983,6 +4992,7 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         lpHistory();
         int skipped;
         int n = pasteCells(cells, c, row, skipped);
+        if (n > 0) lpFocusCell_ = ci;
         if (n == 0) View::SetNotification(skipped ? "no cabe ahí (audio y MIDI no se mezclan)" : "nada que pegar");
         else View::SetNotification(lpDupSrc_ >= 0 ? "clip duplicado" : "clip pegado");
         lpHistoryDone();
@@ -4994,12 +5004,14 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
         if ((rs && rc == c && rr == row) ||
             (!rs && lpArm_ && c == viewData_->songX_ && viewData_->song_->data_[ci] == 0xFF)) {
             recAt(c, row);
+            lpFocusCell_ = ci;
             return true;
         }
     }
     unsigned char cd = viewData_->song_->data_[ci];
     if (cd != 0xFF) {
         player->LaunchClip(c, row);
+        lpFocusCell_ = ci;
         const std::string &nm = viewData_->song_->GetClipName(cd);
         if (nm.empty()) lpSay("Lanza el clip %02X en %s", cd, project->GetTrackName(c));
         else lpSay("Lanza %s en %s", nm.c_str(), project->GetTrackName(c));
