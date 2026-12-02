@@ -18,6 +18,7 @@ class InstrumentView: public FieldView, public I_Observer, public LaunchHost {
 public:
 	InstrumentView(GUIWindow &w,ViewData *data) ;
 	virtual ~InstrumentView() ;
+	void SurfaceToggleAutoRec() { toggleAutoRec() ; }   // trk2als: AUTO en el Maschine Mikro (como Y + Start)
 
 	virtual void ProcessButtonMask(unsigned short mask,bool pressed) ;
 	void processButtonMask(unsigned short mask,bool pressed) ;

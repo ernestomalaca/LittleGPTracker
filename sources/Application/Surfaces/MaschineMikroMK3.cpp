@@ -38,6 +38,7 @@
 #include <errno.h>
 #include <glob.h>
 #include <math.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -419,6 +420,8 @@ static int mkNote[SONG_CHANNEL_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1} ;     /
 static int mkFocusCell = -1 ;        // la última celda con la que se hizo algo
 static int mkDupSrc = -1 ;           // Duplicate: el clip de origen
 static bool mkFixedVel = false ;
+static bool mkNameColors = false ;   // Kit: colores por el nombre del pad (PAD MODE otra vez)
+static int mkRepPrev = -1 ;          // Note Repeat llevó a Kit / Teclado desde este modo
 static bool mkRepHeld = false, mkRepPin = false ;
 static int mkRepRate = 3 ;           // 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32
 static const char *mkRateName[6] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"} ;
@@ -647,6 +650,7 @@ static void mkSetMode(int m) {
 
 // lo que muestran los pads ahora (los botones sostenidos mandan)
 static int mkLayout() {
+	if (mkDown[B_SHIFT] && mkMode == M_TRACKS) return L_TRACKS ;   // (Shift + pad vacío: pista nueva)
 	if (mkDown[B_SHIFT]) return L_SHIFT ;
 	if (mkDown[B_EVENTS]) return L_BARS ;
 	bool ms = mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] ;
@@ -1046,8 +1050,28 @@ static void mkShiftPad(int n) {   // n: 1..16, el 1 abajo a la izquierda
 static void mkTracksPad(int t) {
 	Project *p = P() ;
 	Player *player = Player::GetInstance() ;
-	if (t >= SONG_CHANNEL_COUNT || !p->TrackExists(t)) return ;
+	if (t >= SONG_CHANNEL_COUNT) return ;
+	if (!p->TrackExists(t)) {
+		if (mkDown[B_SHIFT]) {   // Shift + pad vacío: pista nueva (Chancho abre el navegador de sonidos)
+			mkShowView(VT_SONG) ;
+			H->SurfNewTrack() ;
+			say("Pista nueva: elige su sonido en la pantalla") ;
+		}
+		return ;
+	}
 	const char *nm = p->GetTrackName(t) ;
+	if (mkDown[B_ERASE]) {   // borrar la pista: no se deshace, así que se confirma en la pantalla
+		mkModUsed[B_ERASE] = true ;
+		mkShowView(VT_SONG) ;
+		H->SurfAskDeleteTrack(t) ;
+		say("¿Borrar %s? Confirma en la pantalla", nm) ;
+		return ;
+	}
+	if (mkDown[B_DUPLICATE]) {
+		mkModUsed[B_DUPLICATE] = true ;
+		say("Duplicar una pista: todavía no") ;
+		return ;
+	}
 	if (mkDown[B_MUTE]) {
 		UIController::GetInstance()->ToggleMute(t, t) ;
 		say(player->IsChannelMuted(t) ? "Mute: %s" : "Suena: %s", nm) ;
@@ -1167,6 +1191,36 @@ static void mkPadDown(int idx, int val) {
 	case L_SCENES: {
 		int row = mkSceneRow + idx ;
 		if (row >= SONG_ROW_COUNT) break ;
+		Song *song = VD->song_ ;
+		if (mkDown[B_ERASE]) {   // la fila completa fuera (se deshace con Shift + 1)
+			mkModUsed[B_ERASE] = true ;
+			H->SurfHistory() ;
+			MixerService::GetInstance()->Lock() ;
+			for (int t = 0; t < SONG_CHANNEL_COUNT; t++) song->data_[t + SONG_CHANNEL_COUNT * row] = 0xFF ;
+			MixerService::GetInstance()->Unlock() ;
+			H->SurfHistoryDone() ;
+			if (mkFocusCell >= 0 && mkFocusCell / SONG_CHANNEL_COUNT == row) mkFocusCell = -1 ;
+			say("Fila %d borrada", row + 1) ;
+			break ;
+		}
+		if (mkDown[B_DUPLICATE]) {   // a la primera fila vacía de abajo
+			mkModUsed[B_DUPLICATE] = true ;
+			int to = -1 ;
+			for (int r = row + 1; r < SONG_ROW_COUNT && to < 0; r++) {
+				bool empty = true ;
+				for (int t = 0; t < SONG_CHANNEL_COUNT && empty; t++) empty = song->data_[t + SONG_CHANNEL_COUNT * r] == 0xFF ;
+				if (empty) to = r ;
+			}
+			if (to < 0) { say("No hay fila vacía abajo") ; break ; }
+			H->SurfHistory() ;
+			int n = 0, skipped = 0 ;
+			for (int t = 0; t < SONG_CHANNEL_COUNT; t++)
+				if (song->data_[t + SONG_CHANNEL_COUNT * row] != 0xFF) n += H->SurfPaste(t, to, t + SONG_CHANNEL_COUNT * row, skipped) ;
+			H->SurfHistoryDone() ;
+			if (n == 0) say("La fila %d está vacía", row + 1) ;
+			else say("Fila %d duplicada en la %d", row + 1, to + 1) ;
+			break ;
+		}
 		H->SurfLaunchScene(row) ;
 		say("Escena %d", row + 1) ;
 		break ;
@@ -1269,6 +1323,36 @@ static int mkModeOf(int b) {
 	}
 }
 
+// Shift + DUPLICATE (como Double Loop del Push): el clip mide el doble y su
+// contenido se repite (notas y automatización)
+static void mkDouble(int c) {
+	unsigned char id ;
+	Clip *clip = mkClip(c, &id) ;
+	if (!clip) { say(H->SurfIsAudio(c) ? "Doblar: solo clips MIDI" : "No hay clip") ; return ; }
+	int pages = clip->pages > 0 ? clip->pages : 1 ;
+	if (pages * 2 > CLIP_MAX_PAGES) { say("Ya no cabe: máximo %d compases", CLIP_MAX_PAGES) ; return ; }
+	H->SurfHistory() ;
+	MixerService::GetInstance()->Lock() ;
+	int steps = pages * CLIP_STEPS_PER_PAGE ;
+	size_t n = clip->notes.size() ;
+	for (size_t i = 0; i < n; i++) {
+		ClipNote x = clip->notes[i] ;
+		x.start += steps ;
+		clip->notes.push_back(x) ;
+	}
+	int ticks = steps * CLIP_TICKS ;
+	for (size_t l = 0; l < clip->lanes.size(); l++) {
+		std::vector<AutoPoint> &pt = clip->lanes[l].points ;
+		size_t m = pt.size() ;
+		for (size_t k = 0; k < m; k++) if (pt[k].pos < ticks) pt.push_back(AutoPoint(pt[k].pos + ticks, pt[k].value, pt[k].ramp, pt[k].inv)) ;
+		clip->lanes[l].Sort() ;
+	}
+	clip->pages = pages * 2 ;
+	MixerService::GetInstance()->Unlock() ;
+	H->SurfHistoryDone() ;
+	say("Clip doblado: %d compases", pages * 2) ;
+}
+
 static void mkTransportPlay(bool restart) {
 	Player *player = Player::GetInstance() ;
 	int c = mkTrack() ;
@@ -1295,7 +1379,11 @@ static void mkButton(int b, bool down) {
 			if (mkHold.used || now - mkHold.t >= 400) mkSetMode(mkHold.prev) ;
 			mkHold.btn = -1 ;
 		}
-		if (b == B_NOTEREPEAT) { mkRepHeld = false ; mkRepUpdate() ; }
+		if (b == B_NOTEREPEAT) {
+			mkRepHeld = false ;
+			if (!mkRepActive() && mkRepPrev >= 0) { int m2 = mkRepPrev ; mkRepPrev = -1 ; mkSetMode(m2) ; }
+			mkRepUpdate() ;
+		}
 		if (b == B_DUPLICATE) mkDupSrc = -1 ;
 		if (b == B_EVENTS) { mkBarHeld = mkBarKey = -1 ; }
 		if (!mkModUsed[b] && !mkDown[B_SHIFT]) {   // solos, sin pad: a la pista elegida
@@ -1316,6 +1404,33 @@ static void mkButton(int b, bool down) {
 			case B_STOP:
 				if (player->IsRunning()) { player->Transport() ; say("Stop") ; }
 				break ;
+			case B_ERASE:      // solo: el clip enfocado fuera (queda para pegar; se deshace)
+			case B_DUPLICATE: {   // solo: el clip enfocado a la siguiente fila vacía de abajo
+				if (mkMode == M_SCENES || mkMode == M_TRACKS || mkMode == M_MIXER) { say(b == B_ERASE ? "ERASE + pad" : "DUPLICATE + pad") ; break ; }
+				int cell = mkCell(c) ;
+				unsigned char d = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
+				if (d == 0xFF) { say("No hay clip") ; break ; }
+				int row = cell / SONG_CHANNEL_COUNT ;
+				if (b == B_ERASE) {
+					H->SurfHistory() ;
+					H->SurfCut(c, row) ;
+					H->SurfHistoryDone() ;
+					mkFocusCell = -1 ;
+					say("Clip borrado (Shift + 1: deshacer)") ;
+					break ;
+				}
+				int to = -1 ;
+				for (int r = row + 1; r < SONG_ROW_COUNT && to < 0; r++) if (VD->song_->data_[c + SONG_CHANNEL_COUNT * r] == 0xFF) to = r ;
+				if (to < 0) { say("No hay lugar abajo") ; break ; }
+				H->SurfHistory() ;
+				int skipped = 0 ;
+				if (H->SurfPaste(c, to, cell, skipped) > 0) {
+					mkFocusCell = c + SONG_CHANNEL_COUNT * to ;
+					say("Clip duplicado en la fila %d", to + 1) ;
+				}
+				H->SurfHistoryDone() ;
+				break ;
+			}
 			default: break ;
 			}
 		}
@@ -1326,15 +1441,25 @@ static void mkButton(int b, bool down) {
 	mkModUsed[b] = false ;
 	int m = mkModeOf(b) ;
 	if (m >= 0) {
+		mkRepPrev = -1 ;   // (cambiaste de modo a mano: Note Repeat ya no regresa)
 		if (mkDown[B_SHIFT]) { mkHold.btn = -1 ; mkSetMode(m) ; return ; }   // Shift + modo: se queda
-		if (m == mkMode) return ;
+		if (m == mkMode) {
+			if (m == M_KIT) {
+				mkNameColors = !mkNameColors ;
+				say(mkNameColors ? "Kit: colores por el nombre del pad" : "Kit: el color de la pista") ;
+			}
+			return ;
+		}
 		MkHold h = {b, mkMode, now, false} ;
 		mkHold = h ;
 		mkSetMode(m) ;
 		return ;
 	}
 	switch (b) {
-	case B_SHIFT: case B_EVENTS: case B_SELECT: case B_SOLO: case B_ERASE: case B_DUPLICATE: case B_TEMPO: case B_SWING:
+	case B_DUPLICATE:
+		if (mkDown[B_SHIFT]) { mkModUsed[B_DUPLICATE] = true ; mkDouble(c) ; }   // Shift + DUPLICATE: doblar el clip
+		break ;
+	case B_SHIFT: case B_EVENTS: case B_SELECT: case B_SOLO: case B_ERASE: case B_TEMPO: case B_SWING:
 		break ;   // se sostienen
 	case B_MUTE:
 		if (mkDown[B_SHIFT]) {   // Shift + Mute: todas suenan, sin solo
@@ -1349,6 +1474,7 @@ static void mkButton(int b, bool down) {
 	case B_STOP:
 		if (mkDown[B_SHIFT]) { mkModUsed[B_STOP] = true ; player->StopAllClips() ; say("Stop: todos los clips (el reloj sigue)") ; }
 		break ;
+
 	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
 		int d = b == B_LEFT ? -1 : 1 ;
 		for (int t = c + d; t >= 0 && t < SONG_CHANNEL_COUNT; t += d)
@@ -1403,11 +1529,28 @@ static void mkButton(int b, bool down) {
 		mkFixedVel = !mkFixedVel ;
 		say(mkFixedVel ? "Velocity fija: 100" : "Velocity: la fuerza del golpe") ;
 		break ;
-	case B_NOTEREPEAT:
+	case B_NOTEREPEAT: {
 		if (mkDown[B_SHIFT]) { mkRepPin = !mkRepPin ; say(mkRepPin ? "Note Repeat fijo: %s" : "Note Repeat apagado", mkRateName[mkRepRate]) ; }
 		else { mkRepHeld = true ; say("Note Repeat: %s (la tira cambia la velocidad)", mkRateName[mkRepRate]) ; }
+		// como en el script: si no estás en Kit / Teclado, te lleva (y al soltar, regresa)
+		if (mkRepActive() && mkMode != M_KIT && mkMode != M_KEYS && (mkKit(c) || mkMel(c))) {
+			mkRepPrev = mkMode ;
+			int keepPrev = mkRepPrev ;
+			mkSetMode(mkKit(c) ? M_KIT : M_KEYS) ;
+			mkRepPrev = keepPrev ;
+		}
+		if (!mkRepActive() && mkRepPrev >= 0) { int m2 = mkRepPrev ; mkRepPrev = -1 ; mkSetMode(m2) ; }
 		mkRepUpdate() ;
 		break ;
+	}
+	case B_AUTO: {   // grabar automatización: lo mismo que Y + Start en el instrumento
+		int owner = p->GetTrackInstrument(c) ;
+		if (owner < 0 || H->SurfIsAudio(c)) { say("Esta pista no tiene instrumento") ; break ; }
+		VD->currentInstrument_ = owner ;
+		mkShowView(VT_INSTRUMENT) ;
+		H->SurfAutoRec() ;
+		break ;
+	}
 	default: break ;
 	}
 }
@@ -1415,6 +1558,17 @@ static void mkButton(int b, bool down) {
 static void mkEncoder(int d) {
 	Project *p = P() ;
 	int c = mkTrack() ;
+	if (mkDown[B_KEYBOARD]) {   // KEYBOARD + perilla: la raíz (y el Teclado se queda)
+		if (mkHold.btn == B_KEYBOARD) mkHold.btn = -1 ;
+		Variable *v = p->FindVariable(VAR_SCALEROOT) ;
+		if (!v) return ;
+		int r = ((v->GetInt() + d) % 12 + 12) % 12 ;
+		v->SetInt(r) ;
+		for (int t = 0; t < SONG_CHANNEL_COUNT; t++) mkKbBase[t] = -1 ;
+		static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"} ;
+		say("Raíz: %s", nn[r]) ;
+		return ;
+	}
 	if (mkHold.btn >= 0) mkHold.used = true ;
 	if (mkDown[B_TEMPO]) {
 		Variable *v = p->FindVariable(VAR_TEMPO) ;
@@ -1553,6 +1707,29 @@ static unsigned char mkTrackPad(int t, int lvl) {
 static const int C_RED = 1, C_ORANGE = 2, C_YELLOW = 5, C_GREEN = 7, C_BLUE = 11, C_WHITE = 17 ;
 static void mkPadLed(int idx, unsigned char v) { mkLed[39 + idx] = v ; }
 
+// Kit: el color por el nombre del pad (como el script: "Kick" en rojo); 0 = sin pista
+static int mkNameHue(const std::string &name) {
+	std::string n ;
+	for (size_t i = 0; i < name.size(); i++) n += char(tolower((unsigned char)name[i])) ;
+	struct { const char *k ; int c ; } t[] = {
+		{"kick", 1}, {"bombo", 1}, {"bd", 1}, {"808", 1},
+		{"snare", 4}, {"tarola", 4}, {"caja", 4}, {"sd", 4},
+		{"clap", 5}, {"palma", 5},
+		{"rim", 2}, {"side", 2},
+		{"open", 10}, {"oh", 10},
+		{"hat", 9}, {"hh", 9}, {"hihat", 9},
+		{"tom", 13},
+		{"crash", 11}, {"ride", 11}, {"cym", 11}, {"plato", 11},
+		{"perc", 7}, {"conga", 7}, {"bongo", 7}, {"shak", 7}, {"tamb", 7}, {"cow", 7}, {"clav", 7}, {"guiro", 7},
+	} ;
+	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+		if (n.find(t[i].k) != std::string::npos) {
+			if (t[i].c == 9 && (n.find("open") != std::string::npos || n.find(" o") != std::string::npos)) return 10 ;
+			return t[i].c ;
+		}
+	return 0 ;
+}
+
 static void mkLights() {
 	Project *p = P() ;
 	Player *player = Player::GetInstance() ;
@@ -1577,6 +1754,10 @@ static void mkLights() {
 	mkLed[B_NOTES] = MidiCapture::LastNoteMs() ? BB : BD ;
 	mkLed[B_NOTEREPEAT] = mkRepPin ? (blink ? BB : BN) : mkRepHeld ? BB : BD ;
 	mkLed[B_FIXEDVEL] = mkFixedVel ? BB : BD ;
+	{
+		int ar = player->AutoRecState() ;
+		mkLed[B_AUTO] = ar == 2 ? BB : ar == 1 ? (blink ? BB : BD) : BD ;
+	}
 	mkLed[B_PERFORM] = mkLed[B_PLUGIN] = BD ;
 	mkLed[B_LEFT] = mkLed[B_RIGHT] = BD ;
 	(void)OFF ;
@@ -1588,13 +1769,18 @@ static void mkLights() {
 			int idx = (3 - (n - 1) / 4) * 4 + (n - 1) % 4 ;
 			int cc = col[n] ;
 			if (n == 12 && !mkCopied) cc = 0 ;
-			mkPadLed(idx, mkPadVal(cc, NORMAL)) ;
+			int lv = NORMAL ;
+			if (n == 1 || n == 2) lv = H->SurfCanUndo(n == 2) ? BRIGHT : DIM ;   // brillan solo si se puede
+			mkPadLed(idx, mkPadVal(cc, lv)) ;
 		}
 		break ;
 	}
 	case L_TRACKS:
 		for (int t = 0; t < SONG_CHANNEL_COUNT && t < 16; t++) {
-			if (!p->TrackExists(t)) continue ;
+			if (!p->TrackExists(t)) {   // con Shift: dónde cabe una pista nueva
+				if (mkDown[B_SHIFT]) mkPadLed((3 - t / 4) * 4 + t % 4, mkPadVal(C_WHITE, blink ? NORMAL : DIM)) ;
+				continue ;
+			}
 			int idx = (3 - t / 4) * 4 + t % 4 ;
 			unsigned char v = mkTrackPad(t, t == c ? BRIGHT : DIM) ;
 			if (player->IsChannelMuted(t)) v = mkPadVal(C_WHITE, DIM) ;
@@ -1661,9 +1847,11 @@ static void mkLights() {
 			if (clip && play >= 0)
 				for (size_t i = 0; i < clip->notes.size() && !hit; i++)
 					hit = clip->notes[i].start == play && clip->notes[i].pitch == base + pd && !clip->notes[i].off ;
-			unsigned char v = has ? mkTrackPad(c, DIM) : 0 ;
+			int nh = mkNameColors && has ? mkNameHue(kit->PadName(base + pd)) : 0 ;
+			unsigned char v = has ? (nh ? mkPadVal(nh, DIM) : mkTrackPad(c, DIM)) : 0 ;
 			if (kit->KitPadMuted(base + pd)) v = mkPadVal(C_WHITE, DIM) ;
-			else if (hit || mkPadHeld[idx]) v = mkTrackPad(c, BRIGHT) ;
+			else if (mkPadHeld[idx]) v = nh ? mkPadVal(nh, BRIGHT) : mkTrackPad(c, BRIGHT) ;
+			else if (hit) v = mkPadVal(C_YELLOW, BRIGHT) ;   // (lo que suena del clip, en amarillo, como el script)
 			if (pd == mkPad[c] && !kit->KitPadMuted(base + pd)) v = hit ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
 			mkPadLed(idx, v) ;
 		}
@@ -1671,12 +1859,22 @@ static void mkLights() {
 	}
 	case L_KEYS: {
 		int root = ((p->GetScaleRoot() % 12) + 12) % 12 ;
+		unsigned char kid ;
+		Clip *kclip = mkClip(c, &kid) ;
+		int kplay = kclip ? mkPlayStep(c, kid) : -1 ;
 		for (int n = 1; n <= 16; n++) {
 			int idx = (3 - (n - 1) / 4) * 4 + (n - 1) % 4 ;
 			int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
 			if (pitch < 0) continue ;
 			bool isRoot = ((pitch - root) % 12 + 12) % 12 == 0 ;
 			unsigned char v = mkTrackPad(c, isRoot ? NORMAL : DIM) ;
+			bool sounding = false ;   // una nota del clip que está sonando
+			if (kclip && kplay >= 0)
+				for (size_t i = 0; i < kclip->notes.size() && !sounding; i++) {
+					const ClipNote &x = kclip->notes[i] ;
+					sounding = x.pitch == pitch && !x.off && kplay >= x.start && kplay < x.start + (x.len > 0 ? x.len : 1) ;
+				}
+			if (sounding) v = mkPadVal(C_YELLOW, BRIGHT) ;
 			if (mkPadHeld[idx]) v = mkPadVal(C_GREEN, BRIGHT) ;
 			mkPadLed(idx, v) ;
 		}

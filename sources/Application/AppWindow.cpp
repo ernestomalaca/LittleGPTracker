@@ -1270,6 +1270,10 @@ void AppWindow::CaptureFromSurface() {
     if (instance && !instance->_overlayOn) instance->captureNow();
 }
 
+void AppWindow::AutoRecFromSurface() {
+    if (instance && !instance->_overlayOn && instance->_instrumentView) instance->_instrumentView->SurfaceToggleAutoRec();
+}
+
 // trk2als: capturar (R2 o Y + Select): lo último que hiciste: notas tocadas
 // (se vuelven clip) o un parámetro movido (su curva)
 void AppWindow::captureNow() {

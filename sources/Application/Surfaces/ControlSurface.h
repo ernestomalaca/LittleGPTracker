@@ -51,6 +51,10 @@ public:
 	virtual void SurfHistoryDone() = 0 ;
 	virtual bool SurfUndo(bool redo) = 0 ;
 	virtual void SurfCapture() = 0 ;                    // como R2: lo que tocaste se vuelve clip
+	virtual bool SurfCanUndo(bool redo) = 0 ;           // ¿hay qué deshacer / rehacer?
+	virtual void SurfAskDeleteTrack(int track) = 0 ;    // borrar una pista (pregunta en la pantalla: no se deshace)
+	virtual void SurfNewTrack() = 0 ;                   // pista MIDI nueva (abre el navegador de sonidos)
+	virtual void SurfAutoRec() = 0 ;                    // grabar automatización (como Y + Start en el instrumento)
 } ;
 
 class ControlSurface {

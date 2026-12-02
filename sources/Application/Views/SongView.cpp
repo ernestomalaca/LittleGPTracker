@@ -3813,6 +3813,7 @@ void SongView::LaunchpadFollowView(ViewType vt) {
 }
 
 void SongView::SurfCapture() { AppWindow::CaptureFromSurface(); }
+void SongView::SurfAutoRec() { AppWindow::AutoRecFromSurface(); }
 
 ViewData *SongView::SurfData() { return viewData_; }
 
