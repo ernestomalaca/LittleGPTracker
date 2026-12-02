@@ -1741,6 +1741,7 @@ void Player::playClipStep(int channel) {
     int chain = viewData_->currentPlayChain_[channel];
     if (chain == 0xFF) return;
     Clip &clip = viewData_->song_->clips_->Get(chain);
+    if (clip.off) return;   // trk2als: desactivado: corre pero no suena
     int step = viewData_->chainPlayPos_[channel] * 16 + viewData_->phrasePlayPos_[channel];
     autoStep_[channel] = step;   // para la automatización (updateAutomation)
     autoStepSlice_[channel] = sliceCount_;

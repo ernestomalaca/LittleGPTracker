@@ -144,6 +144,7 @@ void ClipBank::Save(TiXmlNode *node) {
 		e.SetAttribute("PAGES",c.pages) ;
 		if (!c.name.empty()) e.SetAttribute("NAME",c.name.c_str()) ;
 		if (c.follow) e.SetAttribute("FOLLOW",int(c.follow)) ;
+		if (c.off) e.SetAttribute("DISABLED",1) ;
 		if (c.loopStart>=0) {
 			e.SetAttribute("LOOPSTART",c.loopStart) ;
 			e.SetAttribute("LOOPEND",c.loopEnd) ;
@@ -208,6 +209,7 @@ void ClipBank::Restore(TiXmlElement *element) {
 		clip.pages=pages ;
 		if (const char *nm=e->Attribute("NAME")) clip.name=nm ;
 		if (const char *fo=e->Attribute("FOLLOW")) clip.follow=(unsigned char)atoi(fo) ;
+		if (const char *di=e->Attribute("DISABLED")) clip.off=atoi(di)!=0 ;
 		// ojo: este TinyXML pone 0 si el atributo no está
 		const char *lsa=e->Attribute("LOOPSTART"),*lea=e->Attribute("LOOPEND") ;
 		int ls=lsa?atoi(lsa):-1,le=lea?atoi(lea):-1 ;

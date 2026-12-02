@@ -3479,7 +3479,14 @@ void SongView::drawBlockGrid() {
                 if (viewData_->song_->HasStop(i, row))
                     FillRect(x + w / 2 - 3, y + h / 2 - 3, 6, 6, Mix(bg, fg, gridPct(lightBg, 18)), 1);
             } else {
-                FillRect(x, y, w, h, tc, 3);
+                // trk2als: desactivado (Shift + clip en el Launchpad): hueco, como las notas desactivadas
+                bool clipOff = !audio && cell != newSlotCell_ && viewData_->song_->clips_->Get(d).off;
+                GUIColor ink = bg;
+                if (clipOff) {
+                    FillRect(x, y, w, h, lit ? Mix(bg, fg, gridPct(lightBg, 11)) : cellBg, 3);
+                    FrameRect(x, y, w, h, tc, 3, 2);
+                    ink = tc;
+                } else FillRect(x, y, w, h, tc, 3);
                 // número grande y nombre chico
                 char id[8];
                 std::string name;
@@ -3495,11 +3502,11 @@ void SongView::drawBlockGrid() {
                     snprintf(id, sizeof(id), "%02X", d);
                     name = viewData_->song_->GetClipName(d);
                 }
-                DrawText(x + 5, y + 4, id, bg, 1);
+                DrawText(x + 5, y + 4, id, ink, 1);
                 if (!name.empty() && h >= 34) {   // trk2als: el nombre también grande (completo arriba, en la barra)
                     int room = (w - 8) / 16;
                     if (TextLen(name) > room) name = name.substr(0, room);
-                    DrawText(x + 5, y + h - 19, name.c_str(), bg, 1);
+                    DrawText(x + 5, y + h - 19, name.c_str(), ink, 1);
                 }
             }
             // lo que suena: marco blanco; lo que está en cola (Live): marco que parpadea
@@ -3810,6 +3817,7 @@ void SongView::LaunchpadTick() {
             float f = player->IsChannelMuted(c) ? 0.12f : 0.45f;
             int dim = lpRGB(int(trackColors[tci][0] / 4 * f), int(trackColors[tci][1] / 4 * f), int(trackColors[tci][2] / 4 * f));
             if (d != 0xFF) rowHas = true;
+            if (d != 0xFF && !isAudioColumn(c) && viewData_->song_->clips_->Get(d).off) dim = lpRGB(5, 5, 6);   // desactivado: gris
             if (playing) { want[led] = GREEN; rowPlay = true; }
             else if (queued) { want[led] = blink ? GREEN : dim; rowQueued = true; }
             else if (d != 0xFF) want[led] = dim;
@@ -4098,11 +4106,12 @@ static int lpBarColor(Clip *clip, int b, bool shown, int play, int tr, int tg, i
     int pages = clip ? clip->pages : 0;
     int ls = 0, le = pages - 1;
     if (clip && clip->loopStart >= 0) { ls = clip->loopStart; le = clip->loopEnd; }
-    int v = 0;
-    if (b < pages) v = (b >= ls && b <= le) ? lpRGB(tr, tg, tb) : lpRGB(int(tr * 0.15f), int(tg * 0.15f), int(tb * 0.15f));
-    if (shown) v = lpRGB(4, 63, 12);
-    if (play >= 0 && play / 16 == b) v = lpRGB(50, 50, 50);
-    return v;
+    (void)tr; (void)tg; (void)tb;
+    // el que suena: verde; los del loop (sin loop: todo el clip): blancos (el
+    // que se ve, más claro); fuera del loop no se ven aunque tengan algo
+    if (play >= 0 && play / 16 == b) return lpRGB(4, 63, 12);
+    if (b < pages && b >= ls && b <= le) return shown ? lpRGB(50, 50, 50) : lpRGB(14, 14, 14);
+    return 0;
 }
 
 void SongView::lpSeqLights(int *want) {
@@ -4829,6 +4838,19 @@ bool SongView::LaunchpadEvent(unsigned char status, unsigned char d1, unsigned c
     int c = col - 1;
     if (!project->TrackExists(c)) return false;
     int ci = c + SONG_CHANNEL_COUNT * row;
+    if (lpShift_) {   // Shift + clip: desactivarlo (se lanza pero no suena) o activarlo
+        unsigned char d = viewData_->song_->data_[ci];
+        if (d == 0xFF) return true;
+        if (isAudioColumn(c)) { lpSay("Solo los clips MIDI se desactivan"); return true; }
+        lpHistory();
+        Clip &cl = viewData_->song_->clips_->Get(d);
+        MixerService::GetInstance()->Lock();
+        cl.off = !cl.off;
+        MixerService::GetInstance()->Unlock();
+        lpSay(cl.off ? "Clip %02X desactivado (no suena)" : "Clip %02X activado", d);
+        lpHistoryDone();
+        return true;
+    }
     if (lpLeftHeld_ || lpRightHeld_) {   // ◀ + clip: cortar; ▶ + vacío: pegar; ▶ + clip y otro: duplicar
         Song *song = viewData_->song_;
         unsigned char d = song->data_[ci];

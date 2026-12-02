@@ -64,13 +64,13 @@ struct AutoLane {
 
 class Clip {
 public:
-	Clip():pages(0),loopStart(-1),loopEnd(-1),follow(0) {}
-	void Clear() { pages=0 ; notes.clear() ; lanes.clear() ; name.clear() ; loopStart=loopEnd=-1 ; follow=0 ; }
+	Clip():pages(0),loopStart(-1),loopEnd(-1),follow(0),off(false) {}
+	void Clear() { pages=0 ; notes.clear() ; lanes.clear() ; name.clear() ; loopStart=loopEnd=-1 ; follow=0 ; off=false ; }
 	bool IsEmpty() const { return pages==0 ; }
 	int Steps() const { return pages*CLIP_STEPS_PER_PAGE ; }
 	bool operator==(const Clip &o) const {
 		return pages==o.pages && notes==o.notes && lanes==o.lanes &&
-		       loopStart==o.loopStart && loopEnd==o.loopEnd && follow==o.follow ;
+		       loopStart==o.loopStart && loopEnd==o.loopEnd && follow==o.follow && off==o.off ;
 	}
 	bool operator!=(const Clip &o) const { return !(*this==o) ; }
 	int pages ;                    // 0 = clip vacío (sin crear)
@@ -79,6 +79,7 @@ public:
 	int loopStart,loopEnd ;        // compases; -1 = sin loop (suena entero)
 	unsigned char follow ;         // vueltas y stop al lanzarlo solo (ver Song::FOLLOW_*)
 	std::vector<AutoLane> lanes ;  // automatización
+	bool off ;                     // desactivado (como en Live): se lanza pero no suena
 	AutoLane *FindLane(unsigned int target,int pad) ;
 	AutoLane &GetLane(unsigned int target,int pad) ;   // la crea si no existe
 	void RemoveLane(unsigned int target,int pad) ;
