@@ -36,6 +36,7 @@
 #include "Application/Player/SysVolume.h"
 #include "Application/Player/MidiMap.h"
 #include "Application/Player/MidiOut.h"
+#include "Application/Surfaces/HidProbe.h"
 #include "Application/Instruments/Sticks.h"
 #include "Application/Instruments/SampleInstrument.h"
 
@@ -343,6 +344,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
         MidiOut::Start();   // trk2als: el MIDI que sale (reloj)
+        HidProbe::Start();  // trk2als: diagnóstico de controladores USB que no son MIDI (Maschine Mikro)
         {   // trk2als: los botones de volumen de la consola (y el volumen de la vez pasada)
             const char *v = Config::GetInstance()->GetValue("VOLUMEN");
             SysVolume::Start(v ? atoi(v) : -1);
@@ -1163,6 +1165,14 @@ void AppWindow::onUpdate() {
         }
     }
     if (_songView) _songView->LaunchpadTick();   // trk2als: las luces del Launchpad
+    {   // trk2als: lo que encontró el diagnóstico de controladores (Maschine Mikro)
+        std::string hm;
+        if (HidProbe::TakeMessage(hm) && _currentView) {
+            _currentView->SetNotification(hm.c_str());
+            _currentView->SetDirty(true);
+            _isDirty = true;
+        }
+    }
     {   // trk2als: MIDI in: sin nada escogido, el primero que se conectó
         std::string mi;
         if (MidiKeys::TakeAutoPick(mi) && _currentView) {
