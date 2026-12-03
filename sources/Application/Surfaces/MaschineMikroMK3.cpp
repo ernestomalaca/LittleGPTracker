@@ -677,8 +677,10 @@ static int mkLayout() {
 	bool ms = mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] ;
 	if (mkMode == M_KIT && (ms || mkDown[B_ERASE])) return L_KIT ;
 	if (mkMode == M_STEP && mkDown[B_ERASE]) return L_STEP ;
-	if (mkMode == M_CLIPS && (mkDown[B_SELECT] || mkDown[B_STOP] || mkDown[B_ERASE] || mkDown[B_DUPLICATE])) return L_CLIPS ;
-	if (mkMode == M_SCENES && (mkDown[B_SELECT] || mkDown[B_STOP] || mkDown[B_ERASE] || mkDown[B_DUPLICATE])) return L_SCENES ;
+	// en la Session los pads siguen siendo los clips aunque sostengas MUTE, SOLO,
+	// SELECT, STOP... (las pistas, con las cabeceras)
+	if (mkMode == M_CLIPS) return L_CLIPS ;
+	if (mkMode == M_SCENES) return L_SCENES ;
 	if (ms || mkDown[B_STOP]) return L_TRACKS ;
 	switch (mkMode) {
 	case M_CLIPS: return L_CLIPS ;
@@ -1139,6 +1141,19 @@ static void mkClipsPad(int c, int row) {
 		say("Stop: %s", p->GetTrackName(c)) ;
 		return ;
 	}
+	if (mkDown[B_MUTE]) {   // MUTE + clip: desactivarlo (no suena) u otra vez activarlo
+		mkModUsed[B_MUTE] = true ;
+		if (d == 0xFF) return ;
+		bool off = H->SurfToggleCellOff(c, row) ;
+		say(off ? "Clip %s desactivado" : "Clip %s activado", H->SurfClipLabel(c, d).c_str()) ;
+		return ;
+	}
+	if (mkDown[B_SOLO]) {   // SOLO + clip: solo de su pista
+		mkModUsed[B_SOLO] = true ;
+		H->SurfSolo(c) ;
+		say(H->SurfSoloed(c) ? "Solo: %s" : "Solo quitado", p->GetTrackName(c)) ;
+		return ;
+	}
 	if (mkDown[B_ERASE]) {   // cortar (queda para pegar con Duplicate)
 		mkModUsed[B_ERASE] = true ;
 		if (d == 0xFF) return ;
@@ -1216,6 +1231,7 @@ static void mkPadDown(int idx, int val) {
 		if (k > 0) { mkClipsPad(mkCol + k, mkRow + r) ; break ; }   // (las otras columnas: los clips, como en PATTERN)
 		int row = mkRow + r ;
 		if (row >= SONG_ROW_COUNT) break ;
+		if (mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] || mkDown[B_STOP]) break ;   // (no lanzar la escena por accidente)
 		Song *song = VD->song_ ;
 		if (mkDown[B_ERASE]) {   // la fila completa fuera (se deshace con Shift + 1)
 			mkModUsed[B_ERASE] = true ;
@@ -1414,14 +1430,7 @@ static void mkButton(int b, bool down) {
 		if (!mkModUsed[b] && !mkDown[B_SHIFT]) {   // solos, sin pad: a la pista elegida
 			const char *nm = p->TrackExists(c) ? p->GetTrackName(c) : "" ;
 			switch (b) {
-			case B_MUTE:
-				UIController::GetInstance()->ToggleMute(c, c) ;
-				say(player->IsChannelMuted(c) ? "Mute: %s" : "Suena: %s", nm) ;
-				break ;
-			case B_SOLO:
-				H->SurfSolo(c) ;
-				say(H->SurfSoloed(c) ? "Solo: %s" : "Solo quitado", nm) ;
-				break ;
+			// MUTE y SOLO solos no hacen nada: van con una cabecera o un pad
 			case B_SELECT:
 				H->SurfArm(c) ;
 				say(H->SurfArmed(c) ? "Rec arm: %s" : "Desarmada: %s", nm) ;
@@ -1550,6 +1559,12 @@ static void mkButton(int b, bool down) {
 			}
 		break ;
 	}
+	case B_ENCPRESS:   // el clic de la perilla, en la Session: la escena de la fila de arriba del cuadro
+		if ((mkMode == M_CLIPS || mkMode == M_SCENES) && mkRow < SONG_ROW_COUNT) {
+			H->SurfLaunchScene(mkRow) ;
+			say("Escena %02X", mkRow) ;
+		}
+		break ;
 	case B_PLAY: mkTransportPlay(mkDown[B_SHIFT]) ; break ;
 	case B_RESTART: mkTransportPlay(true) ; break ;
 	case B_REC: {   // grabar en la celda (la pista armada); otra vez: termina / cancela
@@ -1792,25 +1807,11 @@ static void mkLights() {
 	const unsigned char OFF = 0, BD = 0x7c, BN = 0x7e, BB = 0x7f ;
 	int modeBtn[7] = {B_PATTERN, B_SCENE, B_GROUP, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
 	for (int m = 0; m < 7; m++) mkLed[modeBtn[m]] = m == mkMode ? BB : BD ;
-	{   // las cabeceras (PAD MODE, KEYBOARD, CHORDS, STEP): con Shift, los modos; si no, las pistas
+	{   // las cabeceras (PAD MODE, KEYBOARD, CHORDS, STEP): apagadas; con Shift,
+		// los modos que guardan (Kit, Teclado, Pasos)
 		static const int hb[4] = {B_PADMODE, B_KEYBOARD, B_CHORDS, B_STEP} ;
-		int base = mkMode == M_MIXER ? mkMixCol : mkCol ;
-		for (int k = 0; k < 4; k++) {
-			int t = base + k ;
-			unsigned char v = 0 ;
-			if (mkDown[B_SHIFT]) v = hb[k] == B_CHORDS ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BD) ;
-			else if (t < SONG_CHANNEL_COUNT && p->TrackExists(t)) {
-				// apagadas; solo mientras sostienes MUTE / SOLO / SELECT / STOP
-				// muestran el estado de cada pista
-				bool on = false ;
-				if (mkDown[B_MUTE]) on = player->IsChannelMuted(t) ;
-				else if (mkDown[B_SOLO]) on = H->SurfSoloed(t) ;
-				else if (mkDown[B_SELECT]) on = H->SurfArmed(t) ;
-				else if (mkDown[B_STOP]) on = player->IsRunning() && player->IsChannelPlaying(t) ;
-				v = on ? BB : 0 ;
-			}
-			mkLed[hb[k]] = v ;
-		}
+		for (int k = 0; k < 4; k++)
+			mkLed[hb[k]] = !mkDown[B_SHIFT] || hb[k] == B_CHORDS ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BD) ;
 	}
 	int holdBtns[] = {B_SHIFT, B_EVENTS, B_SELECT, B_SOLO, B_MUTE, B_ERASE, B_DUPLICATE, B_STOP, B_TEMPO, B_SWING} ;
 	for (size_t i = 0; i < sizeof(holdBtns) / sizeof(int); i++) mkLed[holdBtns[i]] = mkDown[holdBtns[i]] ? BB : BD ;
@@ -2331,7 +2332,12 @@ int MaschineMikroMK3::Ring(SurfaceHost &host, int &cell) {
 	H = &host ;
 	VD = host.SurfData() ;
 	if (!mkConn || !VD || !VD->project_) return 0 ;
-	switch (mkLayout()) {
+	int L = mkLayout() ;
+	// sostener MUTE / SOLO / SELECT / STOP no marca las cabeceras en la pantalla
+	// de Chancho (solo el modo Pistas las marca)
+	if (L == L_TRACKS && mkMode != M_TRACKS)
+		L = mkMode == M_KIT ? L_KIT : mkMode == M_KEYS ? L_KEYS : mkMode == M_STEP ? L_STEP : L_MIXER ;
+	switch (L) {
 	case L_CLIPS: case L_SCENES: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;
 	case L_MIXER: case L_TRACKS: return 2 ;
 	case L_KIT: case L_KEYS: case L_STEP: case L_BARS:
