@@ -1300,12 +1300,11 @@ void AppWindow::captureNow() {
             if (playRow < d->songOffset_ || playRow >= d->songOffset_ + 8) d->songOffset_ = playRow;
             d->songY_ = playRow - d->songOffset_;
             Player *player = Player::GetInstance();
-            // sin nada sonando: si cerró la vuelta, sigue en loop en seguida
-            // (live looping); si no, un compás de metrónomo y entra en el 1.
-            // Sonando: entra en el siguiente compás
-            if (!player->IsRunning() && !closed) player->RequestCountIn(false);
+            // sin nada sonando: arranca en seguida, sin precuenta (ya lo
+            // tocaste: suena tal cual). Sonando: entra en el siguiente compás
+            (void)closed;
             if (getenv("TRK_LOADLOG"))
-                fprintf(stderr, "[CAPTURA] %s\n", player->IsRunning() ? "entra en el siguiente compás" : closed ? "cerró: sigue en loop ya" : "precuenta y entra en el 1");
+                fprintf(stderr, "[CAPTURA] %s\n", player->IsRunning() ? "entra en el siguiente compás" : "arranca ya");
             player->LaunchClip(d->songX_, playRow);
         }
     }
