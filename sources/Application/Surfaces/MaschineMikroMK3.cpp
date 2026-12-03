@@ -1652,8 +1652,9 @@ static void mkButton(int b, bool down) {
 static void mkEncoder(int d) {
 	Project *p = P() ;
 	int c = mkTrack() ;
-	if (mkDown[B_KEYBOARD]) {   // KEYBOARD + perilla: la raíz (y el Teclado se queda)
+	if (mkDown[B_KEYBOARD] && mkDown[B_SHIFT]) {   // Shift + KEYBOARD + perilla: la raíz (y el Teclado se queda)
 		if (mkHold.btn == B_KEYBOARD) mkHold.btn = -1 ;
+		mkModUsed[B_SHIFT] = true ;
 		Variable *v = p->FindVariable(VAR_SCALEROOT) ;
 		if (!v) return ;
 		int r = ((v->GetInt() + d) % 12 + 12) % 12 ;
@@ -1662,6 +1663,13 @@ static void mkEncoder(int d) {
 		static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"} ;
 		say("Raíz: %s", nn[r]) ;
 		return ;
+	}
+	// sostener una cabecera + perilla, en la Session y la Mixer: el volumen de
+	// esa pista (en Kit, Teclado y Pasos queda libre: la velocity, más adelante)
+	if (!mkDown[B_SHIFT] && (mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER)) {
+		static const int hb[4] = {B_PADMODE, B_KEYBOARD, B_CHORDS, B_STEP} ;
+		for (int k = 0; k < 4; k++)
+			if (mkDown[hb[k]]) { mkVolStep(mkCol + k, d) ; return ; }
 	}
 	if (mkHold.btn >= 0) mkHold.used = true ;
 	if (mkDown[B_TEMPO]) {
