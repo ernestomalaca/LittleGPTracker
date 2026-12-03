@@ -81,6 +81,8 @@ public:
 	virtual bool Poll(SurfaceHost &host) { return false ; }
 	// la Mixer de Chancho: la primera de las 4 pistas que marca (-1: ninguna)
 	virtual int MixBox() { return -1 ; }
+	// se cierra o se abre un proyecto: lo que recordaba (el cuadro, ...) vuelve al inicio
+	virtual void ProjectChanged() {}
 } ;
 
 namespace Surfaces {
@@ -92,6 +94,7 @@ namespace Surfaces {
 	int Count() ;
 	ControlSurface *Get(int i) ;   // (0 si esa no está en uso)
 	void StartAll() ;
+	void ProjectChanged() ;   // (todas, conectadas o no)
 }
 
 #endif

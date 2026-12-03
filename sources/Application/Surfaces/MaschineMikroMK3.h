@@ -26,6 +26,7 @@ public:
 	virtual void Start() ;
 	virtual bool Poll(SurfaceHost &host) ;
 	virtual int MixBox() ;
+	virtual void ProjectChanged() ;
 } ;
 
 #endif

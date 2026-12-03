@@ -2351,6 +2351,18 @@ void MaschineMikroMK3::ScreenChanged(SurfaceHost &host, ViewType vt) {
 	}
 }
 
+void MaschineMikroMK3::ProjectChanged() {   // otro proyecto: el Mikro empieza como al conectarse
+	pthread_mutex_lock(&mkMx) ;
+	memset(mkFast, 0, sizeof(mkFast)) ;   // (el hilo ya no toca instrumentos del proyecto que se va)
+	pthread_mutex_unlock(&mkMx) ;
+	mkMode = M_CLIPS ;
+	mkCol = mkRow = 0 ;
+	mkFocusCell = mkDupSrc = mkRepPrev = -1 ;
+	mkHold.btn = -1 ;
+	mkHeldSt.clear() ;
+	for (int t = 0; t < SONG_CHANNEL_COUNT; t++) { mkPad[t] = 0 ; mkPage[t] = 0 ; mkKbBase[t] = -1 ; mkNote[t] = -1 ; }
+}
+
 int MaschineMikroMK3::MixBox() {   // la Mixer de Chancho marca las 4 pistas de los pads
 	return mkConn && mkMode == M_MIXER ? mkCol : -1 ;
 }

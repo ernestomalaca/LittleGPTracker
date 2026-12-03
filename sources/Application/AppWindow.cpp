@@ -788,6 +788,7 @@ void AppWindow::LoadProject(const Path &p) {
     // trk2als: y los que el proyecto usa desde la librería o los presets
     int missingSamples = pool->LoadRefs();
 
+    Surfaces::ProjectChanged();   // trk2als: y empiezan desde el inicio con el nuevo
     Project *project = new Project();
 
     bool succeeded = persist->Load();
@@ -882,6 +883,7 @@ void AppWindow::LoadProject(const Path &p) {
 void AppWindow::CloseProject() {
 
     _closeProject = false;
+    Surfaces::ProjectChanged();   // trk2als: las superficies olvidan el proyecto que se va
     Player *player = Player::GetInstance();
     player->Stop();
     player->RemoveObserver(*this);

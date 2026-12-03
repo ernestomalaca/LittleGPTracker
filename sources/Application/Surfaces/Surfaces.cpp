@@ -37,6 +37,10 @@ ControlSurface *Surfaces::Get(int i) {
 	return (s == active || s->SelfManaged()) ? s : NULL ;
 }
 
+void Surfaces::ProjectChanged() {
+	for (int i = 0; all[i]; i++) all[i]->ProjectChanged() ;
+}
+
 void Surfaces::StartAll() {
 	for (int i = 0; all[i]; i++)
 		if (all[i]->SelfManaged()) all[i]->Start() ;
