@@ -206,7 +206,7 @@ class ClipView : public View {
         SO_NEXT, SO_NEXTMARK, SO_MARK, SO_UNMARK, SO_UNDO, SO_REDO,
         SO_QUANT, SO_NUDGE, SO_CLEAR, SO_CLEARAUTO, SO_COPY, SO_PASTE, SO_SEMI, SO_OCT,
         SO_VEL, SO_LEN, SO_RAMP, SO_PAGE, SO_LOOPSTART, SO_LOOPEND, SO_LOCK,
-        SO_DUPNOTE, SO_DUPPAGE, SO_DELPAGE,
+        SO_DUPNOTE, SO_DUPPAGE, SO_DELPAGE, SO_MOVE, SO_DIV, SO_GOPAGE,
         SO_COUNT, SO_CURPITCH, SO_PAGE_NOW, SO_PAGES, SO_HASAUTO
     };
     int Surface(int op, int arg);   // (las de consulta: SO_COUNT ... devuelven el dato)

@@ -2920,7 +2920,7 @@ void ClipView::repick(std::vector<Note> &notes, std::vector<int> &idx) {
 }
 
 int ClipView::Surface(int op, int arg) {
-    if (op >= SO_COUNT || op == SO_NEXT || op == SO_NEXTMARK || op == SO_MARK || op == SO_UNMARK || op == SO_PAGE) {
+    if (op >= SO_COUNT || op == SO_NEXT || op == SO_NEXTMARK || op == SO_MARK || op == SO_UNMARK || op == SO_PAGE || op == SO_GOPAGE) {
         int r = surfaceOp(op, arg);   // (navegar y consultar: sin historia)
         isDirty_ = true;
         return r;
@@ -2955,7 +2955,7 @@ int ClipView::Surface(int op, int arg) {
     }
     // la perilla (velocity, largo, rampa) da muchos pasos: un deshacer por gesto
     unsigned long now = System::GetInstance()->GetClock();
-    bool sameGesture = (op == SO_VEL || op == SO_LEN || op == SO_RAMP) && op == lastSurfOp_ && now - lastSurfT_ < 1000;
+    bool sameGesture = (op == SO_VEL || op == SO_LEN || op == SO_RAMP || op == SO_MOVE || op == SO_DIV) && op == lastSurfOp_ && now - lastSurfT_ < 1000;
     lastSurfOp_ = op;
     lastSurfT_ = now;
     if (before.chain == after.chain && before.clip != after.clip && !sameGesture) {
@@ -3036,6 +3036,42 @@ int ClipView::surfaceOp(int op, int arg) {
         keepVisible();
         return p;
     }
+    case SO_GOPAGE: {   // a ese compás
+        if (arg < 0 || arg >= n) return -1;
+        cursorStep_ = arg * 16;
+        keepVisible();
+        return arg;
+    }
+    case SO_MOVE: {   // lo marcado (o la nota del cursor) unos pasos en la rejilla
+        surfTargets(notes, idx, false);
+        if (idx.empty()) { message("No hay nota aquí"); return 0; }
+        int t = total();
+        for (size_t k = 0; k < idx.size(); k++) {
+            int s = notes[idx[k]].start + arg;
+            if (s < 0 || s + notes[idx[k]].len > t) { message("No cabe en el clip"); return 0; }
+        }
+        std::vector<Note> moved;
+        for (size_t k = 0; k < idx.size(); k++) {
+            Note m = notes[idx[k]];
+            m.start += arg;
+            m.tick = 0;
+            moved.push_back(m);
+        }
+        for (int k = int(idx.size()) - 1; k >= 0; k--) notes.erase(notes.begin() + idx[k]);
+        bool had = !picks_.empty();
+        placeNotes(notes, moved);
+        if (had) {
+            picks_.clear();
+            for (size_t k = 0; k < moved.size(); k++) picks_.push_back(std::make_pair(moved[k].start, moved[k].pitch));
+        }
+        cursorStep_ += arg;
+        if (cursorStep_ < 0) cursorStep_ = 0;
+        if (cursorStep_ >= t) cursorStep_ = t - 1;
+        keepVisible();
+        audition(cursorStep_);
+        return 1;
+    }
+    case SO_DIV: ratchet(arg); return 1;   // subdividir (2..8 golpes)
     case SO_QUANT: {   // arg: cuánto (100, 50)
         surfTargets(notes, idx, true);
         if (idx.empty()) { message("No hay notas"); return 0; }
