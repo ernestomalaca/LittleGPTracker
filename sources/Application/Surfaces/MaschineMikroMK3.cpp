@@ -2198,7 +2198,7 @@ static void mkLights() {
 }
 
 /************************************************************
- la pantallita (128 x 32): la letra de Chancho (8 x 8), 4 renglones de 16
+ la pantallita (128 x 32): la letra de Chancho (8 x 8) al doble, 2 renglones de 8
  ************************************************************/
 static void mkPix(int x, int y, bool on) {
 	if (x < 0 || x >= 128 || y < 0 || y >= 32) return ;
@@ -2236,18 +2236,6 @@ static std::string mkAscii(const std::string &s) {
 		}
 	}
 	return o ;
-}
-static void mkText(int col, int row, const std::string &s, bool inv = false) {
-	std::string a = mkAscii(s) ;
-	for (size_t i = 0; i < a.size() && col + int(i) < 16; i++) {
-		int ch = (unsigned char)a[i] ;
-		if (ch >= 128) ch = '?' ;
-		for (int y = 0; y < 8; y++)
-			for (int x = 0; x < 8; x++) {
-				bool ink = font[ch * 8 + x + y * FONT_WIDTH] == 0 ;
-				mkPix((col + int(i)) * 8 + x, row * 8 + y, inv ? !ink : ink) ;
-			}
-	}
 }
 
 // al doble (16 x 16 cada letra): 8 letras por renglón, 2 renglones
@@ -2288,87 +2276,84 @@ static bool mkBigScreen() {
 	return true ;
 }
 
+static std::string mkUpper(std::string s) {
+	for (size_t i = 0; i < s.size(); i++) s[i] = toupper((unsigned char)s[i]) ;
+	return s ;
+}
+// la pantallita, toda en grande (8 letras por renglón): arriba (invertido)
+// el modo; abajo dónde estás, o lo último que se hizo con una función
+// (corre si no cabe)
 static void mkScreenDraw() {
-	Project *p = P() ;
 	Player *player = Player::GetInstance() ;
 	int c = mkTrack() ;
 	int L = mkLayout() ;
 	char b[64] ;
-	// arriba (invertido): el modo
 	std::string title ;
 	switch (L) {
-	case L_SHIFT: title = "SHIFT: EDITAR" ; break ;
-	case L_BARS: title = "COMPASES" ; break ;
+	case L_SHIFT: title = "EDITAR" ; break ;
+	case L_BARS: title = "COMPAS" ; break ;
 	case L_TRACKS:
-		title = mkDown[B_MUTE] ? "PISTAS: MUTE" : mkDown[B_SOLO] ? "PISTAS: SOLO" : mkDown[B_SELECT] ? "PISTAS: ARMAR" : mkDown[B_STOP] ? "PISTAS: STOP" : "PISTAS" ;
+		title = mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : mkDown[B_SELECT] ? "ARMAR" : mkDown[B_STOP] ? "STOP" : "PISTAS" ;
 		break ;
-	case L_CLIPS: title = mkDown[B_ERASE] ? "CLIPS: CORTAR" : mkDown[B_DUPLICATE] ? "CLIPS: DUPLICAR" : mkDown[B_SELECT] ? "CLIPS: ELEGIR" : "CLIPS" ; break ;
+	case L_CLIPS: title = mkDown[B_ERASE] ? "CORTAR" : mkDown[B_DUPLICATE] ? "DUPLICA" : mkDown[B_SELECT] ? "ELEGIR" : mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : "CLIPS" ; break ;
 	case L_SCENES: title = "ESCENAS" ; break ;
 	case L_KIT: title = "KIT" ; break ;
 	case L_KEYS: title = "TECLADO" ; break ;
 	case L_STEP: title = "PASOS" ; break ;
 	default: title = "MIXER" ; break ;
 	}
-	for (int y = 0; y < 8; y++) for (int x = 0; x < 128; x++) mkPix(x, y, true) ;
-	mkText(0, 0, title, true) ;
-	{
+	{   // a la derecha: > si suena, R si graba
 		int rs = MidiCapture::RecState() ;
-		const char *st = rs ? "REC" : player->IsRunning() ? ">" : "" ;
-		mkText(16 - int(strlen(st)), 0, st, true) ;
+		const char *st = rs ? "R" : player->IsRunning() ? ">" : "" ;
+		if (*st) { title = title.substr(0, 6) ; title.resize(7, ' ') ; title += st ; }
 	}
-	// la pista
-	if (p->TrackExists(c)) {
-		snprintf(b, sizeof(b), "P%d %s", c + 1, p->GetTrackName(c)) ;
-		mkText(0, 1, b) ;
+	mkBigText(0, title, true) ;
+	// abajo: lo último que se hizo (unos segundos; si no cabe, corre)
+	unsigned long now = System::GetInstance()->GetClock() ;
+	std::string m = mkUpper(mkAscii(mkMsg)) ;
+	int extra = int(m.size()) - 8 ;
+	unsigned long dur = 1500 + (extra > 0 ? extra * 150 + 800 : 0) ;
+	if (!m.empty() && now - mkMsgT < dur) {
+		if (extra > 0) {
+			int sh = now - mkMsgT < 800 ? 0 : int((now - mkMsgT - 800) / 150) ;
+			if (sh > extra) sh = extra ;
+			m = m.substr(sh, 8) ;
+		}
+		mkBigText(1, m, false) ;
+		return ;
 	}
-	// lo del modo
+	if (mkRepActive()) { snprintf(b, sizeof(b), "NR %s", mkRateName[mkRepRate]) ; mkBigText(1, b, false) ; return ; }
+	// si no: dónde estás
 	b[0] = 0 ;
 	switch (L) {
-	case L_CLIPS: snprintf(b, sizeof(b), "P%d-%d  F%02X-%02X", mkCol + 1, mkCol + 4, mkRow, mkRow + 3) ; break ;
-	case L_SCENES: snprintf(b, sizeof(b), "P%d-%d  F%02X-%02X", mkCol + 2, mkCol + 4, mkRow, mkRow + 3) ; break ;
-	case L_MIXER: snprintf(b, sizeof(b), "pistas %d-%d", mkCol + 1, mkCol + 4) ; break ;
-	case L_KIT: case L_STEP: case L_BARS: {
+	case L_CLIPS: snprintf(b, sizeof(b), "P%d-%d F%02X", mkCol + 1, mkCol + 4, mkRow) ; break ;
+	case L_SCENES: snprintf(b, sizeof(b), "F%02X-%02X", mkRow, mkRow + 3) ; break ;
+	case L_MIXER: snprintf(b, sizeof(b), "P%d-%d", mkCol + 1, mkCol + 4) ; break ;
+	case L_KIT: case L_TRACKS:   // la pista
+		if (P()->TrackExists(c)) snprintf(b, sizeof(b), "%d %s", c + 1, P()->GetTrackName(c)) ;
+		break ;
+	case L_STEP: case L_BARS: {   // el pad o la nota, y el compás
 		Clip *clip = mkClip(c) ;
 		int pages = clip && clip->pages > 0 ? clip->pages : 1 ;
 		std::string what ;
 		if (SampleInstrument *kit = mkKit(c)) {
 			what = kit->PadName(kit->KitBase() + mkPad[c]) ;
-			if (what.empty()) { char t[16] ; snprintf(t, sizeof(t), "pad %d", mkPad[c] + 1) ; what = t ; }
+			if (what.empty()) { char t[16] ; snprintf(t, sizeof(t), "PAD%d", mkPad[c] + 1) ; what = t ; }
 		} else if (mkMel(c)) what = mkNoteName(mkMelNote(c)) ;
-		else what = "(sin MIDI)" ;
-		if (what.size() > 9) what = what.substr(0, 9) ;
-		if (L == L_KIT) {   // dónde: el clip y la fila (no el pad que se toca: cambiaría a cada golpe)
-			int cell = mkCell(c) ;
-			unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
-			int row = cell >= 0 ? cell / SONG_CHANNEL_COUNT : 0 ;
-			if (id != 0xFF) snprintf(b, sizeof(b), "clip %s  F%02X", H->SurfClipLabel(c, id).c_str(), row) ;
-			else snprintf(b, sizeof(b), "F%02X (vacia)", row) ;
-		} else snprintf(b, sizeof(b), "%-9s c%d/%d", what.c_str(), mkPage[c] + 1, pages) ;
+		char pg[16] ;
+		snprintf(pg, sizeof(pg), " %d/%d", mkPage[c] + 1, pages) ;
+		int room = 8 - int(strlen(pg)) ;
+		if (int(what.size()) > room) what = what.substr(0, room) ;
+		snprintf(b, sizeof(b), "%s%s", what.c_str(), pg) ;
 		break ;
 	}
 	case L_KEYS:
-		if (mkKit(c) || mkMel(c)) snprintf(b, sizeof(b), "desde %s", mkNoteName(mkFromDeg(mkKbBaseOf(c))).c_str()) ;
+		if (mkKit(c) || mkMel(c)) snprintf(b, sizeof(b), "DESDE %s", mkNoteName(mkFromDeg(mkKbBaseOf(c))).c_str()) ;
 		break ;
-	case L_SHIFT: snprintf(b, sizeof(b), "1 desh  2 rehac") ; break ;
+	case L_SHIFT: snprintf(b, sizeof(b), "1 DESHAC") ; break ;
 	default: break ;
 	}
-	mkText(0, 2, b) ;
-	// abajo: lo último que se hizo con una función (unos segundos; si no cabe,
-	// corre); si no, nada (o Note Repeat, si está prendido)
-	unsigned long now = System::GetInstance()->GetClock() ;
-	std::string m = mkAscii(mkMsg) ;
-	if (!m.empty() && now - mkMsgT < 3000) {
-		if (m.size() > 16) {
-			int extra = int(m.size()) - 16 ;
-			int sh = now - mkMsgT < 700 ? 0 : int((now - mkMsgT - 700) / 120) ;
-			if (sh > extra) sh = extra ;
-			m = m.substr(sh, 16) ;
-		}
-		mkText(0, 3, m) ;
-	} else if (mkRepActive()) {
-		snprintf(b, sizeof(b), "Note Repeat %s", mkRateName[mkRepRate]) ;
-		mkText(0, 3, b) ;
-	}
+	mkBigText(1, mkUpper(b), false) ;
 }
 
 static void mkScreen() {
