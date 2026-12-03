@@ -820,7 +820,7 @@ bool View::SurfaceModal(int d, bool ok, bool cancel) {
 	else if (d) m = modalView_->KnobLeftRight() ? (d > 0 ? EPBM_RIGHT : EPBM_LEFT) : (d > 0 ? EPBM_DOWN : EPBM_UP) ;
 	if (!m) return true ;
 	ProcessButton(m, true) ;
-	ProcessButton(m, false) ;
+	ProcessButton(0, false) ;   // (soltar: ya no queda nada apretado)
 	isDirty_ = true ;
 	return true ;
 }

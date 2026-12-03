@@ -59,6 +59,10 @@ public:
 	virtual int SurfClip(int op, int arg) = 0 ;
 	// la ventanita abierta en Chancho (borrar pista, ...): d = ±1, ok, cancelar. false si no hay
 	virtual bool SurfModal(int d, bool ok, bool cancel) = 0 ;
+	// las cabeceras de la Session (como en la consola): 0 entrar, ±1 moverse
+	// (hasta el '+'), 2 A (el navegador; en el '+', pista nueva), 3 salir,
+	// 4 ¿está ahí? (1 / 0), 5 el navegador de la pista elegida
+	virtual int SurfHeaders(int op) = 0 ;
 	virtual void SurfShowCursor(bool show) = 0 ;        // el cuadrito del cursor en la Session y la Mixer (lo esconde quien navega desde el control)
 } ;
 

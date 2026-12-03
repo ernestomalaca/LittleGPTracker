@@ -421,6 +421,7 @@ static bool mkEdVal = false ;        // false: la perilla elige el parámetro; t
 static bool mkEditConfirm = false ;   // Shift + ERASE: borrar el compás espera el clic de la perilla
 static bool mkEditGrab = false ;      // la nota (o lo marcado) enganchada: la perilla la mueve
 static bool mkEncTurned = false ;     // se giró con el clic sostenido (marcar), no es un clic
+static bool mkHeaders = false ;      // Session: ★ lleva el cursor de Chancho a las cabeceras (perilla, clic, círculo)
 static bool mkPeek = false ;         // Pasos: PAD MODE sostenido muestra el kit para elegir el pad
 static bool mkPeekUsed = false ;
 static unsigned long mkPeekT = 0 ;
@@ -677,6 +678,7 @@ static void mkSetMode(int m) {
 	mkDupSrc = -1 ;
 	if (m != M_KIT) mkEd = false ;
 	if (m != M_EDIT) mkEditGrab = false ;
+	if (mkHeaders && m != M_CLIPS && m != M_SCENES) { H->SurfHeaders(3) ; mkHeaders = false ; }
 	mkPeek = false ;
 	// el cuadro (Session y Mixer comparten el mismo): donde está el cursor,
 	// solo al llegar de otro modo (entre Clips, Escenas y Mixer se queda
@@ -1656,6 +1658,31 @@ static void mkButton(int b, bool down) {
 		return ;
 	}
 	if (!down && b == B_ENCPRESS && mkModUsed[B_ENCPRESS] && mkEncTurned) return ;
+	if (down && b == B_ENCPRESS && mkDown[B_SHIFT]) {   // Shift + clic: la pre-escucha sí / no (en todos lados, como L2)
+		mkModUsed[b] = mkModUsed[B_SHIFT] = true ;
+		mkEncTurned = true ;
+		View::SetAuditionOn(!View::AuditionOn()) ;
+		say(View::AuditionOn() ? "Pre-escucha prendida" : "Pre-escucha apagada") ;
+		return ;
+	}
+	if (mkHeaders && !H->SurfHeaders(4)) mkHeaders = false ;
+	if (down && (mkMode == M_CLIPS || mkMode == M_SCENES)) {   // Session: las cabeceras de Chancho y el navegador
+		if (b == B_STAR) {   // ★: a las cabeceras (otra vez: de regreso a los clips)
+			mkModUsed[b] = true ;
+			mkShowView(VT_SONG) ;
+			if (mkHeaders) { H->SurfHeaders(3) ; mkHeaders = false ; }
+			else { H->SurfHeaders(0) ; mkHeaders = true ; }
+			return ;
+		}
+		if (b == B_BROWSE) {   // la lupa: el navegador de sonidos de la pista elegida
+			mkModUsed[b] = true ;
+			mkShowView(VT_SONG) ;
+			H->SurfHeaders(5) ;
+			return ;
+		}
+		if (mkHeaders && b == B_ENCPRESS) { mkModUsed[b] = true ; mkEncTurned = true ; H->SurfHeaders(2) ; return ; }   // clic = A
+		if (mkHeaders && b == B_MASCHINE) { mkModUsed[b] = true ; H->SurfHeaders(3) ; mkHeaders = false ; return ; }     // círculo = B: salir
+	}
 	if (mkMode == M_EDIT && mkEditButton(b, down, now)) return ;
 	if (!down) {   // soltar
 		if (b == B_PADMODE && mkPeek) {   // Pasos: si elegiste un pad, regresa a sus pasos; un toque solo: a Kit
@@ -1954,6 +1981,11 @@ static void mkEncoder(int d) {
 	Project *p = P() ;
 	int c = mkTrack() ;
 	if (H->SurfModal(d > 0 ? 1 : -1, false, false)) return ;   // una ventanita abierta en Chancho: la perilla elige
+	if (mkHeaders && !H->SurfHeaders(4)) mkHeaders = false ;   // (la consola ya salió de las cabeceras)
+	if (mkHeaders) {   // las cabeceras: de pista en pista (y al '+')
+		for (int k = 0; k < (d < 0 ? -d : d); k++) H->SurfHeaders(d > 0 ? 1 : -1) ;
+		return ;
+	}
 	if (mkMode == M_EDIT) {   // PATTERN: de nota en nota (Shift: marcándolas); VOLUME: velocity; NOTE REPEAT: largo; GROUP: rampa
 		mkEditConfirm = false ;
 		if (mkDown[B_VOLUME]) { mkModUsed[B_VOLUME] = true ; mkEditDo(ClipView::SO_VEL, d * 4) ; return ; }
@@ -2509,7 +2541,8 @@ static void mkScreenDraw() {
 	case L_TRACKS:
 		title = mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : mkDown[B_SELECT] ? "ARMAR" : mkDown[B_STOP] ? "STOP" : "PISTAS" ;
 		break ;
-	case L_CLIPS: title = mkDown[B_ERASE] ? "CORTAR" : mkDown[B_DUPLICATE] ? "DUPLICA" : mkDown[B_SELECT] ? "ELEGIR" : mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : "CLIPS" ; break ;
+	case L_CLIPS: if (mkHeaders) { title = "PISTAS" ; break ; }
+		title = mkDown[B_ERASE] ? "CORTAR" : mkDown[B_DUPLICATE] ? "DUPLICA" : mkDown[B_SELECT] ? "ELEGIR" : mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : "CLIPS" ; break ;
 	case L_SCENES: title = "ESCENAS" ; break ;
 	case L_KIT: title = mkPeek ? "ELEGIR" : "KIT" ; break ;
 	case L_KEYS: title = "TECLADO" ; break ;
@@ -2540,7 +2573,15 @@ static void mkScreenDraw() {
 	// si no: dónde estás
 	b[0] = 0 ;
 	switch (L) {
-	case L_CLIPS: snprintf(b, sizeof(b), "P%d-%d F%02X", mkCol + 1, mkCol + 4, mkRow) ; break ;
+	case L_CLIPS:
+		if (mkHeaders) {   // la pista donde está el cursor de las cabeceras, o el '+'
+			int x = VD->songX_ ;
+			if (P()->TrackExists(x)) snprintf(b, sizeof(b), "%d %s", x + 1, P()->GetTrackName(x)) ;
+			else snprintf(b, sizeof(b), "+ NUEVA") ;
+			break ;
+		}
+		snprintf(b, sizeof(b), "P%d-%d F%02X", mkCol + 1, mkCol + 4, mkRow) ;
+		break ;
 	case L_SCENES: snprintf(b, sizeof(b), "F%02X-%02X", mkRow, mkRow + 3) ; break ;
 	case L_MIXER: snprintf(b, sizeof(b), "P%d-%d", mkCol + 1, mkCol + 4) ; break ;
 	case L_KIT: case L_TRACKS:   // la pista

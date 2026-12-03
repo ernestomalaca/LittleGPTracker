@@ -3821,6 +3821,32 @@ void SongView::SurfCapture() { AppWindow::CaptureFromSurface(); }
 void SongView::SurfAutoRec() { AppWindow::AutoRecFromSurface(); }
 int SongView::SurfClip(int op, int arg) { return AppWindow::ClipFromSurface(op, arg); }
 bool SongView::SurfModal(int d, bool ok, bool cancel) { return AppWindow::ModalFromSurface(d, ok, cancel); }
+int SongView::SurfHeaders(int op) {
+    switch (op) {
+    case 0: headerMode_ = true; rowMode_ = false; surfCursorHidden_ = false; clampTrackCursor(); break;
+    case 1: case -1:
+        if (!headerMode_ || HasModal()) return 0;
+        processHeaderButtonMask(op > 0 ? EPBM_RIGHT : EPBM_LEFT);
+        break;
+    case 2:
+        if (!headerMode_ || HasModal()) return 0;
+        processHeaderButtonMask(EPBM_A);
+        break;
+    case 3: if (headerMode_) { headerMode_ = false; clampTrackCursor(); } break;
+    case 4: return headerMode_ ? 1 : 0;
+    case 5: {
+        int ch = viewData_->songX_;
+        Project *project = viewData_->project_;
+        if (HasModal() || !project->TrackExists(ch)) return 0;
+        if (project->GetTrackInstrument(ch) < 0) { View::SetNotification("pista de audio: sin navegador de sonidos"); return 0; }
+        openTrackBrowser(ch, false);
+        break;
+    }
+    default: return 0;
+    }
+    isDirty_ = true;
+    return 1;
+}
 
 ViewData *SongView::SurfData() { return viewData_; }
 
