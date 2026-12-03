@@ -713,6 +713,7 @@ static int mkLayout() {
 	if (mkMode == M_CLIPS) return L_CLIPS ;
 	if (mkMode == M_SCENES) return L_SCENES ;
 	if (mkMode == M_MIXER) return L_MIXER ;
+	if (mkMode == M_STEP) return L_STEP ;   // (en Pasos los pads siguen siendo los pasos: MUTE + paso lo desactiva)
 	if (ms || mkDown[B_STOP]) return L_TRACKS ;
 	switch (mkMode) {
 	case M_CLIPS: return L_CLIPS ;
@@ -814,6 +815,21 @@ static void mkStepPress(int c, int st) {
 	I_Instrument *in = mel ? mkMel(c) : (I_Instrument *)mkKit(c) ;
 	if (!in) { say("Esta pista no tiene instrumento MIDI") ; return ; }
 	Clip *clip = mkClip(c) ;
+	if (mkDown[B_SELECT] || mkDown[B_SOLO] || mkDown[B_STOP]) return ;   // (en Pasos no hacen nada con un paso)
+	if (mkDown[B_MUTE]) {   // MUTE + paso: desactivarlo (se queda pero no suena); otra vez, activarlo
+		mkModUsed[B_MUTE] = true ;
+		int ni = mkFindNote(clip, st, pitch) ;
+		if (ni < 0) ni = mel ? mkCoverNote(clip, st, pitch) : -1 ;
+		if (ni < 0) return ;
+		H->SurfHistory() ;
+		MixerService::GetInstance()->Lock() ;
+		clip->notes[ni].off = !clip->notes[ni].off ;
+		bool off = clip->notes[ni].off ;
+		MixerService::GetInstance()->Unlock() ;
+		H->SurfHistoryDone() ;
+		say(off ? "Paso %d desactivado" : "Paso %d activado", st % 16 + 1) ;
+		return ;
+	}
 	if (mkDown[B_ERASE]) {   // Erase + paso: se quita
 		int ni = mkFindNote(clip, st, pitch) ;
 		if (ni < 0) ni = mel ? mkCoverNote(clip, st, pitch) : -1 ;
