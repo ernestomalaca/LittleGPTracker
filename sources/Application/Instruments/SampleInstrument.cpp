@@ -132,6 +132,7 @@ SampleInstrument::SampleInstrument() {
 	 zonesPoolSize_=-1 ;
 	 lastNote_=-1 ;
 	 auditionFrom_=-1 ;
+	 kitSolo_=-1 ;
 	 static bool warpCfg=false ;   // trk2als: WARPQUALITY / WARPSPLIT de config.xml
 	 if (!warpCfg) {
 		 warpCfg=true ;

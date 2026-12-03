@@ -463,7 +463,10 @@ private:
 	   bool IsAcid() ;
 	   // trk2als: en un kit, ¿esa nota tiene pad con sonido? (las demás no hacen nada)
 	   bool KitHasPad(int note) ;
-	   bool KitPadMuted(int note) { return IsKit() && GetPad(note).mute ; }   // trk2als: pad silenciado
+	   // trk2als: pad silenciado (o callado por el solo de otro pad)
+	   bool KitPadMuted(int note) { return IsKit() && (GetPad(note).mute || (kitSolo_>=0 && note!=kitSolo_)) ; }
+	   // trk2als: solo de un pad (la nota; -1 ninguno). No se guarda con el proyecto
+	   int kitSolo_ ;
 	   class AcidVoice *acid_ ;
 	   void MakeEmptyKit() ;   // trk2als: un kit nuevo, sin pads
 	   int KitBase() ;         // la nota del primer pad de los 16 (36 = C1, como en Live)

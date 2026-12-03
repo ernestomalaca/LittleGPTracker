@@ -672,6 +672,7 @@ static void mkSetMode(int m) {
 // lo que muestran los pads ahora (los botones sostenidos mandan)
 static int mkLayout() {
 	if (mkDown[B_SHIFT] && mkMode == M_TRACKS) return L_TRACKS ;   // (Shift + pad vacío: pista nueva)
+	if (mkDown[B_SHIFT] && mkMode == M_KIT) return L_KIT ;   // (en Kit, Shift no es editar: eso es de los clips)
 	if (mkDown[B_SHIFT]) return L_SHIFT ;
 	if (mkDown[B_EVENTS]) return L_BARS ;
 	bool ms = mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] ;
@@ -703,6 +704,7 @@ static int mkVelOf(int val12) {
 	return v < 1 ? 1 : v > 127 ? 127 : v ;
 }
 
+static bool mkKitHist = false ;     // Kit: el gesto de perilla ya guardó su deshacer
 static bool mkPlayed = false ;      // el golpe que se atiende ya lo tocó el hilo
 static unsigned long mkEvT = 0 ;     // cuándo llegó (para capturar con su tiempo)
 static void mkSoundOff(int idx) {
@@ -1310,7 +1312,13 @@ static void mkPadDown(int idx, int val) {
 			say(pp.mute ? "Pad %d silenciado: %s" : "Pad %d con sonido: %s", pd + 1, pn.c_str()) ;
 			break ;
 		}
-		if (mkDown[B_SOLO]) { mkModUsed[B_SOLO] = true ; say("Solo de un pad: todavía no") ; break ; }
+		if (mkDown[B_SOLO]) {   // solo de ese pad (otra vez: se quita); no se guarda
+			mkModUsed[B_SOLO] = true ;
+			kit->kitSolo_ = kit->kitSolo_ == note ? -1 : note ;
+			mkPad[c] = pd ;
+			say(kit->kitSolo_ >= 0 ? "Solo del pad %d: %s" : "Solo quitado", pd + 1, pn.c_str()) ;
+			break ;
+		}
 		if (mkDown[B_ERASE]) {   // sus notas fuera del clip
 			mkModUsed[B_ERASE] = true ;
 			Clip *clip = mkClip(c) ;
@@ -1357,6 +1365,7 @@ static void mkPadDown(int idx, int val) {
 
 static void mkPadUp(int idx) {
 	mkPadHeld[idx] = false ;
+	mkKitHist = false ;
 	mkSoundOff(idx) ;
 	int L = mkPressL[idx] ;
 	if (L == L_STEP) mkStepRelease(mkTrack(), mkPage[mkTrack()] * 16 + idx) ;
@@ -1442,6 +1451,7 @@ static void mkButton(int b, bool down) {
 			mkRepUpdate() ;
 		}
 		if (b == B_DUPLICATE) mkDupSrc = -1 ;
+		if (b == B_PITCH) mkKitHist = false ;
 		if (b == B_EVENTS) { mkBarHeld = mkBarKey = -1 ; }
 		if (!mkModUsed[b] && !mkDown[B_SHIFT]) {   // solos, sin pad: a la pista elegida
 			const char *nm = p->TrackExists(c) ? p->GetTrackName(c) : "" ;
@@ -1664,6 +1674,39 @@ static void mkEncoder(int d) {
 		static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"} ;
 		say("Raíz: %s", nn[r]) ;
 		return ;
+	}
+	// Kit: sostener un pad + perilla, su volumen; PITCH + perilla, la afinación
+	// del pad elegido. Con la pre-escucha prendida suena a cada cambio
+	if (mkMode == M_KIT && !mkDown[B_SHIFT]) {
+		SampleInstrument *kit = mkKit(c) ;
+		int held = -1 ;
+		for (int i = 0; i < 16 && held < 0; i++) if (mkPadHeld[i] && mkPressL[i] == L_KIT) held = i ;
+		if (kit && (held >= 0 || mkDown[B_PITCH])) {
+			int pd = held >= 0 ? (3 - held / 4) * 4 + held % 4 : mkPad[c] ;
+			int idx = (3 - pd / 4) * 4 + pd % 4 ;
+			int note = kit->KitBase() + pd ;
+			std::string pn = kit->PadName(note) ;
+			if (!mkKitHist) { H->SurfHistory() ; H->SurfHistoryInstr(c) ; mkKitHist = true ; }   // (un deshacer por gesto)
+			PadParams pp = kit->GetPad(note) ;
+			if (held >= 0) {
+				pp.gain += d ;
+				if (pp.gain < -36) pp.gain = -36 ;
+				if (pp.gain > 12) pp.gain = 12 ;
+				say("%s: %+d dB", pn.empty() ? "pad" : pn.c_str(), pp.gain) ;
+			} else {
+				if (mkDown[B_PITCH]) mkModUsed[B_PITCH] = true ;
+				pp.tune += d ;
+				if (pp.tune < -24) pp.tune = -24 ;
+				if (pp.tune > 24) pp.tune = 24 ;
+				say("%s: %+d st", pn.empty() ? "pad" : pn.c_str(), pp.tune) ;
+			}
+			MixerService::GetInstance()->Lock() ;   // (el audio lee los pads)
+			kit->SetPad(note, pp) ;
+			MixerService::GetInstance()->Unlock() ;
+			H->SurfHistoryDone() ;
+			if (View::AuditionOn() && kit->KitHasPad(note)) mkSoundOn(idx, c, kit, note, 100, false) ;
+			return ;
+		}
 	}
 	// sostener una cabecera + perilla, en la Session y la Mixer: el volumen de
 	// esa pista (en Kit, Teclado y Pasos queda libre: la velocity, más adelante)
@@ -1945,11 +1988,14 @@ static void mkLights() {
 				for (size_t i = 0; i < clip->notes.size() && !hit; i++)
 					hit = clip->notes[i].start == play && clip->notes[i].pitch == base + pd && !clip->notes[i].off ;
 			int nh = mkNameColors && has ? mkNameHue(kit->PadName(base + pd)) : 0 ;
-			unsigned char v = has ? (nh ? mkPadVal(nh, DIM) : mkTrackPad(c, DIM)) : 0 ;
-			if (kit->KitPadMuted(base + pd)) v = mkPadVal(C_WHITE, DIM) ;
+			// como las pistas en la Session: en mute al mínimo, en solo brillante
+			bool muted = kit->KitPadMuted(base + pd), solo = kit->kitSolo_ == base + pd ;
+			int lvl = solo ? BRIGHT : muted ? DIM : NORMAL ;
+			unsigned char v = has ? (nh ? mkPadVal(nh, lvl) : mkTrackPad(c, lvl)) : 0 ;
+			if (muted) {}
 			else if (mkPadHeld[idx]) v = nh ? mkPadVal(nh, BRIGHT) : mkTrackPad(c, BRIGHT) ;
 			else if (hit) v = mkPadVal(C_YELLOW, BRIGHT) ;   // (lo que suena del clip, en amarillo, como el script)
-			if (pd == mkPad[c] && !kit->KitPadMuted(base + pd)) v = hit ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
+			if (pd == mkPad[c]) v = muted ? mkPadVal(C_WHITE, DIM) : hit ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
 			mkPadLed(idx, v) ;
 		}
 		break ;
