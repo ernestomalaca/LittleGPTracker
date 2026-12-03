@@ -3011,7 +3011,7 @@ int ClipView::surfaceOp(int op, int arg) {
         cursorPitch_ = t.pitch;
         if (op == SO_NEXTMARK && !picked(t)) picks_.push_back(std::make_pair(t.start, t.pitch));
         keepVisible();
-        audition(cursorStep_);
+        if (!Player::GetInstance()->IsRunning()) audition(cursorStep_);   // (sonando el clip: sin pre-escucha)
         return 1;
     }
     case SO_MARK: {
@@ -3068,7 +3068,7 @@ int ClipView::surfaceOp(int op, int arg) {
         if (cursorStep_ < 0) cursorStep_ = 0;
         if (cursorStep_ >= t) cursorStep_ = t - 1;
         keepVisible();
-        audition(cursorStep_);
+        if (!Player::GetInstance()->IsRunning()) audition(cursorStep_);   // (sonando el clip: sin pre-escucha)
         return 1;
     }
     case SO_DIV: ratchet(arg); return 1;   // subdividir (2..8 golpes)
@@ -3135,7 +3135,7 @@ int ClipView::surfaceOp(int op, int arg) {
         repick(notes, idx);
         writeNotes(notes);
         keepVisible();
-        audition(cursorStep_);
+        if (!Player::GetInstance()->IsRunning()) audition(cursorStep_);   // (sonando el clip: sin pre-escucha)
         char m[32];
         snprintf(m, sizeof(m), "%s %+d", op == SO_SEMI ? "Semitono" : "Octava", arg);
         message(m);
