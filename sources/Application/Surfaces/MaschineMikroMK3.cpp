@@ -414,6 +414,9 @@ static MkHold mkHold = {-1, 0, 0, false} ;
 static bool mkEd = false ;           // editando el pad elegido
 static int mkEdParam = 0 ;           // 0 volumen .. 6 final
 static bool mkEdVal = false ;        // false: la perilla elige el parámetro; true: cambia su valor
+static bool mkPeek = false ;         // Pasos: PAD MODE sostenido muestra el kit para elegir el pad
+static bool mkPeekUsed = false ;
+static unsigned long mkPeekT = 0 ;
 static int mkChokeGrp = 1 ;          // Shift + MUTE: el grupo de choke (se queda el último)
 static std::string mkBigA, mkBigB ;  // la pantalla grande un instante (el pad, lo que cambió)
 static unsigned long mkBigUntil = 0 ;
@@ -664,6 +667,7 @@ static void mkSetMode(int m) {
 	mkHeldSt.clear() ;
 	mkDupSrc = -1 ;
 	if (m != M_KIT) mkEd = false ;
+	mkPeek = false ;
 	// el cuadro (Session y Mixer comparten el mismo): donde está el cursor,
 	// solo al llegar de otro modo (entre Clips, Escenas y Mixer se queda
 	// donde estaba: las escenas son de donde estás)
@@ -684,6 +688,7 @@ static void mkSetMode(int m) {
 // lo que muestran los pads ahora (los botones sostenidos mandan)
 static int mkLayout() {
 	if (mkDown[B_SHIFT] && mkMode == M_TRACKS) return L_TRACKS ;   // (Shift + pad vacío: pista nueva)
+	if (mkPeek && mkMode == M_STEP) return L_KIT ;   // (asomarse al kit desde Pasos)
 	if (mkDown[B_SHIFT] && mkMode == M_KIT) return L_KIT ;   // (en Kit, Shift no es editar: eso es de los clips)
 	if (mkDown[B_SHIFT]) return L_SHIFT ;
 	if (mkDown[B_EVENTS]) return L_BARS ;
@@ -1387,6 +1392,13 @@ static void mkPadDown(int idx, int val) {
 	case L_KIT: {
 		SampleInstrument *kit = mkKit(c) ;
 		if (!kit) { say("Esta pista no tiene kit (Teclado: KEYBOARD)") ; break ; }
+		if (mkPeek) {   // desde Pasos: este pad es el que se secuencia (sin sonar); al soltar PAD MODE, sus pasos
+			mkPeekUsed = true ;
+			mkPad[c] = n - 1 ;
+			mkHeldSt.clear() ;
+			mkPadNameFlash(c) ;
+			break ;
+		}
 		int pd = n - 1, note = kit->KitBase() + pd ;
 		std::string pn = kit->PadName(note) ;
 		if (pn.empty()) pn = "(vacío)" ;
@@ -1555,6 +1567,11 @@ static void mkButton(int b, bool down) {
 	mkDown[b] = down ;
 	int c = mkTrack() ;
 	if (!down) {   // soltar
+		if (b == B_PADMODE && mkPeek) {   // Pasos: si elegiste un pad, regresa a sus pasos; un toque solo: a Kit
+			mkPeek = false ;
+			if (!mkPeekUsed && now - mkPeekT < 400) mkSetMode(M_KIT) ;
+			return ;
+		}
 		if (b == mkHold.btn) {   // el toque de primera: usado o largo, regresa
 			if (mkHold.used || now - mkHold.t >= 400) mkSetMode(mkHold.prev) ;
 			mkHold.btn = -1 ;
@@ -1629,6 +1646,12 @@ static void mkButton(int b, bool down) {
 		}
 		if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
 		if (!mkModeOk(head, c)) { say("No aplica a esta pista") ; return ; }
+		if (b == B_PADMODE && mkMode == M_STEP && !mkDown[B_SHIFT] && mkKit(c)) {   // sostener: el kit para elegir el pad (al soltar, regresa)
+			mkPeek = true ;
+			mkPeekUsed = false ;
+			mkPeekT = now ;
+			return ;
+		}
 		if (b == B_CHORDS) { say("CHORDS: todavía no") ; return ; }
 		int m2 = mkModeOf(b) ;
 		mkRepPrev = -1 ;
@@ -2270,7 +2293,16 @@ static void mkBigText(int row, const std::string &s, bool inv) {
 }
 // Kit: el choke, lo que acaba de cambiar o el editor, en grande (true: ya se dibujó)
 static bool mkBigScreen() {
-	if (mkMode != M_KIT || !mkKit(mkTrack())) return false ;
+	if ((mkMode != M_KIT && mkMode != M_STEP) || !mkKit(mkTrack())) return false ;
+	if (mkMode == M_STEP) {   // (en Pasos solo el destello: qué pad se secuencia)
+		if (mkBigUntil && System::GetInstance()->GetClock() < mkBigUntil) {
+			mkBigText(0, mkBigA, true) ;
+			mkBigText(1, mkBigB, false) ;
+			return true ;
+		}
+		mkBigUntil = 0 ;
+		return false ;
+	}
 	if (mkDown[B_SHIFT] && mkDown[B_MUTE]) {
 		char t[16] ;
 		snprintf(t, sizeof(t), "GRUPO %d", mkChokeGrp) ;
@@ -2313,7 +2345,7 @@ static void mkScreenDraw() {
 		break ;
 	case L_CLIPS: title = mkDown[B_ERASE] ? "CORTAR" : mkDown[B_DUPLICATE] ? "DUPLICA" : mkDown[B_SELECT] ? "ELEGIR" : mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : "CLIPS" ; break ;
 	case L_SCENES: title = "ESCENAS" ; break ;
-	case L_KIT: title = "KIT" ; break ;
+	case L_KIT: title = mkPeek ? "ELEGIR" : "KIT" ; break ;
 	case L_KEYS: title = "TECLADO" ; break ;
 	case L_STEP: title = "PASOS" ; break ;
 	default: title = "MIXER" ; break ;
