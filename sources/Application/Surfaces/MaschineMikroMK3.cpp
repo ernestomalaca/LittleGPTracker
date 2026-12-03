@@ -659,7 +659,7 @@ static void mkShowScreen() {
 
 static const char *mkModeName(int m) {
 	switch (m) {
-	case M_CLIPS: return "Clips" ;
+	case M_CLIPS: return "Session" ;
 	case M_SCENES: return "Escenas" ;
 	case M_TRACKS: return "Pistas" ;
 	case M_KIT: return "Kit" ;
@@ -2541,7 +2541,7 @@ static void mkScreenDraw() {
 		title = mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : mkDown[B_SELECT] ? "ARMAR" : mkDown[B_STOP] ? "STOP" : "PISTAS" ;
 		break ;
 	case L_CLIPS: if (mkHeaders) { title = "PISTAS" ; break ; }
-		title = mkDown[B_ERASE] ? "CORTAR" : mkDown[B_DUPLICATE] ? "DUPLICA" : mkDown[B_SELECT] ? "ELEGIR" : mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : "CLIPS" ; break ;
+		title = mkDown[B_ERASE] ? "CORTAR" : mkDown[B_DUPLICATE] ? "DUPLICA" : mkDown[B_SELECT] ? "ELEGIR" : mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : "SESSION" ; break ;
 	case L_SCENES: title = "ESCENAS" ; break ;
 	case L_KIT: title = mkPeek ? "ELEGIR" : "KIT" ; break ;
 	case L_KEYS: title = "TECLADO" ; break ;
