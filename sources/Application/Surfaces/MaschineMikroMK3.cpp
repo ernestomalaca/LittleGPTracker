@@ -1888,10 +1888,15 @@ static void mkLights() {
 				bool playing = player->IsRunning() && player->IsChannelPlaying(t) && VD->currentPlayChain_[t] != 0xFF && VD->songPlayPos_[t] == row ;
 				QueueingMode q = player->GetQueueingMode(t) ;
 				bool queued = player->IsRunning() && q != QM_NONE && player->GetQueuePosition(t) == row && q != QM_PHRASESTOP && q != QM_CHAINSTOP ;
+				// la pista en mute (o callada por el solo de otra): al mínimo; en
+				// solo: brillante, y sus celdas vacías también en su color
+				bool muted = player->IsChannelMuted(t), solo = H->SurfSoloed(t) ;
+				int lvl = solo ? BRIGHT : muted ? DIM : NORMAL ;
 				unsigned char v = 0 ;
-				if (d != 0xFF) v = H->SurfCellOff(t, d) ? mkPadVal(C_WHITE, DIM) : mkTrackPad(t, DIM) ;
+				if (d != 0xFF) v = H->SurfCellOff(t, d) ? mkPadVal(C_WHITE, DIM) : mkTrackPad(t, lvl) ;
 				else if (H->SurfArmed(t)) v = mkPadVal(C_RED, DIM) ;
-				if (playing) v = mkPadVal(C_GREEN, BRIGHT) ;
+				else if (solo) v = mkTrackPad(t, DIM) ;
+				if (playing) v = mkPadVal(C_GREEN, muted ? DIM : BRIGHT) ;
 				else if (queued) v = blink ? mkPadVal(C_GREEN, BRIGHT) : v ;
 				if (recState && t == recCh && row == recRow) v = (recState == 2 || blink) ? mkPadVal(C_RED, BRIGHT) : mkPadVal(C_RED, DIM) ;
 				if (mkDupSrc == t + SONG_CHANNEL_COUNT * row) v = blink ? mkPadVal(C_WHITE, BRIGHT) : mkPadVal(C_WHITE, DIM) ;
