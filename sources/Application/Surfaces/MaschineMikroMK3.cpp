@@ -653,10 +653,13 @@ static const char *mkModeName(int m) {
 
 static void mkSetMode(int m) {
 	if (m == mkMode) return ;
+	bool fromSession = mkMode == M_CLIPS || mkMode == M_SCENES ;
 	mkMode = m ;
 	mkHeldSt.clear() ;
 	mkDupSrc = -1 ;
-	if (m == M_CLIPS || m == M_SCENES) {   // el cuadro: donde está el cursor
+	// el cuadro: donde está el cursor, solo al llegar de otro modo (entre
+	// Clips y Escenas se queda donde estaba: las escenas son de donde estás)
+	if ((m == M_CLIPS || m == M_SCENES) && !fromSession) {
 		int c = mkTrack() ;
 		if (c < mkCol || c >= mkCol + 4) mkCol = c > mkColMax() ? mkColMax() : c ;
 		int r = mkCurRow() ;
@@ -1524,6 +1527,15 @@ static void mkButton(int b, bool down) {
 
 	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
 		int d = b == B_LEFT ? -1 : 1 ;
+		if (mkMode == M_CLIPS || mkMode == M_SCENES) {   // en la Session: solo el cuadro (la pista la eligen las cabeceras)
+			if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; d *= 4 ; }
+			int col = mkCol + d, mx = mkColMax() ;
+			if (col < 0) col = 0 ;
+			if (col > mx) col = mx ;
+			H->SurfShowCursor(false) ;
+			if (col != mkCol) { mkCol = col ; mkShowScreen() ; }
+			break ;
+		}
 		for (int t = c + d; t >= 0 && t < SONG_CHANNEL_COUNT; t += d)
 			if (p->TrackExists(t)) {
 				H->SurfSetCursor(t, mkCurRow()) ;
@@ -1788,12 +1800,14 @@ static void mkLights() {
 			unsigned char v = 0 ;
 			if (mkDown[B_SHIFT]) v = hb[k] == B_CHORDS ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BD) ;
 			else if (t < SONG_CHANNEL_COUNT && p->TrackExists(t)) {
-				bool on = t == c ;
+				// apagadas; solo mientras sostienes MUTE / SOLO / SELECT / STOP
+				// muestran el estado de cada pista
+				bool on = false ;
 				if (mkDown[B_MUTE]) on = player->IsChannelMuted(t) ;
 				else if (mkDown[B_SOLO]) on = H->SurfSoloed(t) ;
 				else if (mkDown[B_SELECT]) on = H->SurfArmed(t) ;
 				else if (mkDown[B_STOP]) on = player->IsRunning() && player->IsChannelPlaying(t) ;
-				v = on ? BB : BD ;
+				v = on ? BB : 0 ;
 			}
 			mkLed[hb[k]] = v ;
 		}
@@ -1817,6 +1831,10 @@ static void mkLights() {
 	}
 	mkLed[B_PERFORM] = mkLed[B_PLUGIN] = BD ;
 	mkLed[B_LEFT] = mkLed[B_RIGHT] = BD ;
+	if (mkMode == M_CLIPS || mkMode == M_SCENES) {   // se encienden si el cuadro se puede mover para ese lado
+		mkLed[B_LEFT] = mkCol > 0 ? BB : BD ;
+		mkLed[B_RIGHT] = mkCol < mkColMax() ? BB : BD ;
+	}
 	(void)OFF ;
 	// los pads
 	switch (L) {
