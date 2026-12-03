@@ -3361,7 +3361,10 @@ void SongView::drawBlockGrid() {
         DrawText(x + 5, HY + 5, trackKind(project, i), ncol, 1);
         if (player->IsChannelMuted(i)) DrawText(x + COLW - GAP - 12, HY + 7, "M", ColorOf(CD_MUTE), 0);
         else if (soloed_[i]) DrawText(x + COLW - GAP - 12, HY + 7, "S", hi2, 0);   // trk2als: en solo
-        if (Surfaces::Active() && Surfaces::Active()->Connected() && SurfArmed(i)) {   // armada en la superficie: el punto de grabar (como el Push)
+        bool anySurf = false;   // (cualquier superficie conectada: el Launchpad o el Mikro)
+        for (int si = 0; si < Surfaces::Count() && !anySurf; si++)
+            if (ControlSurface *cs = Surfaces::Get(si)) anySurf = cs->Connected();
+        if (anySurf && SurfArmed(i)) {   // armada en la superficie: el punto de grabar (como el Push)
             GUIColor rc(0xD0, 0x30, 0x30);
             FillRect(x + COLW - GAP - 26, HY + 8, 9, 9, rc, 4);
         }
