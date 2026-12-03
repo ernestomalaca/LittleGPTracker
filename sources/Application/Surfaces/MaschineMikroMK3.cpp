@@ -1606,7 +1606,7 @@ static bool mkEditButton(int b, bool down, unsigned long now) {
 			} else { mkEditGrab = false ; say("Suelta") ; }
 			return true ;
 		case B_VOLUME: if (!mkModUsed[B_VOLUME]) mkSetMode(M_MIXER) ; return true ;          // VOLUME solo: a la Mixer
-		case B_NOTEREPEAT: case B_GROUP: case B_DUPLICATE: case B_ERASE: return true ;
+		case B_NOTEREPEAT: case B_GROUP: case B_DUPLICATE: case B_ERASE: case B_SELECT: return true ;   // (SELECT: no arma la pista aquí)
 		default: return false ;
 		}
 	}
@@ -1630,10 +1630,15 @@ static bool mkEditButton(int b, bool down, unsigned long now) {
 		mkEncTurned = false ;
 		mkModUsed[B_ENCPRESS] = false ;
 		if (mkEditConfirm) { mkEditConfirm = false ; mkModUsed[B_ENCPRESS] = true ; mkEditDo(ClipView::SO_DELPAGE, 0) ; }
+		else if (mkDown[B_SELECT]) {   // SELECT + clic: esta nota entra (o sale) de lo marcado, sin tocar las de en medio
+			mkModUsed[B_ENCPRESS] = mkModUsed[B_SELECT] = true ;
+			int n = mkEditDo(ClipView::SO_MARK, 0) ;
+			if (n >= 0) say(n == 1 ? "1 nota marcada" : "%d notas marcadas", n) ;
+		}
 		return true ;
 	case B_MASCHINE: mkEditGrab = false ; mkEditDo(ClipView::SO_UNMARK, 0) ; say("Nada seleccionado") ; return true ;   // el círculo: sin marcas ni cursor (y suelta)
 	case B_LOCK: return true ;
-	case B_VOLUME: case B_NOTEREPEAT: case B_GROUP: mkModUsed[b] = false ; return true ;   // (se sostienen con la perilla)
+	case B_VOLUME: case B_NOTEREPEAT: case B_GROUP: case B_SELECT: mkModUsed[b] = false ; return true ;   // (se sostienen con la perilla)
 	default: return false ;
 	}
 }
