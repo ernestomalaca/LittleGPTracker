@@ -184,6 +184,7 @@ public:
     virtual void SurfAskDeleteTrack(int track) { askDeleteTrack(track); }
     virtual void SurfNewTrack() { ApplyTrackType(viewData_->songX_, TT_MIDI, false); }
     virtual void SurfAutoRec();
+    virtual void SurfShowCursor(bool show) { surfCursorHidden_ = !show; isDirty_ = true; }
     bool armed_;   // rec arm desde la superficie: la pista del cursor graba en las celdas vacías
 private:
     void prepareClip(unsigned char clip); // .pone el instrumento en looper sync
@@ -293,6 +294,7 @@ private:
     SesSnap sesNow_;
     bool sesNowValid_;
     std::vector<SesSnap> sesUndo_, sesRedo_;
+    bool surfCursorHidden_ = false;   // trk2als: el Mikro navega sin mostrar el cursor; la cruceta lo regresa
 };
 
 #endif

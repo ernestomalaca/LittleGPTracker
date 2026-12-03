@@ -475,6 +475,7 @@ static int mkColMax() {
 	return n > 4 ? n - 4 : 0 ;
 }
 static void mkMoveRows(int d) {   // el cuadro hacia arriba / abajo (la pantalla de Chancho lo sigue)
+	H->SurfShowCursor(false) ;   // (el cursor de Chancho es de la cruceta)
 	mkRow += d ;
 	if (mkRow < 0) mkRow = 0 ;
 	if (mkRow > SONG_ROW_COUNT - 4) mkRow = SONG_ROW_COUNT - 4 ;
@@ -655,7 +656,7 @@ static void mkSetMode(int m) {
 	mkMode = m ;
 	mkHeldSt.clear() ;
 	mkDupSrc = -1 ;
-	if (m == M_CLIPS) {   // el cuadro: donde está el cursor
+	if (m == M_CLIPS || m == M_SCENES) {   // el cuadro: donde está el cursor
 		int c = mkTrack() ;
 		if (c < mkCol || c >= mkCol + 4) mkCol = c > mkColMax() ? mkColMax() : c ;
 		int r = mkCurRow() ;
@@ -674,6 +675,7 @@ static int mkLayout() {
 	if (mkMode == M_KIT && (ms || mkDown[B_ERASE])) return L_KIT ;
 	if (mkMode == M_STEP && mkDown[B_ERASE]) return L_STEP ;
 	if (mkMode == M_CLIPS && (mkDown[B_SELECT] || mkDown[B_STOP] || mkDown[B_ERASE] || mkDown[B_DUPLICATE])) return L_CLIPS ;
+	if (mkMode == M_SCENES && (mkDown[B_SELECT] || mkDown[B_STOP] || mkDown[B_ERASE] || mkDown[B_DUPLICATE])) return L_SCENES ;
 	if (ms || mkDown[B_STOP]) return L_TRACKS ;
 	switch (mkMode) {
 	case M_CLIPS: return L_CLIPS ;
@@ -1103,6 +1105,7 @@ static void mkTracksPad(int t) {
 		say("Stop: %s", nm) ;
 	} else {
 		H->SurfSetCursor(t, mkCurRow()) ;
+		H->SurfShowCursor(false) ;
 		if (mkFocusCell % SONG_CHANNEL_COUNT != t) mkFocusCell = -1 ;
 		mkHeldSt.clear() ;
 		say("Pista %d: %s", t + 1, nm) ;
@@ -1122,6 +1125,7 @@ static void mkClipsPad(int c, int row) {
 		mkModUsed[B_SELECT] = true ;
 		mkFocusCell = ci ;
 		H->SurfSetCursor(c, row) ;
+		H->SurfShowCursor(true) ;   // elegir un clip con el Mikro sí mueve (y muestra) el cursor
 		if (d == 0xFF) say("Elegida la celda vacía (Pasos crea ahí el clip)") ;
 		else say("Elegido el clip %s", H->SurfClipLabel(c, d).c_str()) ;
 		return ;
@@ -1206,7 +1210,8 @@ static void mkPadDown(int idx, int val) {
 	case L_TRACKS: mkTracksPad(n - 1) ; break ;
 	case L_CLIPS: mkClipsPad(mkCol + k, mkRow + r) ; break ;
 	case L_SCENES: {
-		int row = mkSceneRow + idx ;
+		if (k > 0) { mkClipsPad(mkCol + k, mkRow + r) ; break ; }   // (las otras columnas: los clips, como en PATTERN)
+		int row = mkRow + r ;
 		if (row >= SONG_ROW_COUNT) break ;
 		Song *song = VD->song_ ;
 		if (mkDown[B_ERASE]) {   // la fila completa fuera (se deshace con Shift + 1)
@@ -1217,7 +1222,7 @@ static void mkPadDown(int idx, int val) {
 			MixerService::GetInstance()->Unlock() ;
 			H->SurfHistoryDone() ;
 			if (mkFocusCell >= 0 && mkFocusCell / SONG_CHANNEL_COUNT == row) mkFocusCell = -1 ;
-			say("Fila %d borrada", row + 1) ;
+			say("Fila %02X borrada", row) ;
 			break ;
 		}
 		if (mkDown[B_DUPLICATE]) {   // a la primera fila vacía de abajo
@@ -1234,12 +1239,12 @@ static void mkPadDown(int idx, int val) {
 			for (int t = 0; t < SONG_CHANNEL_COUNT; t++)
 				if (song->data_[t + SONG_CHANNEL_COUNT * row] != 0xFF) n += H->SurfPaste(t, to, t + SONG_CHANNEL_COUNT * row, skipped) ;
 			H->SurfHistoryDone() ;
-			if (n == 0) say("La fila %d está vacía", row + 1) ;
-			else say("Fila %d duplicada en la %d", row + 1, to + 1) ;
+			if (n == 0) say("La fila %02X está vacía", row) ;
+			else say("Fila %02X duplicada en la %02X", row, to) ;
 			break ;
 		}
 		H->SurfLaunchScene(row) ;
-		say("Escena %d", row + 1) ;
+		say("Escena %02X", row) ;
 		break ;
 	}
 	case L_MIXER: {
@@ -1443,7 +1448,7 @@ static void mkButton(int b, bool down) {
 				int skipped = 0 ;
 				if (H->SurfPaste(c, to, cell, skipped) > 0) {
 					mkFocusCell = c + SONG_CHANNEL_COUNT * to ;
-					say("Clip duplicado en la fila %d", to + 1) ;
+					say("Clip duplicado en la fila %02X", to) ;
 				}
 				H->SurfHistoryDone() ;
 				break ;
@@ -1497,6 +1502,7 @@ static void mkButton(int b, bool down) {
 		for (int t = c + d; t >= 0 && t < SONG_CHANNEL_COUNT; t += d)
 			if (p->TrackExists(t)) {
 				H->SurfSetCursor(t, mkCurRow()) ;
+				H->SurfShowCursor(false) ;
 				mkFocusCell = -1 ;
 				mkHeldSt.clear() ;
 				if (t < mkCol) mkCol = t ;
@@ -1618,15 +1624,12 @@ static void mkEncoder(int d) {
 	switch (L) {
 	case L_CLIPS:   // la perilla: arriba / abajo por las filas (las pistas, con ◀ ▶)
 		mkMoveRows(d) ;
-		say("Filas %d a %d", mkRow + 1, mkRow + 4) ;
+		say("Filas %02X a %02X", mkRow, mkRow + 3) ;
 		break ;
-	case L_SCENES: {
-		mkSceneRow += d * 4 ;
-		if (mkSceneRow < 0) mkSceneRow = 0 ;
-		if (mkSceneRow > SONG_ROW_COUNT - 16) mkSceneRow = SONG_ROW_COUNT - 16 ;
-		say("Escenas %d a %d", mkSceneRow + 1, mkSceneRow + 16) ;
+	case L_SCENES:
+		mkMoveRows(d) ;
+		say("Filas %02X a %02X", mkRow, mkRow + 3) ;
 		break ;
-	}
 	case L_MIXER:
 		mkMixCol = d > 0 ? 4 : 0 ;
 		say("Mixer: pistas %d a %d", mkMixCol + 1, mkMixCol + 4) ;
@@ -1653,9 +1656,9 @@ static void mkEncoder(int d) {
 	default: break ;
 	}
 	if (mkDown[B_SHIFT] && (L == L_SHIFT)) {   // Shift + perilla: en Clips, las filas; en Teclado, la escala
-		if (mkMode == M_CLIPS) {   // Shift + perilla: de 4 en 4 filas
+		if (mkMode == M_CLIPS || mkMode == M_SCENES) {   // Shift + perilla: de 4 en 4 filas
 			mkMoveRows(d * 4) ;
-			say("Filas %d a %d", mkRow + 1, mkRow + 4) ;
+			say("Filas %02X a %02X", mkRow, mkRow + 3) ;
 		} else if (mkMode == M_KEYS) {
 			Variable *v = p->FindVariable(VAR_SCALE) ;
 			int s = ((v->GetInt() + d) % scaleCount + scaleCount) % scaleCount ;
@@ -1801,12 +1804,23 @@ static void mkLights() {
 			mkPadLed(idx, v) ;
 		}
 		break ;
-	case L_CLIPS: {
+	case L_CLIPS: case L_SCENES: {
 		int recCh = -1, recRow = -1 ;
 		int recState = MidiCapture::RecState(&recCh, &recRow) ;
 		for (int r = 0; r < 4; r++)
 			for (int k = 0; k < 4; k++) {
 				int t = mkCol + k, row = mkRow + r ;
+				if (L == L_SCENES && k == 0) {   // Escenas: la columna de la izquierda lanza la fila completa
+					if (row >= SONG_ROW_COUNT) continue ;
+					bool has = false, play = false ;
+					for (int u = 0; u < SONG_CHANNEL_COUNT; u++) {
+						if (!p->TrackExists(u)) continue ;
+						if (VD->song_->data_[u + SONG_CHANNEL_COUNT * row] != 0xFF) has = true ;
+						if (player->IsRunning() && player->IsChannelPlaying(u) && VD->songPlayPos_[u] == row && VD->currentPlayChain_[u] != 0xFF) play = true ;
+					}
+					mkPadLed(r * 4, play ? mkPadVal(C_GREEN, BRIGHT) : has ? mkPadVal(C_WHITE, NORMAL) : mkPadVal(C_WHITE, DIM)) ;
+					continue ;
+				}
 				if (t >= SONG_CHANNEL_COUNT || row >= SONG_ROW_COUNT || !p->TrackExists(t)) continue ;
 				unsigned char d = VD->song_->data_[t + SONG_CHANNEL_COUNT * row] ;
 				bool playing = player->IsRunning() && player->IsChannelPlaying(t) && VD->currentPlayChain_[t] != 0xFF && VD->songPlayPos_[t] == row ;
@@ -1823,19 +1837,6 @@ static void mkLights() {
 			}
 		break ;
 	}
-	case L_SCENES:
-		for (int i = 0; i < 16; i++) {
-			int row = mkSceneRow + i ;
-			if (row >= SONG_ROW_COUNT) break ;
-			bool has = false, play = false ;
-			for (int t = 0; t < SONG_CHANNEL_COUNT; t++) {
-				if (!p->TrackExists(t)) continue ;
-				if (VD->song_->data_[t + SONG_CHANNEL_COUNT * row] != 0xFF) has = true ;
-				if (player->IsRunning() && player->IsChannelPlaying(t) && VD->songPlayPos_[t] == row && VD->currentPlayChain_[t] != 0xFF) play = true ;
-			}
-			mkPadLed(i, play ? mkPadVal(C_GREEN, BRIGHT) : has ? mkPadVal(C_WHITE, DIM) : 0) ;
-		}
-		break ;
 	case L_MIXER:
 		for (int k = 0; k < 4; k++) {
 			int t = mkMixCol + k ;
@@ -2044,8 +2045,8 @@ static void mkScreen() {
 	// lo del modo
 	b[0] = 0 ;
 	switch (L) {
-	case L_CLIPS: snprintf(b, sizeof(b), "P%d-%d  F%d-%d", mkCol + 1, mkCol + 4, mkRow + 1, mkRow + 4) ; break ;
-	case L_SCENES: snprintf(b, sizeof(b), "filas %d-%d", mkSceneRow + 1, mkSceneRow + 16) ; break ;
+	case L_CLIPS: snprintf(b, sizeof(b), "P%d-%d  F%02X-%02X", mkCol + 1, mkCol + 4, mkRow, mkRow + 3) ; break ;
+	case L_SCENES: snprintf(b, sizeof(b), "P%d-%d  F%02X-%02X", mkCol + 2, mkCol + 4, mkRow, mkRow + 3) ; break ;
 	case L_MIXER: snprintf(b, sizeof(b), "pistas %d-%d", mkMixCol + 1, mkMixCol + 4) ; break ;
 	case L_KIT: case L_STEP: case L_BARS: {
 		Clip *clip = mkClip(c) ;
@@ -2061,8 +2062,8 @@ static void mkScreen() {
 			int cell = mkCell(c) ;
 			unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
 			int row = cell >= 0 ? cell / SONG_CHANNEL_COUNT : 0 ;
-			if (id != 0xFF) snprintf(b, sizeof(b), "clip %s  F%d", H->SurfClipLabel(c, id).c_str(), row + 1) ;
-			else snprintf(b, sizeof(b), "F%d (vacia)", row + 1) ;
+			if (id != 0xFF) snprintf(b, sizeof(b), "clip %s  F%02X", H->SurfClipLabel(c, id).c_str(), row) ;
+			else snprintf(b, sizeof(b), "F%02X (vacia)", row) ;
 		} else snprintf(b, sizeof(b), "%-9s c%d/%d", what.c_str(), mkPage[c] + 1, pages) ;
 		break ;
 	}
@@ -2270,7 +2271,7 @@ int MaschineMikroMK3::Ring(SurfaceHost &host, int &cell) {
 	VD = host.SurfData() ;
 	if (!mkConn || !VD || !VD->project_) return 0 ;
 	switch (mkLayout()) {
-	case L_CLIPS: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;
+	case L_CLIPS: case L_SCENES: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;
 	case L_MIXER: case L_TRACKS: return 2 ;
 	case L_KIT: case L_KEYS: case L_STEP: case L_BARS:
 		cell = mkCell(mkTrack()) ;

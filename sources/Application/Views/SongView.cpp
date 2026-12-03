@@ -1026,6 +1026,7 @@ void SongView::jumpToNextSection(int direction) {
  ******************************************************/
 
 void SongView::ProcessButtonMask(unsigned short mask, bool pressed) {
+    if (pressed && surfCursorHidden_) { surfCursorHidden_ = false; isDirty_ = true; }   // trk2als: la consola: el cursor se ve otra vez
     if (!sesNowValid_) { takeSesSnap(sesNow_); sesNowValid_ = true; }
     handleButtonMask(mask, pressed);
     checkHistory();
@@ -3574,7 +3575,7 @@ void SongView::drawBlockGrid() {
             // selección y cursor
             bool sel = clipboard_.active_ && i >= selRect.Left() && i <= selRect.Right() &&
                        row >= selRect.Top() && row <= selRect.Bottom();
-            bool here = !clipboard_.active_ && !rowMode_ && !headerMode_ &&
+            bool here = !clipboard_.active_ && !rowMode_ && !headerMode_ && !surfCursorHidden_ &&
                         i == viewData_->songX_ && j == viewData_->songY_;
             if (sel) FrameRect(x - 2, y - 2, w + 4, h + 4, hi2, 4, 3);
             if (here) FrameRect(x - 3, y - 3, w + 6, h + 6, cur, 5, 3);
