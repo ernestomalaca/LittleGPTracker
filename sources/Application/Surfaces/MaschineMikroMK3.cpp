@@ -168,7 +168,7 @@ struct MkFastAct { int idx, ch, note, vel ; I_Instrument *in ; bool on ; } ;
 // (con mkMx) ¿hay algún botón sostenido que cambie lo que hacen los pads?
 static bool mkFastBlocked() {
 	static const int bl[] = {B_SHIFT, B_EVENTS, B_MUTE, B_SOLO, B_SELECT, B_ERASE, B_STOP, B_DUPLICATE,
-	                         B_PATTERN, B_SCENE, B_GROUP, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
+	                         B_PATTERN, B_SCENE, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
 	for (size_t i = 0; i < sizeof(bl) / sizeof(int); i++)
 		if ((mkBtnPrev[bl[i] / 8] >> (bl[i] % 8)) & 1) return true ;
 	return false ;
@@ -1371,7 +1371,7 @@ static int mkModeOf(int b) {
 	switch (b) {
 	case B_PATTERN: return M_CLIPS ;
 	case B_SCENE: return M_SCENES ;
-	case B_GROUP: return M_TRACKS ;
+	// (GROUP ya no es modo: las pistas se eligen con las cabeceras; queda libre)
 	case B_PADMODE: return M_KIT ;
 	case B_KEYBOARD: return M_KEYS ;
 	case B_STEP: return M_STEP ;
@@ -1581,6 +1581,7 @@ static void mkButton(int b, bool down) {
 			say("Escena %02X", mkRow) ;
 		}
 		break ;
+	case B_GROUP: say("GROUP: libre por ahora") ; break ;
 	case B_PLAY: mkTransportPlay(mkDown[B_SHIFT]) ; break ;
 	case B_RESTART: mkTransportPlay(true) ; break ;
 	case B_REC: {   // grabar en la celda (la pista armada); otra vez: termina / cancela
@@ -1822,6 +1823,7 @@ static void mkLights() {
 	const unsigned char OFF = 0, BD = 0x7c, BN = 0x7e, BB = 0x7f ;
 	int modeBtn[7] = {B_PATTERN, B_SCENE, B_GROUP, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
 	for (int m = 0; m < 7; m++) mkLed[modeBtn[m]] = m == mkMode ? BB : BD ;
+	mkLed[B_GROUP] = OFF ;   // (libre)
 	{   // las cabeceras (PAD MODE, KEYBOARD, CHORDS, STEP): apagadas; con Shift,
 		// los modos que guardan (Kit, Teclado, Pasos)
 		static const int hb[4] = {B_PADMODE, B_KEYBOARD, B_CHORDS, B_STEP} ;
