@@ -1245,7 +1245,7 @@ static void mkBig(const char *a, const std::string &b, int ms) {
 	mkBigUntil = System::GetInstance()->GetClock() + ms ;
 }
 static int mkClampI(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v ; }
-static const char *mkEdNames[7] = {"VOLUMEN", "AFINAR", "PANEO", "DECAY", "CHOKE", "INICIO", "FINAL"} ;
+static const char *mkEdNames[7] = {"VOLUMEN", "AFINAR", "PANEO", "DECAY", "CHOKE", "INICIO", "LARGO"} ;
 static std::string mkEdValue(const PadParams &pp, int i) {
 	char t[24] ;
 	switch (i) {
@@ -1294,7 +1294,10 @@ static void mkPadParam(int c, int pd, int i, int d) {
 	SampleInstrument *kit = mkKit(c) ;
 	if (!kit) return ;
 	int note = kit->KitBase() + pd ;
-	if (!mkKitHist) { H->SurfHistory() ; H->SurfHistoryInstr(c) ; mkKitHist = true ; }
+	static unsigned long lastT = 0 ;
+	unsigned long now = System::GetInstance()->GetClock() ;
+	if (!mkKitHist || now - lastT > 1000) { H->SurfHistory() ; H->SurfHistoryInstr(c) ; mkKitHist = true ; }   // (una pausa: otro deshacer)
+	lastT = now ;
 	PadParams pp = kit->GetPad(note) ;
 	mkEdStep(pp, i, d) ;
 	MixerService::GetInstance()->Lock() ;   // (el audio lee los pads)
@@ -1548,7 +1551,7 @@ static void mkButton(int b, bool down) {
 			mkRepUpdate() ;
 		}
 		if (b == B_DUPLICATE) mkDupSrc = -1 ;
-		if (b == B_PITCH) mkKitHist = false ;
+		if (b == B_PITCH || b == B_LEFT || b == B_RIGHT) mkKitHist = false ;
 		if (b == B_EVENTS) { mkBarHeld = mkBarKey = -1 ; }
 		if (!mkModUsed[b] && !mkDown[B_SHIFT]) {   // solos, sin pad: a la pista elegida
 			const char *nm = p->TrackExists(c) ? p->GetTrackName(c) : "" ;
@@ -1660,15 +1663,7 @@ static void mkButton(int b, bool down) {
 
 	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
 		int d = b == B_LEFT ? -1 : 1 ;
-		if (mkMode == M_KIT && mkKit(c)) {   // Kit, un pad sostenido: ◀ ▶ el largo (el final); con Shift, el inicio
-			int held = -1 ;
-			for (int i = 0; i < 16 && held < 0; i++) if (mkPadHeld[i] && mkPressL[i] == L_KIT) held = i ;
-			if (held >= 0) {
-				if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
-				mkPadParam(c, (3 - held / 4) * 4 + held % 4, mkDown[B_SHIFT] ? 5 : 6, d) ;
-				break ;
-			}
-		}
+		if (mkMode == M_KIT) break ;   // Kit: ◀ / ▶ se sostienen con la perilla (el inicio / el largo del pad)
 		if (mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER) {   // en la Session y la Mixer: solo el cuadro (la pista la eligen las cabeceras)
 			if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; d *= 4 ; }
 			int col = mkCol + d, mx = mkColMax() ;
@@ -1791,22 +1786,26 @@ static void mkEncoder(int d) {
 		say("Raíz: %s", nn[r]) ;
 		return ;
 	}
-	// Kit: Shift + MUTE + perilla, el grupo de choke; sostener un pad + perilla,
-	// su volumen; PITCH + perilla, la afinación del pad elegido; en el editor
-	// (clic de la perilla), el parámetro o su valor
+	// Kit, siempre sobre el último pad que tocaste: la perilla sola, su
+	// volumen; PITCH + perilla, la afinación; ◀ + perilla, el inicio; ▶ +
+	// perilla, el largo; Shift + MUTE + perilla, el grupo de choke; en el
+	// editor (clic de la perilla), el parámetro o su valor
 	if (mkMode == M_KIT && mkKit(c)) {
 		if (mkDown[B_SHIFT] && mkDown[B_MUTE]) {
 			mkModUsed[B_MUTE] = mkModUsed[B_SHIFT] = true ;
 			mkChokeGrp = mkClampI(mkChokeGrp + d, 1, 4) ;
 			return ;
 		}
-		int held = -1 ;
-		for (int i = 0; i < 16 && held < 0; i++) if (mkPadHeld[i] && mkPressL[i] == L_KIT) held = i ;
-		if (!mkDown[B_SHIFT] && held >= 0) { mkPadParam(c, (3 - held / 4) * 4 + held % 4, 0, d) ; return ; }
-		if (!mkDown[B_SHIFT] && mkDown[B_PITCH]) { mkModUsed[B_PITCH] = true ; mkPadParam(c, mkPad[c], 1, d) ; return ; }
-		if (mkEd) {
-			if (mkEdVal) mkPadParam(c, mkPad[c], mkEdParam, d) ;
-			else { mkEdParam = mkClampI(mkEdParam + d, 0, 6) ; mkKitHist = false ; }
+		if (!mkDown[B_SHIFT]) {
+			if (mkDown[B_PITCH]) { mkModUsed[B_PITCH] = true ; mkPadParam(c, mkPad[c], 1, d) ; return ; }
+			if (mkDown[B_LEFT]) { mkPadParam(c, mkPad[c], 5, d) ; return ; }
+			if (mkDown[B_RIGHT]) { mkPadParam(c, mkPad[c], 6, d) ; return ; }
+			if (mkEd) {
+				if (mkEdVal) mkPadParam(c, mkPad[c], mkEdParam, d) ;
+				else { mkEdParam = mkClampI(mkEdParam + d, 0, 6) ; mkKitHist = false ; }
+				return ;
+			}
+			mkPadParam(c, mkPad[c], 0, d) ;
 			return ;
 		}
 	}
