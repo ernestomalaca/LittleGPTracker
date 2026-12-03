@@ -674,7 +674,11 @@ static void mkSetMode(int m) {
 		if (r < mkRow || r >= mkRow + 4) mkRow = r ;
 	}
 	mkShowScreen() ;
-	say("Mikro: %s", mkModeName(m)) ;
+	{   // (en la pantalla de Chancho; la del Mikro ya lo dice arriba)
+		char t[48] ;
+		snprintf(t, sizeof(t), "Mikro: %s", mkModeName(m)) ;
+		if (H) H->SurfSay(t) ;
+	}
 }
 
 // lo que muestran los pads ahora (los botones sostenidos mandan)
@@ -1489,6 +1493,16 @@ static int mkModeOf(int b) {
 	}
 }
 
+// ¿ese modo (0 Kit, 1 Teclado, 2 Chords, 3 Pasos) sirve para la pista? Un kit:
+// Kit y Pasos; un instrumento con notas: todos menos Kit; una pista que solo
+// manda MIDI afuera: todos; una de audio: ninguno
+static bool mkModeOk(int k, int c) {
+	I_Instrument *mi = mkMel(c) ;
+	bool kit = mkKit(c) != 0, out = mi && mi->GetType() == IT_MIDI, mel = mi && !out ;
+	bool ok[4] = {kit || out, mel || out, mel || out, kit || mel || out} ;
+	return k >= 0 && k < 4 && ok[k] ;
+}
+
 // Shift + DUPLICATE (como Double Loop del Push): el clip mide el doble y su
 // contenido se repite (notas y automatización)
 static void mkDouble(int c) {
@@ -1605,17 +1619,21 @@ static void mkButton(int b, bool down) {
 	// funciones de siempre (Kit, Teclado, Pasos) van con Shift
 	int head = b == B_PADMODE ? 0 : b == B_KEYBOARD ? 1 : b == B_CHORDS ? 2 : b == B_STEP ? 3 : -1 ;
 	if (head >= 0) {
-		if (!mkDown[B_SHIFT]) {
+		// en Kit, Teclado y Pasos las cabeceras son los modos (sin Shift); en la
+		// Session y la Mixer eligen la pista (los modos, con Shift)
+		bool inst = mkMode == M_KIT || mkMode == M_KEYS || mkMode == M_STEP ;
+		if (!mkDown[B_SHIFT] && !inst) {
 			if (mkHold.btn >= 0) mkHold.used = true ;
 			mkTracksPad(mkCol + head) ;
 			return ;
 		}
-		mkModUsed[B_SHIFT] = true ;
-		if (b == B_CHORDS) { say("Shift + CHORDS: libre") ; return ; }
+		if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
+		if (!mkModeOk(head, c)) { say("No aplica a esta pista") ; return ; }
+		if (b == B_CHORDS) { say("CHORDS: todavía no") ; return ; }
 		int m2 = mkModeOf(b) ;
 		mkRepPrev = -1 ;
 		mkHold.btn = -1 ;
-		if (m2 == mkMode && m2 == M_KIT) {   // Shift + PAD MODE otra vez: colores por nombre
+		if (m2 == mkMode && m2 == M_KIT && mkDown[B_SHIFT]) {   // Shift + PAD MODE otra vez: colores por nombre
 			mkNameColors = !mkNameColors ;
 			say(mkNameColors ? "Kit: colores por el nombre del pad" : "Kit: el color de la pista") ;
 			return ;
@@ -1973,11 +1991,10 @@ static void mkLights() {
 		// un instrumento con notas, todos menos PAD MODE; una pista que solo
 		// manda MIDI afuera, todos; una de audio, ninguno. El que está, brilla más
 		static const int hb[4] = {B_PADMODE, B_KEYBOARD, B_CHORDS, B_STEP} ;
-		I_Instrument *mi = mkMel(c) ;
-		bool kit = mkKit(c) != 0, out = mi && mi->GetType() == IT_MIDI, mel = mi && !out ;
-		bool ok[4] = {kit || out, mel || out, mel || out, kit || mel || out} ;
+		// (en Kit, Teclado y Pasos se quedan encendidos sin Shift: ahí son los modos)
+		bool show = mkDown[B_SHIFT] || mkMode == M_KIT || mkMode == M_KEYS || mkMode == M_STEP ;
 		for (int k = 0; k < 4; k++)
-			mkLed[hb[k]] = !mkDown[B_SHIFT] || !ok[k] ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BN) ;
+			mkLed[hb[k]] = !show || !mkModeOk(k, c) ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BN) ;
 	}
 	int holdBtns[] = {B_SHIFT, B_EVENTS, B_SELECT, B_SOLO, B_MUTE, B_ERASE, B_DUPLICATE, B_STOP, B_TEMPO, B_SWING} ;
 	for (size_t i = 0; i < sizeof(holdBtns) / sizeof(int); i++) mkLed[holdBtns[i]] = mkDown[holdBtns[i]] ? BB : BD ;
