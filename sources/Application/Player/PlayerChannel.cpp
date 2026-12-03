@@ -18,6 +18,7 @@ PlayerChannel::PlayerChannel(int index) {
 	mixBus_=0 ;
 	busIndex_=-1 ;
     volume_ = i2fp(1);
+    volCur_ = 1.0f;
     hpfPrevInput_[0] = hpfPrevInput_[1] = i2fp(0);
     hpfPrevOutput_[0] = hpfPrevOutput_[1] = i2fp(0);
     hpfAlpha_ = i2fp(0);
@@ -141,9 +142,22 @@ bool PlayerChannel::Render(fixed *buffer,int samplecount) {
          }
 
          // Apply per-channel volume
-         if (volume_ != i2fp(1)) {
-             for (int i = 0; i < samplecount * 2; i++) {
-                 buffer[i] = fp_mul(buffer[i], volume_);
+         // trk2als: si cambió, en rampa a lo largo de este bloque (un salto
+         // de volumen de golpe se oye como click)
+         {
+             float target = fp2fl(volume_);
+             if (volCur_ != target) {
+                 float step = (target - volCur_) / (samplecount > 0 ? samplecount : 1);
+                 for (int n = 0; n < samplecount; n++) {
+                     fixed g = fl2fp(volCur_ + step * (n + 1));
+                     buffer[2 * n] = fp_mul(buffer[2 * n], g);
+                     buffer[2 * n + 1] = fp_mul(buffer[2 * n + 1], g);
+                 }
+                 volCur_ = target;
+             } else if (volume_ != i2fp(1)) {
+                 for (int i = 0; i < samplecount * 2; i++) {
+                     buffer[i] = fp_mul(buffer[i], volume_);
+                 }
              }
          }
          // trk2als: el fundido del mute / solo

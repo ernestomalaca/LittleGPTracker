@@ -39,6 +39,7 @@ public:
 	I_Instrument *prev_ ;              // trk2als: el clip de antes, apagándose
 	std::vector<fixed> prevBuf_ ;   // trk2als: mute / solo con fundido (sin click): 1 suena, 0 callado
     fixed volume_;
+    float volCur_;   // trk2als: el volumen que suena ahora: va hacia volume_ sin saltos (sin click)
     int busIndex_ ;
 	MixBus *mixBus_ ;
     fixed hpfPrevInput_[2];
