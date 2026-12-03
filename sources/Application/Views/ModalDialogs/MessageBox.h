@@ -29,6 +29,7 @@ public:
 	virtual ~MessageBox() ;
 
 	virtual void DrawView() ;
+	virtual bool KnobLeftRight() { return true ; }   // trk2als: Sí / No, lado a lado
 	virtual void OnPlayerUpdate(PlayerEventType ,unsigned int currentTick) ;
 	virtual void OnFocus() ;
 	virtual void ProcessButtonMask(unsigned short mask,bool pressed) ;

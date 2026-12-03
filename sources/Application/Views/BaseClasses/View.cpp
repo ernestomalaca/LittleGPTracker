@@ -810,3 +810,17 @@ GUIColor View::TrackColor(int track) {
 	if (track >= 0 && viewData_ && viewData_->project_) i = viewData_->project_->GetTrackColor(track) ;
 	return GUIColor(tc[i][0], tc[i][1], tc[i][2]) ;
 }
+
+// trk2als: la ventanita (borrar pista, preguntas, ...) desde una superficie
+bool View::SurfaceModal(int d, bool ok, bool cancel) {
+	if (!modalView_) return false ;
+	unsigned short m = 0 ;
+	if (ok) m = EPBM_A ;
+	else if (cancel) m = EPBM_B ;
+	else if (d) m = modalView_->KnobLeftRight() ? (d > 0 ? EPBM_RIGHT : EPBM_LEFT) : (d > 0 ? EPBM_DOWN : EPBM_UP) ;
+	if (!m) return true ;
+	ProcessButton(m, true) ;
+	ProcessButton(m, false) ;
+	isDirty_ = true ;
+	return true ;
+}

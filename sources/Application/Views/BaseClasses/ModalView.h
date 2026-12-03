@@ -13,6 +13,9 @@ class ModalView : public View {
     int GetReturnCode();
     // trk2als: la ventana se dibuja toda con figuras (no con la rejilla)
     virtual bool UsesShapes() { return false; }
+    // trk2als: la perilla de una superficie (el Mikro) se mueve con ← → (los
+    // botones lado a lado) o con ↑ ↓ (las listas)
+    virtual bool KnobLeftRight() { return false; }
 
   protected:
     void SetWindow(int width, int height);

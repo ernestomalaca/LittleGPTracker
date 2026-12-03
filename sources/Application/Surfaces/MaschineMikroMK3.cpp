@@ -1650,6 +1650,12 @@ static void mkButton(int b, bool down) {
 	if (b < 0 || b >= B_COUNT) return ;
 	mkDown[b] = down ;
 	int c = mkTrack() ;
+	if (down && (b == B_ENCPRESS || b == B_MASCHINE) && H->SurfModal(0, b == B_ENCPRESS, b == B_MASCHINE)) {   // la ventanita: clic acepta, círculo cancela
+		mkModUsed[b] = true ;
+		mkEncTurned = true ;   // (al soltar el clic no engancha nada)
+		return ;
+	}
+	if (!down && b == B_ENCPRESS && mkModUsed[B_ENCPRESS] && mkEncTurned) return ;
 	if (mkMode == M_EDIT && mkEditButton(b, down, now)) return ;
 	if (!down) {   // soltar
 		if (b == B_PADMODE && mkPeek) {   // Pasos: si elegiste un pad, regresa a sus pasos; un toque solo: a Kit
@@ -1947,6 +1953,7 @@ static void mkButton(int b, bool down) {
 static void mkEncoder(int d) {
 	Project *p = P() ;
 	int c = mkTrack() ;
+	if (H->SurfModal(d > 0 ? 1 : -1, false, false)) return ;   // una ventanita abierta en Chancho: la perilla elige
 	if (mkMode == M_EDIT) {   // PATTERN: de nota en nota (Shift: marcándolas); VOLUME: velocity; NOTE REPEAT: largo; GROUP: rampa
 		mkEditConfirm = false ;
 		if (mkDown[B_VOLUME]) { mkModUsed[B_VOLUME] = true ; mkEditDo(ClipView::SO_VEL, d * 4) ; return ; }

@@ -141,6 +141,9 @@ class View : public Observable {
     // trk2als: pinceles, en pixeles de 640x480 (una celda de texto = 16x16)
     bool SupportsShapes();
     bool HasModal() { return modalView_ != 0; };
+    // trk2als: una superficie (el Mikro) maneja la ventanita abierta: d = ±1
+    // (perilla), ok (clic), cancel (círculo). false si no hay ventanita
+    bool SurfaceModal(int d, bool ok, bool cancel);
     // trk2als: todas las ventanas abiertas se dibujan con figuras (dejan ver
     // las figuras de la pantalla)
     bool ModalChainShapes();

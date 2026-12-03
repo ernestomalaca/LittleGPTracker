@@ -185,6 +185,7 @@ public:
     virtual void SurfNewTrack() { ApplyTrackType(viewData_->songX_, TT_MIDI, false); }
     virtual void SurfAutoRec();
     virtual int SurfClip(int op, int arg);
+    virtual bool SurfModal(int d, bool ok, bool cancel);
     virtual void SurfShowCursor(bool show);
     bool armed_;   // rec arm desde la superficie: la pista del cursor graba en las celdas vacías
 private:

@@ -1272,6 +1272,13 @@ void AppWindow::CaptureFromSurface() {
     if (instance && !instance->_overlayOn) instance->captureNow();
 }
 
+bool AppWindow::ModalFromSurface(int d, bool ok, bool cancel) {
+    if (!instance || !instance->_currentView) return false;
+    if (!instance->_currentView->SurfaceModal(d, ok, cancel)) return false;
+    instance->_isDirty = true;
+    return true;
+}
+
 int AppWindow::ClipFromSurface(int op, int arg) {
     if (!instance || instance->_overlayOn || !instance->_clipView || instance->_currentView != (View *)instance->_clipView) return -1;
     if (instance->_clipView->HasModal()) return -1;

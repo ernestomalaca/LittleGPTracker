@@ -57,6 +57,8 @@ public:
 	virtual void SurfAutoRec() = 0 ;                    // grabar automatización (como Y + Start en el instrumento)
 	// la vista del clip (PATTERN): ClipView::SO_*; -1 si Chancho no la está mostrando
 	virtual int SurfClip(int op, int arg) = 0 ;
+	// la ventanita abierta en Chancho (borrar pista, ...): d = ±1, ok, cancelar. false si no hay
+	virtual bool SurfModal(int d, bool ok, bool cancel) = 0 ;
 	virtual void SurfShowCursor(bool show) = 0 ;        // el cuadrito del cursor en la Session y la Mixer (lo esconde quien navega desde el control)
 } ;
 
