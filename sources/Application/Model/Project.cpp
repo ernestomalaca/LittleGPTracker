@@ -677,30 +677,33 @@ void Project::buildMidiDeviceList() {
 	} ;
 } ;
 
-void Project::OnTempoTap() {
-
+// trk2als: el tempo cambia hasta que hay al menos dos intervalos parejos
+// (tres toques a un tempo constante), no al primer toque; luego sigue
+// promediando los últimos toques. Una pausa de más de 2 s vuelve a empezar.
+// true: el tempo cambió con este toque
+bool Project::OnTempoTap() {
 	unsigned long now=System::GetInstance()->GetClock() ;
-
-  if (tempoTapCount_!=0) {
-		// count last tick tempo and see if in range
-		unsigned millisec=now-lastTap_[tempoTapCount_-1] ;
-		int t=int(60000/(float)millisec) ;
-		if (t>30) {
-			if (tempoTapCount_==MAX_TAP) {
-				for (int i=0;i<int(tempoTapCount_)-1;i++)  {
-					lastTap_[i]=lastTap_[i+1] ;
-				}				
-			} else {
-				tempoTapCount_++ ;
-			}
-			int tempo=int(60000*(tempoTapCount_-1)/(float)(now-lastTap_[0])) ;
-			Variable *v=FindVariable(VAR_TEMPO) ;
-			v->SetInt(tempo) ;
-		} else {
-			tempoTapCount_=1 ;
-		}
-	} else {
-		tempoTapCount_=1 ;
+	if (tempoTapCount_>0 && now-lastTap_[tempoTapCount_-1]>2000) tempoTapCount_=0 ;
+	if (tempoTapCount_==MAX_TAP) {
+		for (int i=0;i<MAX_TAP-1;i++) lastTap_[i]=lastTap_[i+1] ;
+		tempoTapCount_-- ;
 	}
-	lastTap_[tempoTapCount_-1]=now ;
+	lastTap_[tempoTapCount_++]=now ;
+	if (tempoTapCount_<3) return false ;
+	float avg=(lastTap_[tempoTapCount_-1]-lastTap_[0])/float(tempoTapCount_-1) ;
+	for (unsigned int i=1;i<tempoTapCount_;i++) {
+		float iv=float(lastTap_[i]-lastTap_[i-1]) ;
+		if (fabsf(iv-avg)>avg*0.12f) {   // no fue parejo: se empieza a contar desde los dos últimos
+			lastTap_[0]=lastTap_[tempoTapCount_-2] ;
+			lastTap_[1]=lastTap_[tempoTapCount_-1] ;
+			tempoTapCount_=2 ;
+			return false ;
+		}
+	}
+	if (avg<=0) return false ;
+	int tempo=int(60000.0f/avg+0.5f) ;
+	if (tempo<20) tempo=20 ;
+	if (tempo>999) tempo=999 ;
+	FindVariable(VAR_TEMPO)->SetInt(tempo) ;
+	return true ;
 }

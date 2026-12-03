@@ -1,4 +1,5 @@
 #include "SongView.h"
+#include "MixerView.h"
 #include "Application/Utils/ProjectName.h"
 #include <cstring>
 #define SONG_COL_W 4   // trk2als: ancho de cada pista en la grilla
@@ -3870,6 +3871,12 @@ void SongView::SurfShowView(ViewType vt) {
     ViewEvent ve(VET_SWITCH_VIEW, &vt);
     SetChanged();
     NotifyObservers(&ve);
+}
+
+void SongView::SurfShowCursor(bool show) {
+    surfCursorHidden_ = !show;
+    MixerView::surfCursorHidden_ = !show;   // (la Mixer también)
+    isDirty_ = true;
 }
 
 bool SongView::SurfSoloed(int track) { return track >= 0 && track < SONG_CHANNEL_COUNT && soloed_[track]; }

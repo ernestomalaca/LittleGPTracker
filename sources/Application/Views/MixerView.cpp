@@ -15,6 +15,7 @@
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/Sticks.h"
 #include "Application/Views/InstrumentView.h"
+#include "Application/Surfaces/ControlSurface.h"
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -172,7 +173,10 @@ void MixerView::unMuteAll() {
     isDirty_ = true;
 }
 
+bool MixerView::surfCursorHidden_ = false;
+
 void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
+    if (pressed) surfCursorHidden_ = false;   // (la cruceta: el cursor regresa)
     // trk2als: mapear un envío a una palanca: A lo deja, B lo deshace
     if (mapState_) {
         if (!pressed) return;
@@ -891,7 +895,7 @@ void MixerView::drawStrips() {
         bool muted = player->IsChannelMuted(i);
         GUIColor tc = TrackColor(i);
         FillRect(x, PY, w, PH, exists ? panel : Mix(bg, fg, 4), 8);
-        if (i == viewData_->mixerCol_ && fxRow_ == 2) FrameRect(x - 3, PY - 3, w + 6, PH + 6, fg, 10, 3);
+        if (i == viewData_->mixerCol_ && fxRow_ == 2 && !surfCursorHidden_) FrameRect(x - 3, PY - 3, w + 6, PH + 6, fg, 10, 3);
         // sus envíos: cuánto manda al ECO y a la REVERB
         for (int r = 0; r < 2; r++) {
             int cy = 44 + r * 76;
@@ -904,7 +908,7 @@ void MixerView::drawStrips() {
                 FillRect(x + 10, cy + 54, w - 20, 6, slot, 3);
                 if (v > 0) FillRect(x + 10, cy + 54, 6 + (w - 26) * v / 100, 6, tc, 3);
             }
-            if (i == viewData_->mixerCol_ && fxRow_ == r) FrameRect(x - 3, cy - 3, w + 6, 76, fg, 8, 3);
+            if (i == viewData_->mixerCol_ && fxRow_ == r && !surfCursorHidden_) FrameRect(x - 3, cy - 3, w + 6, 76, fg, 8, 3);
         }
         // el nombre: tres letras, en el color de la pista
         char nm[4] = "---";
@@ -947,6 +951,16 @@ void MixerView::drawStrips() {
             else snprintf(t, sizeof(t), "%+d", int(db < 0 ? db - 0.5f : db + 0.5f));
             DrawText(x + (w - 16 * int(strlen(t))) / 2 + 1, TOP + HT + 7, t, fg, 1);
         }
+    }
+    // trk2als: el cuadro de 4 pistas del Mikro (el mismo que en la Session)
+    for (int si = 0; si < Surfaces::Count(); si++) {
+        ControlSurface *surf = Surfaces::Get(si);
+        if (!surf || !surf->Connected()) continue;
+        int c0 = surf->MixBox();
+        if (c0 < 0) continue;
+        int last = NCOL - (master ? 1 : 0);   // (sin la columna del master)
+        int cw = c0 + 4 <= last ? 4 : last - c0;
+        if (cw > 0) FrameRect(X0 + c0 * COLW - 6, PY - 6, cw * COLW - GAP + 12, PH + 12, GUIColor(0xF0, 0x7A, 0x1E), 6, 3);
     }
     {   // la carga del audio (lo que era "rg"), donde la pone la Session
         char lt[24], ld[8];

@@ -54,8 +54,8 @@ public:
 	virtual bool SurfCanUndo(bool redo) = 0 ;           // ¿hay qué deshacer / rehacer?
 	virtual void SurfAskDeleteTrack(int track) = 0 ;    // borrar una pista (pregunta en la pantalla: no se deshace)
 	virtual void SurfNewTrack() = 0 ;                   // pista MIDI nueva (abre el navegador de sonidos)
-	virtual void SurfAutoRec() = 0 ;
-	virtual void SurfShowCursor(bool show) = 0 ;        // el cuadrito del cursor en la Session (lo esconde quien navega desde el control)                    // grabar automatización (como Y + Start en el instrumento)
+	virtual void SurfAutoRec() = 0 ;                    // grabar automatización (como Y + Start en el instrumento)
+	virtual void SurfShowCursor(bool show) = 0 ;        // el cuadrito del cursor en la Session y la Mixer (lo esconde quien navega desde el control)
 } ;
 
 class ControlSurface {
@@ -79,6 +79,8 @@ public:
 	virtual bool SelfManaged() { return false ; }
 	virtual void Start() {}
 	virtual bool Poll(SurfaceHost &host) { return false ; }
+	// la Mixer de Chancho: la primera de las 4 pistas que marca (-1: ninguna)
+	virtual int MixBox() { return -1 ; }
 } ;
 
 namespace Surfaces {

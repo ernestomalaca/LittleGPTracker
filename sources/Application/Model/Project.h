@@ -42,7 +42,7 @@ enum TrackType { TT_TRACKER = 0, TT_AUDIO = 1, TT_MIDI = 2, TT_OFF = 3 }; // OFF
 #define PROJECT_RELEASE "6"
 #define BUILD_COUNT "0-bacon20"
 
-#define MAX_TAP 3
+#define MAX_TAP 4
 
 class Project: public Persistent,public VariableContainer,I_Observer  {
 public:
@@ -55,7 +55,7 @@ public:
 
   int GetMasterVolume();
   bool Wrap();
-  void OnTempoTap();
+  bool OnTempoTap();
   void NudgeTempo(int value);
   int GetScale();
   int GetScaleRoot();   // trk2als

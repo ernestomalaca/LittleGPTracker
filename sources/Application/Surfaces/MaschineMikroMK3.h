@@ -25,6 +25,7 @@ public:
 	virtual bool SelfManaged() { return true ; }
 	virtual void Start() ;
 	virtual bool Poll(SurfaceHost &host) ;
+	virtual int MixBox() ;
 } ;
 
 #endif

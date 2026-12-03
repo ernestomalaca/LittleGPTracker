@@ -412,7 +412,6 @@ struct MkHold { int btn, prev ; unsigned long t ; bool used ; } ;
 static MkHold mkHold = {-1, 0, 0, false} ;
 static int mkCol = 0, mkRow = 0 ;    // Clips: la esquina del cuadro de 4 x 4 (pista, fila)
 static int mkSceneRow = 0 ;          // Escenas: la primera de las 16
-static int mkMixCol = 0 ;            // Mixer: la primera de las 4 pistas
 static int mkPad[SONG_CHANNEL_COUNT] ;      // kit: el pad elegido de cada pista
 static int mkPage[SONG_CHANNEL_COUNT] ;     // pasos: el compás que se ve
 static int mkKbBase[SONG_CHANNEL_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1} ;   // teclado: el grado del pad 1
@@ -653,13 +652,14 @@ static const char *mkModeName(int m) {
 
 static void mkSetMode(int m) {
 	if (m == mkMode) return ;
-	bool fromSession = mkMode == M_CLIPS || mkMode == M_SCENES ;
+	bool fromSession = mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER ;
 	mkMode = m ;
 	mkHeldSt.clear() ;
 	mkDupSrc = -1 ;
-	// el cuadro: donde está el cursor, solo al llegar de otro modo (entre
-	// Clips y Escenas se queda donde estaba: las escenas son de donde estás)
-	if ((m == M_CLIPS || m == M_SCENES) && !fromSession) {
+	// el cuadro (Session y Mixer comparten el mismo): donde está el cursor,
+	// solo al llegar de otro modo (entre Clips, Escenas y Mixer se queda
+	// donde estaba: las escenas son de donde estás)
+	if ((m == M_CLIPS || m == M_SCENES || m == M_MIXER) && !fromSession) {
 		int c = mkTrack() ;
 		if (c < mkCol || c >= mkCol + 4) mkCol = c > mkColMax() ? mkColMax() : c ;
 		int r = mkCurRow() ;
@@ -681,6 +681,7 @@ static int mkLayout() {
 	// SELECT, STOP... (las pistas, con las cabeceras)
 	if (mkMode == M_CLIPS) return L_CLIPS ;
 	if (mkMode == M_SCENES) return L_SCENES ;
+	if (mkMode == M_MIXER) return L_MIXER ;
 	if (ms || mkDown[B_STOP]) return L_TRACKS ;
 	switch (mkMode) {
 	case M_CLIPS: return L_CLIPS ;
@@ -1214,6 +1215,20 @@ static int mkLevel(int c) {
 	return best ;
 }
 
+static void mkVolStep(int c, int d) {   // el volumen de una pista, de a 1 dB
+	Project *p = P() ;
+	if (!p->TrackExists(c)) return ;
+	Mixer *m = Mixer::GetInstance() ;
+	int v = m->GetChannelVolume(c) ;
+	float db = v > 0 ? 20.0f * log10f(v / 255.0f) : -60.0f ;
+	db += d ;
+	if (db > 0) db = 0 ;
+	int nv = db <= -60.0f ? 0 : int(255.0f * powf(10.0f, db / 20.0f) + 0.5f) ;
+	m->SetChannelVolume(c, nv) ;
+	if (nv == 0) say("Volumen %s: apagado", p->GetTrackName(c)) ;
+	else say("Volumen %s: %d dB", p->GetTrackName(c), int(floorf(db + 0.5f))) ;
+}
+
 static void mkPadDown(int idx, int val) {
 	Project *p = P() ;
 	int r = idx / 4, k = idx % 4, n = (3 - r) * 4 + k + 1 ;   // n: el número de Maschine (1 abajo a la izquierda)
@@ -1267,8 +1282,9 @@ static void mkPadDown(int idx, int val) {
 		break ;
 	}
 	case L_MIXER: {
-		int t = mkMixCol + k ;
+		int t = mkCol + k ;
 		if (t >= SONG_CHANNEL_COUNT || !p->TrackExists(t)) break ;
+		if (mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] || mkDown[B_STOP]) break ;   // (en la Mixer, mute y solo van con las cabeceras)
 		int l = 4 - r ;
 		if (l == 1 && mkLevel(t) == 1) l = 0 ;   // el de abajo otra vez: apagado
 		Mixer::GetInstance()->SetChannelVolume(t, l <= 0 ? 0 : l >= 4 ? 255 : int(255.0f * powf(10.0f, mkDb[l] / 20.0f) + 0.5f)) ;
@@ -1481,7 +1497,7 @@ static void mkButton(int b, bool down) {
 	if (head >= 0) {
 		if (!mkDown[B_SHIFT]) {
 			if (mkHold.btn >= 0) mkHold.used = true ;
-			mkTracksPad((mkMode == M_MIXER ? mkMixCol : mkCol) + head) ;
+			mkTracksPad(mkCol + head) ;
 			return ;
 		}
 		mkModUsed[B_SHIFT] = true ;
@@ -1536,7 +1552,7 @@ static void mkButton(int b, bool down) {
 
 	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
 		int d = b == B_LEFT ? -1 : 1 ;
-		if (mkMode == M_CLIPS || mkMode == M_SCENES) {   // en la Session: solo el cuadro (la pista la eligen las cabeceras)
+		if (mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER) {   // en la Session y la Mixer: solo el cuadro (la pista la eligen las cabeceras)
 			if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; d *= 4 ; }
 			int col = mkCol + d, mx = mkColMax() ;
 			if (col < 0) col = 0 ;
@@ -1581,8 +1597,11 @@ static void mkButton(int b, bool down) {
 			Variable *v = p->FindVariable(VAR_METRONOME) ;
 			if (v) { v->SetInt(v->GetInt() ? 0 : 1) ; say(v->GetInt() ? "Metrónomo prendido" : "Metrónomo apagado") ; }
 		} else {
-			p->OnTempoTap() ;
-			say("Tempo: %d", p->GetTempo()) ;
+			// el tempo cambia desde el tercer toque parejo; si no suena, arranca ahí
+			if (p->OnTempoTap()) {
+				if (!player->IsRunning()) mkTransportPlay(false) ;
+				say("Tempo: %d", p->GetTempo()) ;
+			} else say("Tap: sigue tocando a tempo") ;
 		}
 		break ;
 	case B_FOLLOW:
@@ -1659,18 +1678,7 @@ static void mkEncoder(int d) {
 		say("Swing: %d", v->GetInt()) ;
 		return ;
 	}
-	if (mkDown[B_VOLUME]) {   // el volumen de la pista elegida, de a 1 dB
-		Mixer *m = Mixer::GetInstance() ;
-		int v = m->GetChannelVolume(c) ;
-		float db = v > 0 ? 20.0f * log10f(v / 255.0f) : -60.0f ;
-		db += d ;
-		if (db > 0) db = 0 ;
-		int nv = db <= -60.0f ? 0 : int(255.0f * powf(10.0f, db / 20.0f) + 0.5f) ;
-		m->SetChannelVolume(c, nv) ;
-		if (nv == 0) say("Volumen %s: apagado", p->GetTrackName(c)) ;
-		else say("Volumen %s: %d dB", p->GetTrackName(c), int(floorf(db + 0.5f))) ;
-		return ;
-	}
+	if (mkDown[B_VOLUME]) { mkVolStep(c, d) ; return ; }   // el volumen de la pista elegida, de a 1 dB
 	int L = mkLayout() ;
 	if (L == L_STEP && !mkHeldSt.empty()) { mkSetVel(d * 4, true) ; return ; }
 	switch (L) {
@@ -1682,9 +1690,8 @@ static void mkEncoder(int d) {
 		mkMoveRows(d) ;
 		say("Filas %02X a %02X", mkRow, mkRow + 3) ;
 		break ;
-	case L_MIXER:
-		mkMixCol = d > 0 ? 4 : 0 ;
-		say("Mixer: pistas %d a %d", mkMixCol + 1, mkMixCol + 4) ;
+	case L_MIXER:   // la Mixer: el volumen de la pista elegida (o de la cabecera que sostienes: la elige)
+		mkVolStep(c, d) ;
 		break ;
 	case L_KEYS: {
 		if (mkDown[B_SHIFT]) break ;
@@ -1832,7 +1839,7 @@ static void mkLights() {
 	}
 	mkLed[B_PERFORM] = mkLed[B_PLUGIN] = BD ;
 	mkLed[B_LEFT] = mkLed[B_RIGHT] = BD ;
-	if (mkMode == M_CLIPS || mkMode == M_SCENES) {   // se encienden si el cuadro se puede mover para ese lado
+	if (mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER) {   // se encienden si el cuadro se puede mover para ese lado
 		mkLed[B_LEFT] = mkCol > 0 ? BB : BD ;
 		mkLed[B_RIGHT] = mkCol < mkColMax() ? BB : BD ;
 	}
@@ -1906,10 +1913,11 @@ static void mkLights() {
 	}
 	case L_MIXER:
 		for (int k = 0; k < 4; k++) {
-			int t = mkMixCol + k ;
+			int t = mkCol + k ;
 			if (t >= SONG_CHANNEL_COUNT || !p->TrackExists(t)) continue ;
 			int lv = mkLevel(t) ;
-			for (int l = 1; l <= lv; l++) mkPadLed((4 - l) * 4 + k, mkTrackPad(t, player->IsChannelMuted(t) ? DIM : NORMAL)) ;
+			int lvl = H->SurfSoloed(t) ? BRIGHT : player->IsChannelMuted(t) ? DIM : NORMAL ;   // (como en la Session)
+			for (int l = 1; l <= lv; l++) mkPadLed((4 - l) * 4 + k, mkTrackPad(t, lvl)) ;
 		}
 		break ;
 	case L_KIT: {
@@ -2114,7 +2122,7 @@ static void mkScreen() {
 	switch (L) {
 	case L_CLIPS: snprintf(b, sizeof(b), "P%d-%d  F%02X-%02X", mkCol + 1, mkCol + 4, mkRow, mkRow + 3) ; break ;
 	case L_SCENES: snprintf(b, sizeof(b), "P%d-%d  F%02X-%02X", mkCol + 2, mkCol + 4, mkRow, mkRow + 3) ; break ;
-	case L_MIXER: snprintf(b, sizeof(b), "pistas %d-%d", mkMixCol + 1, mkMixCol + 4) ; break ;
+	case L_MIXER: snprintf(b, sizeof(b), "pistas %d-%d", mkCol + 1, mkCol + 4) ; break ;
 	case L_KIT: case L_STEP: case L_BARS: {
 		Clip *clip = mkClip(c) ;
 		int pages = clip && clip->pages > 0 ? clip->pages : 1 ;
@@ -2333,6 +2341,10 @@ void MaschineMikroMK3::ScreenChanged(SurfaceHost &host, ViewType vt) {
 	}
 }
 
+int MaschineMikroMK3::MixBox() {   // la Mixer de Chancho marca las 4 pistas de los pads
+	return mkConn && mkMode == M_MIXER ? mkCol : -1 ;
+}
+
 int MaschineMikroMK3::Ring(SurfaceHost &host, int &cell) {
 	H = &host ;
 	VD = host.SurfData() ;
@@ -2344,7 +2356,8 @@ int MaschineMikroMK3::Ring(SurfaceHost &host, int &cell) {
 		L = mkMode == M_KIT ? L_KIT : mkMode == M_KEYS ? L_KEYS : mkMode == M_STEP ? L_STEP : L_MIXER ;
 	switch (L) {
 	case L_CLIPS: case L_SCENES: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;
-	case L_MIXER: case L_TRACKS: return 2 ;
+	case L_MIXER: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;   // (el mismo cuadro que la Session)
+	case L_TRACKS: return 2 ;
 	case L_KIT: case L_KEYS: case L_STEP: case L_BARS:
 		cell = mkCell(mkTrack()) ;
 		return cell >= 0 ? 3 : 0 ;
