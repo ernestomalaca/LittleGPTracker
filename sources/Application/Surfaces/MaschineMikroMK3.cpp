@@ -186,7 +186,9 @@ static void mkFastDo(const std::vector<MkFastAct> &acts) {
 			bool kit = a.in->GetType() == IT_SAMPLE && ((SampleInstrument *)a.in)->IsKit() ;
 			s.ch = a.ch ;
 			s.note = a.note ;
-			s.preview = kit && !player->IsRunning() ;
+			// (antes, con la canción parada, el kit iba por la pre-escucha: sin velocity)
+			s.preview = false ;
+			(void)kit ;
 			if (s.preview) player->PreviewNote(a.ch, a.in, a.note) ;   // (toma el candado él solo)
 			else {
 				MixerService::GetInstance()->Lock() ;
@@ -755,7 +757,7 @@ static void mkSoundOn(int idx, int c, I_Instrument *in, int note, int vel, bool 
 	MkSound &s = mkSnd[idx] ;
 	s.ch = c ;
 	s.note = note ;
-	s.preview = !player->IsRunning() && in->GetType() == IT_SAMPLE && ((SampleInstrument *)in)->IsKit() ;
+	s.preview = false ;   // (también parada: con velocity; antes el kit parado sonaba siempre a tope)
 	s.thread = mkPlayed ;
 	if (mkPlayed) {}
 	else if (s.preview) player->PreviewNote(c, in, note) ;
