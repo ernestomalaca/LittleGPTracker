@@ -1263,6 +1263,7 @@ static void mkBig(const char *a, const std::string &b, int ms) {
 	mkBigUntil = System::GetInstance()->GetClock() + ms ;
 }
 static int mkClampI(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v ; }
+static bool mkFine = false ;   // Kit: con Shift, el inicio y el largo van de 1 en 1 (si no, de 5 en 5)
 static const char *mkEdNames[7] = {"VOLUMEN", "AFINAR", "PANEO", "DECAY", "CHOKE", "INICIO", "LARGO"} ;
 static std::string mkEdValue(const PadParams &pp, int i) {
 	char t[24] ;
@@ -1298,11 +1299,11 @@ static void mkEdStep(PadParams &pp, int i, int d) {
 	}
 	case 4: pp.choke = mkClampI(pp.choke + d, 0, 4) ; break ;
 	case 5:
-		pp.start = mkClampI(pp.start + d, 0, 99) ;
+		pp.start = mkClampI(pp.start + d * (mkFine ? 1 : 5), 0, 99) ;
 		if (pp.end <= pp.start) pp.end = pp.start + 1 ;
 		break ;
 	default:
-		pp.end = mkClampI(pp.end + d, 1, 100) ;
+		pp.end = mkClampI(pp.end + d * (mkFine ? 1 : 5), 1, 100) ;
 		if (pp.start >= pp.end) pp.start = pp.end - 1 ;
 		break ;
 	}
@@ -2019,18 +2020,19 @@ static void mkEncoder(int d) {
 			mkChokeGrp = mkClampI(mkChokeGrp + d, 1, 4) ;
 			return ;
 		}
-		if (!mkDown[B_SHIFT]) {
-			if (mkDown[B_PITCH]) { mkModUsed[B_PITCH] = true ; mkPadParam(c, mkPad[c], 1, d) ; return ; }
-			if (mkDown[B_LEFT]) { mkPadParam(c, mkPad[c], 5, d) ; return ; }
-			if (mkDown[B_RIGHT]) { mkPadParam(c, mkPad[c], 6, d) ; return ; }
-			if (mkEd) {
-				if (mkEdVal) mkPadParam(c, mkPad[c], mkEdParam, d) ;
-				else { mkEdParam = mkClampI(mkEdParam + d, 0, 6) ; mkKitHist = false ; }
-				return ;
-			}
-			mkPadParam(c, mkPad[c], 0, d) ;
+		// (Shift: fino; se aprieta después de ◀ / ▶, porque Shift + ◀ ▶ deshace)
+		mkFine = mkDown[B_SHIFT] ;
+		if (mkFine) mkModUsed[B_SHIFT] = true ;
+		if (mkDown[B_PITCH]) { mkModUsed[B_PITCH] = true ; mkPadParam(c, mkPad[c], 1, d) ; return ; }
+		if (mkDown[B_LEFT]) { mkPadParam(c, mkPad[c], 5, d) ; return ; }
+		if (mkDown[B_RIGHT]) { mkPadParam(c, mkPad[c], 6, d) ; return ; }
+		if (mkEd) {
+			if (mkEdVal) mkPadParam(c, mkPad[c], mkEdParam, d) ;
+			else { mkEdParam = mkClampI(mkEdParam + d, 0, 6) ; mkKitHist = false ; }
 			return ;
 		}
+		mkPadParam(c, mkPad[c], 0, d) ;
+		return ;
 	}
 	// sostener una cabecera + perilla, en la Session y la Mixer: el volumen de
 	// esa pista (en Kit, Teclado y Pasos queda libre: la velocity, más adelante)
