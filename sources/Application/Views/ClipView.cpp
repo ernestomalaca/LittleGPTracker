@@ -3094,25 +3094,29 @@ int ClipView::surfaceOp(int op, int arg) {
         message(arg >= 100 ? "Cuantizado" : "Cuantizado %d%%", arg);
         return 1;
     }
-    case SO_NUDGE: {   // un paso; todo el clip da la vuelta
+    case SO_NUDGE: {   // fino: 1/24 de paso (para salirse apenas de la rejilla); todo el clip da la vuelta
         surfTargets(notes, idx, true);
         if (idx.empty()) { message("No hay notas"); return 0; }
-        int t = total();
+        int t = total() * 24;
         bool all = picks_.empty();
         for (size_t k = 0; k < idx.size(); k++) {
             Note &m = notes[idx[k]];
-            int s = m.start + arg;
-            if (all) s = ((s % t) + t) % t;
-            else if (s < 0 || s + m.len > t) { message("No cabe en el clip"); return 0; }
-            m.start = s;
+            int pos = m.start * 24 + m.tick + arg;
+            if (all) pos = ((pos % t) + t) % t;
+            else if (pos < 0 || pos / 24 + m.len > total()) { message("No cabe en el clip"); return 0; }
+            bool cur = m.start == cursorStep_ && m.pitch == cursorPitch_;
+            m.start = pos / 24;
+            m.tick = pos % 24;
+            if (cur) cursorStep_ = m.start;   // el cursor se va con su nota
         }
-        for (size_t k = 0; k < idx.size(); k++)   // el cursor se va con su nota
-            if (notes[idx[k]].pitch == cursorPitch_ && notes[idx[k]].start - arg == cursorStep_) { cursorStep_ = notes[idx[k]].start; break; }
-        if (all) cursorStep_ = ((cursorStep_ % t) + t) % t;
         repick(notes, idx);
         writeNotes(notes);
         keepVisible();
-        message(arg > 0 ? "Nudge >" : "Nudge <");
+        int tk = notes[idx[0]].tick;
+        char m[32];
+        if (tk == 0) snprintf(m, sizeof(m), "Nudge: en la rejilla");
+        else snprintf(m, sizeof(m), "Nudge +%d/24 de paso", tk);
+        message(m);
         return 1;
     }
     case SO_SEMI: case SO_OCT: {
