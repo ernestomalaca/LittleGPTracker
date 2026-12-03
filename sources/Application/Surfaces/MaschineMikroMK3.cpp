@@ -16,6 +16,7 @@
 #include "Services/Audio/AudioDriver.h"
 #include "Application/Views/MidiCapture.h"
 #include "Application/Views/UIController.h"
+#include "Application/Views/ClipView.h"
 #include "Application/Model/Mixer.h"
 #include "Application/Model/Scale.h"
 #include "Application/Model/Config.h"
@@ -65,8 +66,8 @@ enum {
 
 // los modos (lo que muestran los 16 pads) y lo que se ve mientras se
 // sostiene un botón (Shift, Events, Mute...)
-enum { M_CLIPS, M_SCENES, M_TRACKS, M_KIT, M_KEYS, M_STEP, M_MIXER } ;
-enum { L_CLIPS, L_SCENES, L_TRACKS, L_KIT, L_KEYS, L_STEP, L_MIXER, L_BARS, L_SHIFT } ;
+enum { M_CLIPS, M_SCENES, M_TRACKS, M_KIT, M_KEYS, M_STEP, M_MIXER, M_EDIT } ;   // (M_EDIT: PATTERN, editar el clip)
+enum { L_CLIPS, L_SCENES, L_TRACKS, L_KIT, L_KEYS, L_STEP, L_MIXER, L_BARS, L_SHIFT, L_EDIT } ;
 
 /************************************************************
  el hilo: abre el aparato, lee sus reportes y los deja en la cola
@@ -627,13 +628,15 @@ static void mkScreenFocus(int c) {   // el clip en pantalla: el pad / la nota y 
 	VD->kitStep_ = mkPage[c] * 16 ;
 }
 static void mkShowScreen() {
-	if (!mkFollow || !mkConn || !P()) return ;
+	if (!mkConn || !P()) return ;
+	if (!mkFollow && mkMode != M_EDIT) return ;   // (PATTERN siempre: se edita viendo el clip)
 	ViewType vt = VT_SONG ;
 	if (mkMode == M_MIXER) vt = VT_MIXER ;
-	else if (mkMode == M_KIT || mkMode == M_KEYS || mkMode == M_STEP) {
+	else if (mkMode == M_KIT || mkMode == M_KEYS || mkMode == M_STEP || mkMode == M_EDIT) {
 		int c = mkTrack() ;
 		int cell = mkCell(c) ;
 		unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
+		if (id == 0xFF && mkMode == M_EDIT) say("No hay clip: elígelo con SELECT + pad") ;
 		if (id != 0xFF && (mkKit(c) || mkMel(c))) {
 			H->SurfSetCursor(c, cell / SONG_CHANNEL_COUNT) ;
 			VD->currentChain_ = id ;
@@ -656,6 +659,7 @@ static const char *mkModeName(int m) {
 	case M_KIT: return "Kit" ;
 	case M_KEYS: return "Teclado" ;
 	case M_STEP: return "Pasos" ;
+	case M_EDIT: return "Pattern" ;
 	default: return "Mixer" ;
 	}
 }
@@ -690,7 +694,8 @@ static int mkLayout() {
 	if (mkDown[B_SHIFT] && mkMode == M_TRACKS) return L_TRACKS ;   // (Shift + pad vacío: pista nueva)
 	if (mkPeek && mkMode == M_STEP) return L_KIT ;   // (asomarse al kit desde Pasos)
 	if (mkDown[B_SHIFT] && mkMode == M_KIT) return L_KIT ;   // (en Kit, Shift no es editar: eso es de los clips)
-	if (mkDown[B_SHIFT]) return L_SHIFT ;
+	if (mkMode == M_EDIT) return L_EDIT ;   // PATTERN: los pads son las herramientas impresas (Undo, Quantize...)
+	// (Shift ya no cambia los pads: la edición está en PATTERN)
 	if (mkDown[B_EVENTS]) return L_BARS ;
 	bool ms = mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] ;
 	if (mkMode == M_KIT && (ms || mkDown[B_ERASE])) return L_KIT ;
@@ -1326,6 +1331,26 @@ static void mkPadNameFlash(int c) {   // al entrar al editor o cambiar de pad: c
 	mkBig(a, n.empty() ? "(VACIO)" : n, 900) ;
 }
 
+/************************************************************
+ PATTERN: editar el clip en la pantalla de Chancho (como el Push 3). Los
+ pads hacen lo que traen impreso; la perilla va de nota en nota
+ ************************************************************/
+static bool mkEditConfirm = false ;   // Shift + ERASE: borrar el compás espera el clic de la perilla
+// lo que trae impreso cada pad (el número de Maschine): la operación y su dato
+static const int mkEditOp[17][2] = {
+	{-1, 0},
+	{ClipView::SO_UNDO, 0}, {ClipView::SO_REDO, 0}, {-1, 0}, {-1, 0},          // Undo, Redo, (Step Undo, Step Redo: apagados)
+	{ClipView::SO_QUANT, 100}, {ClipView::SO_QUANT, 50}, {ClipView::SO_NUDGE, -1}, {ClipView::SO_NUDGE, 1},
+	{ClipView::SO_CLEAR, 0}, {ClipView::SO_CLEARAUTO, 0}, {ClipView::SO_COPY, 0}, {ClipView::SO_PASTE, 0},
+	{ClipView::SO_SEMI, -1}, {ClipView::SO_SEMI, 1}, {ClipView::SO_OCT, -1}, {ClipView::SO_OCT, 1}
+} ;
+static int mkEditDo(int op, int arg) {   // -1: Chancho no está mostrando el clip
+	int r = H->SurfClip(op, arg) ;
+	if (r < 0) { mkShowScreen() ; r = H->SurfClip(op, arg) ; }
+	if (r < 0) say("No hay clip: elígelo con SELECT + pad") ;
+	return r ;
+}
+
 static void mkPadDown(int idx, int val) {
 	Project *p = P() ;
 	int r = idx / 4, k = idx % 4, n = (3 - r) * 4 + k + 1 ;   // n: el número de Maschine (1 abajo a la izquierda)
@@ -1336,6 +1361,10 @@ static void mkPadDown(int idx, int val) {
 	int c = mkTrack() ;
 	switch (L) {
 	case L_SHIFT: mkShiftPad(n) ; break ;
+	case L_EDIT:
+		mkEditConfirm = false ;
+		if (mkEditOp[n][0] >= 0) mkEditDo(mkEditOp[n][0], mkEditOp[n][1]) ;
+		break ;
 	case L_BARS: mkBarPress(c, idx, idx) ; break ;
 	case L_TRACKS: mkTracksPad(n - 1) ; break ;
 	case L_CLIPS: mkClipsPad(mkCol + k, mkRow + r) ; break ;
@@ -1494,8 +1523,8 @@ static void mkPadUp(int idx) {
  ************************************************************/
 static int mkModeOf(int b) {
 	switch (b) {
-	case B_PATTERN: return M_CLIPS ;
-	case B_SCENE: return M_SCENES ;
+	case B_PATTERN: return M_EDIT ;
+	case B_SCENE: return M_CLIPS ;   // (otra vez: las escenas)
 	// (GROUP ya no es modo: las pistas se eligen con las cabeceras; queda libre)
 	case B_PADMODE: return M_KIT ;
 	case B_KEYBOARD: return M_KEYS ;
@@ -1559,6 +1588,44 @@ static void mkTransportPlay(bool restart) {
 	say(restart ? "Play desde el inicio" : "Play") ;
 }
 
+// PATTERN: los botones que ahí hacen otra cosa (true: ya se atendió)
+static bool mkEditButton(int b, bool down, unsigned long now) {
+	(void)now ;
+	if (!down) {
+		switch (b) {
+		case B_LOCK: if (!mkModUsed[B_LOCK]) mkEditDo(ClipView::SO_LOCK, 0) ; return true ;   // LOCK solo: el candado en el compás
+		case B_VOLUME: if (!mkModUsed[B_VOLUME]) mkSetMode(M_MIXER) ; return true ;          // VOLUME solo: a la Mixer
+		case B_NOTEREPEAT: case B_GROUP: case B_DUPLICATE: case B_ERASE: return true ;
+		default: return false ;
+		}
+	}
+	if (b != B_ENCPRESS) mkEditConfirm = false ;
+	switch (b) {
+	case B_LEFT: case B_RIGHT:
+		if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; mkEditDo(b == B_LEFT ? ClipView::SO_UNDO : ClipView::SO_REDO, 0) ; return true ; }
+		if (mkDown[B_LOCK]) { mkModUsed[B_LOCK] = true ; mkEditDo(b == B_LEFT ? ClipView::SO_LOOPSTART : ClipView::SO_LOOPEND, 0) ; return true ; }
+		mkEditDo(ClipView::SO_PAGE, b == B_LEFT ? -1 : 1) ;
+		return true ;
+	case B_DUPLICATE:
+		mkModUsed[B_DUPLICATE] = true ;
+		if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; mkEditDo(ClipView::SO_DUPPAGE, 0) ; }
+		else mkEditDo(ClipView::SO_DUPNOTE, 0) ;
+		return true ;
+	case B_ERASE:
+		mkModUsed[B_ERASE] = true ;
+		if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; mkEditConfirm = true ; say("Clic de la perilla: borrar el compás") ; }
+		else mkEditDo(ClipView::SO_CLEAR, 0) ;
+		return true ;
+	case B_ENCPRESS:
+		if (mkEditConfirm) { mkEditConfirm = false ; mkEditDo(ClipView::SO_DELPAGE, 0) ; }
+		else mkEditDo(ClipView::SO_MARK, 0) ;
+		return true ;
+	case B_MASCHINE: mkEditDo(ClipView::SO_UNMARK, 0) ; return true ;   // el círculo: sin marcas
+	case B_LOCK: case B_VOLUME: case B_NOTEREPEAT: case B_GROUP: mkModUsed[b] = false ; return true ;   // (se sostienen con la perilla)
+	default: return false ;
+	}
+}
+
 static void mkButton(int b, bool down) {
 	Project *p = P() ;
 	Player *player = Player::GetInstance() ;
@@ -1566,6 +1633,7 @@ static void mkButton(int b, bool down) {
 	if (b < 0 || b >= B_COUNT) return ;
 	mkDown[b] = down ;
 	int c = mkTrack() ;
+	if (mkMode == M_EDIT && mkEditButton(b, down, now)) return ;
 	if (!down) {   // soltar
 		if (b == B_PADMODE && mkPeek) {   // Pasos: si elegiste un pad, regresa a sus pasos; un toque solo: a Kit
 			mkPeek = false ;
@@ -1642,6 +1710,7 @@ static void mkButton(int b, bool down) {
 		if (!mkDown[B_SHIFT] && !inst) {
 			if (mkHold.btn >= 0) mkHold.used = true ;
 			mkTracksPad(mkCol + head) ;
+			if (mkMode == M_EDIT) mkShowScreen() ;   // (PATTERN: el clip de esa pista)
 			return ;
 		}
 		if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
@@ -1668,8 +1737,8 @@ static void mkButton(int b, bool down) {
 	if (m >= 0) {
 		mkRepPrev = -1 ;   // (cambiaste de modo a mano: Note Repeat ya no regresa)
 		if (mkDown[B_SHIFT]) { mkHold.btn = -1 ; mkSetMode(m) ; return ; }   // Shift + modo: se queda
+		if (m == M_CLIPS && mkMode == M_CLIPS) { mkSetMode(M_SCENES) ; return ; }   // SCENE otra vez: las escenas (y otra: se quitan)
 		if (m == mkMode) {
-			if (m == M_SCENES) { mkSetMode(M_CLIPS) ; return ; }   // SCENE otra vez: se quitan las escenas
 			if (m == M_KIT) {
 				mkNameColors = !mkNameColors ;
 				say(mkNameColors ? "Kit: colores por el nombre del pad" : "Kit: el color de la pista") ;
@@ -1704,9 +1773,13 @@ static void mkButton(int b, bool down) {
 
 	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
 		int d = b == B_LEFT ? -1 : 1 ;
+		if (mkDown[B_SHIFT]) {   // Shift + ◀ ▶: deshacer / rehacer (en todos lados)
+			mkModUsed[B_SHIFT] = true ;
+			if (!H->SurfUndo(b == B_RIGHT)) say(b == B_RIGHT ? "Nada que rehacer" : "Nada que deshacer") ;
+			break ;
+		}
 		if (mkMode == M_KIT) break ;   // Kit: ◀ / ▶ se sostienen con la perilla (el inicio / el largo del pad)
 		if (mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER) {   // en la Session y la Mixer: solo el cuadro (la pista la eligen las cabeceras)
-			if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; d *= 4 ; }
 			int col = mkCol + d, mx = mkColMax() ;
 			if (col < 0) col = 0 ;
 			if (col > mx) col = mx ;
@@ -1815,6 +1888,16 @@ static void mkButton(int b, bool down) {
 static void mkEncoder(int d) {
 	Project *p = P() ;
 	int c = mkTrack() ;
+	if (mkMode == M_EDIT) {   // PATTERN: de nota en nota (Shift: marcándolas); VOLUME: velocity; NOTE REPEAT: largo; GROUP: rampa
+		mkEditConfirm = false ;
+		if (mkDown[B_VOLUME]) { mkModUsed[B_VOLUME] = true ; mkEditDo(ClipView::SO_VEL, d * 4) ; return ; }
+		if (mkDown[B_NOTEREPEAT]) { mkModUsed[B_NOTEREPEAT] = true ; mkEditDo(ClipView::SO_LEN, d) ; return ; }
+		if (mkDown[B_GROUP]) { mkModUsed[B_GROUP] = true ; mkEditDo(ClipView::SO_RAMP, d) ; return ; }
+		int op = mkDown[B_SHIFT] ? ClipView::SO_NEXTMARK : ClipView::SO_NEXT ;
+		if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
+		for (int k = 0; k < (d < 0 ? -d : d); k++) if (mkEditDo(op, d > 0 ? 1 : -1) < 0) break ;
+		return ;
+	}
 	if (mkDown[B_KEYBOARD] && mkDown[B_SHIFT]) {   // Shift + KEYBOARD + perilla: la raíz (y el Teclado se queda)
 		if (mkHold.btn == B_KEYBOARD) mkHold.btn = -1 ;
 		mkModUsed[B_SHIFT] = true ;
@@ -2006,9 +2089,10 @@ static void mkLights() {
 	int L = mkLayout() ;
 	// los botones: los modos (el que está, brilla), lo sostenido, transporte
 	const unsigned char OFF = 0, BD = 0x7c, BN = 0x7e, BB = 0x7f ;
-	int modeBtn[7] = {B_PATTERN, B_SCENE, B_GROUP, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
-	for (int m = 0; m < 7; m++) mkLed[modeBtn[m]] = m == mkMode ? BB : BD ;
-	mkLed[B_GROUP] = OFF ;   // (libre)
+	mkLed[B_PATTERN] = mkMode == M_EDIT ? BB : BD ;
+	mkLed[B_SCENE] = mkMode == M_CLIPS || mkMode == M_SCENES ? BB : BD ;
+	mkLed[B_VOLUME] = mkMode == M_MIXER ? BB : BD ;
+	mkLed[B_GROUP] = mkMode == M_EDIT ? BD : OFF ;   // (en PATTERN: GROUP + perilla, la rampa)
 	{   // las cabeceras (PAD MODE, KEYBOARD, CHORDS, STEP): apagadas; con Shift,
 		// los modos que sirven para la pista elegida: un kit, PAD MODE y STEP;
 		// un instrumento con notas, todos menos PAD MODE; una pista que solo
@@ -2045,6 +2129,17 @@ static void mkLights() {
 	(void)OFF ;
 	// los pads
 	switch (L) {
+	case L_EDIT: {   // por grupos: deshacer (blanco), cuantizar (verde), nudge (azul), borrar (rojo), copiar (cian), transponer (amarillo / naranja)
+		static const int col[17] = {0, C_WHITE, C_WHITE, 0, 0, C_GREEN, C_GREEN, C_BLUE, C_BLUE, C_RED, C_RED, C_CYAN, C_CYAN, C_YELLOW, C_YELLOW, C_ORANGE, C_ORANGE} ;
+		int hasAuto = H->SurfClip(ClipView::SO_HASAUTO, 0) ;
+		for (int n = 1; n <= 16; n++) {
+			int idx = (3 - (n - 1) / 4) * 4 + (n - 1) % 4 ;
+			int cc = col[n] ;
+			if (n == 10 && hasAuto <= 0) cc = 0 ;   // Clear Auto: solo si hay automatización
+			mkPadLed(idx, mkPadVal(cc, mkPadHeld[idx] ? BRIGHT : NORMAL)) ;
+		}
+		break ;
+	}
 	case L_SHIFT: {
 		static const int col[17] = {0, C_WHITE, C_WHITE, 0, 0, 10, 10, 10, 10, C_RED, C_ORANGE, 10, 10, C_GREEN, C_GREEN, C_GREEN, C_GREEN} ;
 		for (int n = 1; n <= 16; n++) {
@@ -2339,6 +2434,7 @@ static void mkScreenDraw() {
 	std::string title ;
 	switch (L) {
 	case L_SHIFT: title = "EDITAR" ; break ;
+	case L_EDIT: title = mkEditConfirm ? "BORRAR?" : "PATTERN" ; break ;
 	case L_BARS: title = "COMPAS" ; break ;
 	case L_TRACKS:
 		title = mkDown[B_MUTE] ? "MUTE" : mkDown[B_SOLO] ? "SOLO" : mkDown[B_SELECT] ? "ARMAR" : mkDown[B_STOP] ? "STOP" : "PISTAS" ;
@@ -2399,6 +2495,26 @@ static void mkScreenDraw() {
 		if (mkKit(c) || mkMel(c)) snprintf(b, sizeof(b), "DESDE %s", mkNoteName(mkFromDeg(mkKbBaseOf(c))).c_str()) ;
 		break ;
 	case L_SHIFT: snprintf(b, sizeof(b), "1 DESHAC") ; break ;
+	case L_EDIT: {   // cuántas marcadas, o la nota del cursor y el compás
+		if (mkEditConfirm) { snprintf(b, sizeof(b), "CLIC: SI") ; break ; }
+		int cnt = H->SurfClip(ClipView::SO_COUNT, 0) ;
+		if (cnt < 0) { snprintf(b, sizeof(b), "SIN CLIP") ; break ; }
+		if (cnt > 0) { snprintf(b, sizeof(b), "%d NOTA%s", cnt, cnt == 1 ? "" : "S") ; break ; }
+		int pg = H->SurfClip(ClipView::SO_PAGE_NOW, 0), pgs = H->SurfClip(ClipView::SO_PAGES, 0) ;
+		int pitch = H->SurfClip(ClipView::SO_CURPITCH, 0) ;
+		std::string nm ;
+		if (pitch >= 0) {
+			SampleInstrument *kit = mkKit(c) ;
+			nm = kit ? kit->PadName(pitch) : mkNoteName(pitch) ;
+		}
+		char pgt[32] ;
+		snprintf(pgt, sizeof(pgt), " %d/%d", pg + 1, pgs > 0 ? pgs : 1) ;
+		int room = 8 - int(strlen(pgt)) ;
+		if (nm.empty()) nm = "COMP" ;
+		if (int(nm.size()) > room) nm = nm.substr(0, room) ;
+		snprintf(b, sizeof(b), "%s%s", nm.c_str(), pgt) ;
+		break ;
+	}
 	default: break ;
 	}
 	mkBigText(1, mkUpper(b), false) ;
@@ -2612,7 +2728,7 @@ int MaschineMikroMK3::Ring(SurfaceHost &host, int &cell) {
 	case L_CLIPS: case L_SCENES: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;
 	case L_MIXER: cell = mkCol + SONG_CHANNEL_COUNT * mkRow ; return 4 ;   // (el mismo cuadro que la Session)
 	case L_TRACKS: return 2 ;
-	case L_KIT: case L_KEYS: case L_STEP: case L_BARS:
+	case L_KIT: case L_KEYS: case L_STEP: case L_BARS: case L_EDIT:
 		cell = mkCell(mkTrack()) ;
 		return cell >= 0 ? 3 : 0 ;
 	default: return 0 ;

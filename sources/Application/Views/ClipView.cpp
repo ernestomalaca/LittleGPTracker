@@ -46,6 +46,8 @@ ClipView::ClipView(GUIWindow &w, ViewData *viewData) : View(w, viewData) {
     cursorStep_ = 0;
     cursorPitch_ = 60;
     topPitch_ = 71;
+    lastSurfOp_ = -1;
+    lastSurfT_ = 0;
     lastLen_ = 1;
     lastVel_ = 100;
     aUsed_ = xUsed_ = bUsed_ = false;
@@ -795,6 +797,10 @@ void ClipView::moveNote(int dt, int dp) {
 
 // a qué notas les toca: lo marcado, o la nota del cursor
 bool ClipView::targets(std::vector<Note> &notes, std::vector<int> &idx) {
+    if (!picks_.empty()) {   // trk2als: las marcadas sueltas (el Mikro)
+        surfTargets(notes, idx, false);
+        return !idx.empty();
+    }
     if (marking_) {
         selectedNotes(notes, idx);
     } else {
@@ -937,7 +943,7 @@ void ClipView::rampVel(int d) {
     std::vector<Note> notes;
     std::vector<int> idx;
     if (!targets(notes, idx)) return;
-    if (marking_) {   // con algo marcado: la rampa va sobre las notas marcadas, en el tiempo
+    if (marking_ || picks_.size() > 1) {   // con algo marcado: la rampa va sobre las notas marcadas, en el tiempo
         int t0 = 1 << 30, t1 = -1;
         for (size_t k = 0; k < idx.size(); k++) {
             t0 = std::min(t0, notes[idx[k]].start);
@@ -1234,6 +1240,7 @@ void ClipView::OnFocus() {
         undo_.clear();   // el historial es de cada clip
         redo_.clear();
         marking_ = false;
+        picks_.clear();
         pasting_ = false;
         cursorStep_ = 0;
         cursorPitch_ = 60;
@@ -1769,8 +1776,9 @@ void ClipView::DrawView() {
                 FillRect(a, y + (RH - 2) - h, b - a, h, c, 2);
             }
         } else if (!n.off) {
-            FillRect(x, y, w, RH - 2, c, 3);
+            FillRect(x, y, w, RH - 2, picked(n) ? Mix(c, fg, 70) : c, 3);   // (las marcadas en el Mikro: claras)
         }
+        if (picked(n)) FrameRect(x - 2, y - 2, w + 4, RH + 2, Mix(bg, fg, 80), 3, 1);
         if (n.off) {   // desactivada: solo el contorno
             if (n.rat > 1) FillRect(x, y, w, RH - 2, Mix(bg, fg, GridPct(8)), 3);
             FrameRect(x, y, w, RH - 2, c, 3, 2);
@@ -2875,4 +2883,345 @@ void ClipView::drawCurves() {
 
     View::EnableNotification();   // el aviso, abajo
     drawHelpBar("A:pone el punto y lo toma;flechas:lo mueven (tomado);B:lo suelta;L/R:de punto en punto;B+A:borrar el punto;X:rampa / escalón;SEL,B:marcar varios;B+<>:de compás en compás;B+v:candado en este compás;B+^:quitar el candado;SEL+L/R:deshacer / rehacer;A+L:volver al instrumento;SEL+<>:otra pantalla");
+}
+
+/************************************************************
+ trk2als: la superficie de control (el Maschine Mikro en PATTERN)
+ ************************************************************/
+
+bool ClipView::picked(const Note &n) {
+    for (size_t k = 0; k < picks_.size(); k++)
+        if (picks_[k].first == n.start && picks_[k].second == n.pitch) return true;
+    return false;
+}
+
+// lo marcado; sin marca, todo el clip (allIfNone) o la nota del cursor
+void ClipView::surfTargets(std::vector<Note> &notes, std::vector<int> &idx, bool allIfNone) {
+    readNotes(notes);
+    idx.clear();
+    if (!picks_.empty()) {
+        for (size_t i = 0; i < notes.size(); i++)
+            if (picked(notes[i])) idx.push_back(int(i));
+        return;
+    }
+    if (allIfNone) {
+        for (size_t i = 0; i < notes.size(); i++) idx.push_back(int(i));
+        return;
+    }
+    int i = noteStarting(notes, cursorStep_, cursorPitch_);
+    if (i < 0) i = noteAt(notes, cursorStep_, cursorPitch_);
+    if (i >= 0) idx.push_back(i);
+}
+
+void ClipView::repick(std::vector<Note> &notes, std::vector<int> &idx) {
+    if (picks_.empty()) return;
+    picks_.clear();
+    for (size_t k = 0; k < idx.size(); k++) picks_.push_back(std::make_pair(notes[idx[k]].start, notes[idx[k]].pitch));
+}
+
+int ClipView::Surface(int op, int arg) {
+    if (op >= SO_COUNT || op == SO_NEXT || op == SO_NEXTMARK || op == SO_MARK || op == SO_UNMARK || op == SO_PAGE) {
+        int r = surfaceOp(op, arg);   // (navegar y consultar: sin historia)
+        isDirty_ = true;
+        return r;
+    }
+    if (op == SO_UNDO || op == SO_REDO) {   // como Select + L / R
+        std::vector<Snap> &from = op == SO_UNDO ? undo_ : redo_;
+        std::vector<Snap> &to = op == SO_UNDO ? redo_ : undo_;
+        if (from.empty()) { message(op == SO_UNDO ? "Nada que deshacer" : "Nada que rehacer"); return 0; }
+        Snap now;
+        takeSnap(now);
+        to.push_back(now);
+        MixerService::GetInstance()->Lock();
+        restoreSnap(from.back());
+        MixerService::GetInstance()->Unlock();
+        from.pop_back();
+        picks_.clear();
+        lastSurfOp_ = -1;
+        message(op == SO_UNDO ? "Deshecho" : "Rehecho");
+        return 1;
+    }
+    Snap before;
+    takeSnap(before);
+    MixerService::GetInstance()->Lock();   // (el audio lee el clip)
+    int r = surfaceOp(op, arg);
+    MixerService::GetInstance()->Unlock();
+    Snap after;
+    takeSnap(after);
+    if (viewData_->virtualCell_ >= 0 && before.clip != after.clip && !clip().notes.empty()) {
+        unsigned char *cell = viewData_->song_->data_ + viewData_->virtualCell_;
+        if (*cell == 0xFF) *cell = (unsigned char)viewData_->currentChain_;
+        viewData_->virtualCell_ = -1;
+    }
+    // la perilla (velocity, largo, rampa) da muchos pasos: un deshacer por gesto
+    unsigned long now = System::GetInstance()->GetClock();
+    bool sameGesture = (op == SO_VEL || op == SO_LEN || op == SO_RAMP) && op == lastSurfOp_ && now - lastSurfT_ < 1000;
+    lastSurfOp_ = op;
+    lastSurfT_ = now;
+    if (before.chain == after.chain && before.clip != after.clip && !sameGesture) {
+        undo_.push_back(before);
+        if (undo_.size() > 64) undo_.erase(undo_.begin());
+        redo_.clear();
+    }
+    isDirty_ = true;
+    return r;
+}
+
+int ClipView::surfaceOp(int op, int arg) {
+    std::vector<Note> notes;
+    std::vector<int> idx;
+    int n = pages();
+    switch (op) {
+    case SO_COUNT: return int(picks_.size());
+    case SO_CURPITCH: {
+        readNotes(notes);
+        return noteStarting(notes, cursorStep_, cursorPitch_) >= 0 ? cursorPitch_ : -1;
+    }
+    case SO_PAGE_NOW: return cursorStep_ / 16;
+    case SO_PAGES: return n;
+    case SO_HASAUTO: return clip().lanes.empty() ? 0 : 1;
+    case SO_NEXT: case SO_NEXTMARK: {   // de nota en nota, en el tiempo (y de arriba abajo en un acorde)
+        readNotes(notes);
+        if (notes.empty()) { message("El clip no tiene notas"); return 0; }
+        std::vector<int> ord;
+        for (size_t i = 0; i < notes.size(); i++) ord.push_back(int(i));
+        for (size_t a = 0; a < ord.size(); a++)   // (pocas notas: basta con esto)
+            for (size_t b = a + 1; b < ord.size(); b++) {
+                const Note &x = notes[ord[a]], &y = notes[ord[b]];
+                if (y.start < x.start || (y.start == x.start && y.pitch > x.pitch)) std::swap(ord[a], ord[b]);
+            }
+        int at = -1;
+        for (size_t k = 0; k < ord.size(); k++)
+            if (notes[ord[k]].start == cursorStep_ && notes[ord[k]].pitch == cursorPitch_) at = int(k);
+        int go;
+        if (at >= 0) go = at + (arg > 0 ? 1 : -1);
+        else {   // no estaba en una nota: la siguiente (o la anterior) desde el cursor
+            go = arg > 0 ? int(ord.size()) : -1;
+            for (size_t k = 0; k < ord.size(); k++) {
+                if (arg > 0 && notes[ord[k]].start >= cursorStep_) { go = int(k); break; }
+                if (arg < 0 && notes[ord[k]].start <= cursorStep_) go = int(k);
+            }
+        }
+        if (go < 0) go = 0;
+        if (go >= (int)ord.size()) go = int(ord.size()) - 1;
+        if (op == SO_NEXTMARK && at >= 0 && !picked(notes[ord[at]]))
+            picks_.push_back(std::make_pair(notes[ord[at]].start, notes[ord[at]].pitch));
+        const Note &t = notes[ord[go]];
+        cursorStep_ = t.start;
+        cursorPitch_ = t.pitch;
+        if (op == SO_NEXTMARK && !picked(t)) picks_.push_back(std::make_pair(t.start, t.pitch));
+        keepVisible();
+        audition(cursorStep_);
+        return 1;
+    }
+    case SO_MARK: {
+        readNotes(notes);
+        int i = noteStarting(notes, cursorStep_, cursorPitch_);
+        if (i < 0) { message("No hay nota aquí"); return 0; }
+        for (size_t k = 0; k < picks_.size(); k++)
+            if (picks_[k].first == notes[i].start && picks_[k].second == notes[i].pitch) {
+                picks_.erase(picks_.begin() + k);
+                return int(picks_.size());
+            }
+        picks_.push_back(std::make_pair(notes[i].start, notes[i].pitch));
+        return int(picks_.size());
+    }
+    case SO_UNMARK: picks_.clear(); marking_ = false; return 0;
+    case SO_PAGE: {   // de compás en compás
+        if (n <= 0) return 0;
+        int p = cursorStep_ / 16 + arg;
+        if (p < 0) p = 0;
+        if (p > n - 1) p = n - 1;
+        cursorStep_ = p * 16;
+        keepVisible();
+        return p;
+    }
+    case SO_QUANT: {   // arg: cuánto (100, 50)
+        surfTargets(notes, idx, true);
+        if (idx.empty()) { message("No hay notas"); return 0; }
+        int t = total(), moved = 0;
+        for (size_t k = 0; k < idx.size(); k++) {
+            Note &m = notes[idx[k]];
+            if (!m.tick) continue;
+            int pos = m.start * 24 + m.tick;
+            int target = m.tick < 12 ? m.start * 24 : (m.start + 1) * 24;
+            int np = pos + ((target - pos) * arg + (target > pos ? 50 : -50)) / 100;
+            if (np > (t - m.len) * 24) np = (t - m.len) * 24;
+            if (np < 0) np = 0;
+            if (np != pos) moved++;
+            m.start = np / 24;
+            m.tick = np % 24;
+        }
+        if (!moved) { message("Ya está en la rejilla"); return 0; }
+        repick(notes, idx);
+        writeNotes(notes);
+        message(arg >= 100 ? "Cuantizado" : "Cuantizado %d%%", arg);
+        return 1;
+    }
+    case SO_NUDGE: {   // un paso; todo el clip da la vuelta
+        surfTargets(notes, idx, true);
+        if (idx.empty()) { message("No hay notas"); return 0; }
+        int t = total();
+        bool all = picks_.empty();
+        for (size_t k = 0; k < idx.size(); k++) {
+            Note &m = notes[idx[k]];
+            int s = m.start + arg;
+            if (all) s = ((s % t) + t) % t;
+            else if (s < 0 || s + m.len > t) { message("No cabe en el clip"); return 0; }
+            m.start = s;
+        }
+        for (size_t k = 0; k < idx.size(); k++)   // el cursor se va con su nota
+            if (notes[idx[k]].pitch == cursorPitch_ && notes[idx[k]].start - arg == cursorStep_) { cursorStep_ = notes[idx[k]].start; break; }
+        if (all) cursorStep_ = ((cursorStep_ % t) + t) % t;
+        repick(notes, idx);
+        writeNotes(notes);
+        keepVisible();
+        message(arg > 0 ? "Nudge >" : "Nudge <");
+        return 1;
+    }
+    case SO_SEMI: case SO_OCT: {
+        int d = op == SO_SEMI ? arg : arg * 12;
+        surfTargets(notes, idx, true);
+        if (idx.empty()) { message("No hay notas"); return 0; }
+        for (size_t k = 0; k < idx.size(); k++) {
+            int p = notes[idx[k]].pitch + d;
+            bool offPads = kit() && (p < kitBase() || p > kitBase() + 15);
+            if (p < 0 || p > MAX_PITCH || offPads) { message("No cabe"); return 0; }
+        }
+        for (size_t k = 0; k < idx.size(); k++) notes[idx[k]].pitch += d;
+        cursorPitch_ += d;
+        if (cursorPitch_ < 0) cursorPitch_ = 0;
+        if (cursorPitch_ > MAX_PITCH) cursorPitch_ = MAX_PITCH;
+        repick(notes, idx);
+        writeNotes(notes);
+        keepVisible();
+        audition(cursorStep_);
+        char m[32];
+        snprintf(m, sizeof(m), "%s %+d", op == SO_SEMI ? "Semitono" : "Octava", arg);
+        message(m);
+        return 1;
+    }
+    case SO_CLEAR: {
+        surfTargets(notes, idx, false);
+        if (idx.empty()) { message("Nada que borrar"); return 0; }
+        int k = int(idx.size());
+        for (int j = k - 1; j >= 0; j--) notes.erase(notes.begin() + idx[j]);
+        picks_.clear();
+        writeNotes(notes);
+        message(k == 1 ? "Nota borrada" : "%d notas borradas", k);
+        return k;
+    }
+    case SO_CLEARAUTO:
+        if (clip().lanes.empty()) { message("El clip no tiene automatización"); return 0; }
+        clip().lanes.clear();
+        message("Automatización borrada");
+        return 1;
+    case SO_COPY: {
+        surfTargets(notes, idx, false);
+        if (idx.empty()) { message("Nada que copiar"); return 0; }
+        clipboard_.clear();
+        int s0 = 1 << 30;
+        for (size_t k = 0; k < idx.size(); k++) { clipboard_.push_back(notes[idx[k]]); s0 = std::min(s0, notes[idx[k]].start); }
+        copyStep_ = s0;
+        copyPitch_ = cursorPitch_;   // (el Mikro pega en las mismas alturas; la consola, desde el cursor)
+        message(idx.size() == 1 ? "Nota copiada" : "%d notas copiadas", int(idx.size()));
+        return int(idx.size());
+    }
+    case SO_PASTE: {
+        if (clipboard_.empty()) { message("Nada que pegar"); return 0; }
+        if (n == 0 && !addPage()) return 0;
+        readNotes(notes);
+        std::vector<Note> add;
+        for (size_t k = 0; k < clipboard_.size(); k++) {
+            Note m = clipboard_[k];
+            m.start = cursorStep_ + (m.start - copyStep_);
+            if (m.start < 0 || m.start >= total()) continue;
+            if (kit() && (m.pitch < kitBase() || m.pitch > kitBase() + 15)) continue;
+            add.push_back(m);
+        }
+        if (add.empty()) { message("No cabe aquí"); return 0; }
+        placeNotes(notes, add);
+        picks_.clear();
+        for (size_t k = 0; k < add.size(); k++) picks_.push_back(std::make_pair(add[k].start, add[k].pitch));   // (lo pegado queda marcado)
+        message(add.size() == 1 ? "Nota pegada" : "%d notas pegadas", int(add.size()));
+        return int(add.size());
+    }
+    case SO_VEL: changeVelocity(arg); return 1;
+    case SO_LEN: {
+        changeLength(arg);
+        surfTargets(notes, idx, false);
+        if (!idx.empty()) {
+            char m[32];
+            snprintf(m, sizeof(m), idx.size() == 1 ? "Largo %d pasos" : "Largo: %d notas", idx.size() == 1 ? notes[idx[0]].len : int(idx.size()));
+            message(m);
+        }
+        return 1;
+    }
+    case SO_RAMP: rampVel(arg); return 1;
+    case SO_LOOPSTART: case SO_LOOPEND: {   // fija (o quita) el inicio / el final del loop en este compás
+        if (n <= 0) return 0;
+        Song *song = viewData_->song_;
+        int chain = viewData_->currentChain_;
+        int page = cursorStep_ / 16, s, e;
+        bool has = song->GetClipLoop(chain, s, e);
+        if (!has) { s = 0; e = n - 1; }
+        if (op == SO_LOOPSTART) {
+            if (has && s == page) s = 0;
+            else { s = page; if (e < s) e = s; }
+        } else {
+            if (has && e == page) e = n - 1;
+            else { e = page; if (s > e) s = e; }
+        }
+        if (s == 0 && e == n - 1) { song->ClearClipLoop(chain); message("Loop: todo el clip"); return 0; }
+        song->SetClipLoop(chain, s, e);
+        char m[48];
+        if (s == e) snprintf(m, sizeof(m), "Loop: compás %d", s + 1);
+        else snprintf(m, sizeof(m), "Loop: compases %d a %d", s + 1, e + 1);
+        message(m);
+        return 1;
+    }
+    case SO_LOCK: {
+        if (n <= 0) return 0;
+        int s, e, page = cursorStep_ / 16;
+        bool locked = viewData_->song_->GetClipLoop(viewData_->currentChain_, s, e) && s == page && e == page;
+        lockPage(!locked);
+        return locked ? 0 : 1;
+    }
+    case SO_DUPNOTE: {   // lo marcado (o la nota) otra vez justo después
+        surfTargets(notes, idx, false);
+        if (idx.empty()) { message("Nada que duplicar"); return 0; }
+        int s0 = 1 << 30, end = 0;
+        for (size_t k = 0; k < idx.size(); k++) {
+            s0 = std::min(s0, notes[idx[k]].start);
+            end = std::max(end, notes[idx[k]].start + notes[idx[k]].len);
+        }
+        int width = end - s0;
+        std::vector<Note> add;
+        for (size_t k = 0; k < idx.size(); k++) {
+            Note m = notes[idx[k]];
+            m.start += width;
+            if (m.start + m.len > total()) { message("No cabe en el clip"); return 0; }
+            add.push_back(m);
+        }
+        placeNotes(notes, add);
+        picks_.clear();
+        if (idx.size() > 1) for (size_t k = 0; k < add.size(); k++) picks_.push_back(std::make_pair(add[k].start, add[k].pitch));
+        cursorStep_ += width;   // el cursor (y la marca) a la copia
+        keepVisible();
+        message(add.size() == 1 ? "Nota duplicada" : "%d notas duplicadas", int(add.size()));
+        return 1;
+    }
+    case SO_DUPPAGE: return duplicatePage(true) ? 1 : 0;
+    case SO_DELPAGE: {   // (el Mikro ya pidió la confirmación)
+        if (n <= 1) { message("El clip necesita al menos un compás"); return 0; }
+        int page = cursorStep_ / 16;
+        removePage(page);
+        picks_.clear();
+        if (cursorStep_ >= total()) cursorStep_ = total() - 1;
+        if (cursorStep_ < 0) cursorStep_ = 0;
+        message("Compás %d borrado", page + 1);
+        return 1;
+    }
+    default: return 0;
+    }
 }

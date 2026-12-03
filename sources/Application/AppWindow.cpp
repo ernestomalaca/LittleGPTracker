@@ -1272,6 +1272,12 @@ void AppWindow::CaptureFromSurface() {
     if (instance && !instance->_overlayOn) instance->captureNow();
 }
 
+int AppWindow::ClipFromSurface(int op, int arg) {
+    if (!instance || instance->_overlayOn || !instance->_clipView || instance->_currentView != (View *)instance->_clipView) return -1;
+    if (instance->_clipView->HasModal()) return -1;
+    return instance->_clipView->Surface(op, arg);
+}
+
 void AppWindow::AutoRecFromSurface() {
     if (instance && !instance->_overlayOn && instance->_instrumentView) instance->_instrumentView->SurfaceToggleAutoRec();
 }

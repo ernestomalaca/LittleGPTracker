@@ -3819,6 +3819,7 @@ void SongView::LaunchpadFollowView(ViewType vt) {
 
 void SongView::SurfCapture() { AppWindow::CaptureFromSurface(); }
 void SongView::SurfAutoRec() { AppWindow::AutoRecFromSurface(); }
+int SongView::SurfClip(int op, int arg) { return AppWindow::ClipFromSurface(op, arg); }
 
 ViewData *SongView::SurfData() { return viewData_; }
 

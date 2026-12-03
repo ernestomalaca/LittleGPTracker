@@ -184,6 +184,7 @@ public:
     virtual void SurfAskDeleteTrack(int track) { askDeleteTrack(track); }
     virtual void SurfNewTrack() { ApplyTrackType(viewData_->songX_, TT_MIDI, false); }
     virtual void SurfAutoRec();
+    virtual int SurfClip(int op, int arg);
     virtual void SurfShowCursor(bool show);
     bool armed_;   // rec arm desde la superficie: la pista del cursor graba en las celdas vacías
 private:

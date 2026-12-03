@@ -55,6 +55,8 @@ public:
 	virtual void SurfAskDeleteTrack(int track) = 0 ;    // borrar una pista (pregunta en la pantalla: no se deshace)
 	virtual void SurfNewTrack() = 0 ;                   // pista MIDI nueva (abre el navegador de sonidos)
 	virtual void SurfAutoRec() = 0 ;                    // grabar automatización (como Y + Start en el instrumento)
+	// la vista del clip (PATTERN): ClipView::SO_*; -1 si Chancho no la está mostrando
+	virtual int SurfClip(int op, int arg) = 0 ;
 	virtual void SurfShowCursor(bool show) = 0 ;        // el cuadrito del cursor en la Session y la Mixer (lo esconde quien navega desde el control)
 } ;
 

@@ -197,6 +197,27 @@ class ClipView : public View {
     std::string msg_;
     unsigned long msgTime_;
     int chainShown_;
+  public:
+    // trk2als: la superficie de control (el Maschine Mikro en PATTERN, como el
+    // Push 3): de nota en nota con la perilla, marcar notas sueltas y editar
+    // lo marcado. Sin marca: cuantizar, nudge y transponer van a todo el
+    // clip; borrar, velocity, largo y duplicar, a la nota del cursor
+    enum SurfOp {
+        SO_NEXT, SO_NEXTMARK, SO_MARK, SO_UNMARK, SO_UNDO, SO_REDO,
+        SO_QUANT, SO_NUDGE, SO_CLEAR, SO_CLEARAUTO, SO_COPY, SO_PASTE, SO_SEMI, SO_OCT,
+        SO_VEL, SO_LEN, SO_RAMP, SO_PAGE, SO_LOOPSTART, SO_LOOPEND, SO_LOCK,
+        SO_DUPNOTE, SO_DUPPAGE, SO_DELPAGE,
+        SO_COUNT, SO_CURPITCH, SO_PAGE_NOW, SO_PAGES, SO_HASAUTO
+    };
+    int Surface(int op, int arg);   // (las de consulta: SO_COUNT ... devuelven el dato)
+  private:
+    int surfaceOp(int op, int arg);
+    std::vector<std::pair<int, int> > picks_;   // notas marcadas sueltas (inicio, altura)
+    bool picked(const Note &n);
+    void surfTargets(std::vector<Note> &notes, std::vector<int> &idx, bool allIfNone);
+    void repick(std::vector<Note> &notes, std::vector<int> &idx);   // la marca se va con las notas
+    int lastSurfOp_;
+    unsigned long lastSurfT_;
 };
 
 #endif
