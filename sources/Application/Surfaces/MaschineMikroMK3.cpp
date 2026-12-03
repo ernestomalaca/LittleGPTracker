@@ -458,6 +458,17 @@ static bool mkPadHeld[16] ;
 // pasos sostenidos (Pasos): se quitan al soltar si no se les movió nada
 struct MkStep { int step, pitch ; bool wasOn ; } ;
 static std::vector<MkStep> mkHeldSt ;
+// Pasos: los pasos que tocaste se quedan elegidos (aunque los sueltes) para
+// cambiarles la velocity o el nudge con la perilla; el clic cambia entre los
+// dos, el círculo los suelta
+static std::vector<MkStep> mkStepSel ;
+static bool mkStepSelOn = false ;
+static int mkStepParam = 0 ;   // 0 velocity, 1 nudge
+static void mkStepSelect() {
+	if (mkHeldSt.size() == 1) { mkStepSel = mkHeldSt ; mkStepParam = 0 ; }
+	else mkStepSel.push_back(mkHeldSt.back()) ;
+	mkStepSelOn = true ;
+}
 static bool mkStepMod = false ;
 static int mkBarHeld = -1, mkBarKey = -1 ;
 // luces y pantalla: lo último que se mandó
@@ -680,6 +691,7 @@ static void mkSetMode(int m) {
 	if (m != M_EDIT) mkEditGrab = false ;
 	if (mkHeaders && m != M_CLIPS && m != M_SCENES) { H->SurfHeaders(3) ; mkHeaders = false ; }
 	mkPeek = false ;
+	mkStepSelOn = false ;
 	// el cuadro (Session y Mixer comparten el mismo): donde está el cursor,
 	// solo al llegar de otro modo (entre Clips, Escenas y Mixer se queda
 	// donde estaba: las escenas son de donde estás)
@@ -870,6 +882,7 @@ static void mkStepPress(int c, int st) {
 		MkStep h = {ni >= 0 ? st : clip->notes[ci].start, pitch, ni >= 0} ;
 		mkHeldSt.push_back(h) ;
 		if (mkHeldSt.size() == 1) mkStepMod = false ;
+		mkStepSelect() ;
 		return ;
 	}
 	int busy = 0 ;
@@ -895,6 +908,7 @@ static void mkStepPress(int c, int st) {
 	MkStep h = {st, pitch, false} ;
 	mkHeldSt.push_back(h) ;
 	if (mkHeldSt.size() == 1) mkStepMod = false ;
+	mkStepSelect() ;
 	mkShowScreen() ;
 }
 
@@ -930,9 +944,10 @@ static void mkStepRelease(int c, int st) {
 static std::vector<int> mkTargets(Clip *clip) {
 	std::vector<int> v ;
 	if (!clip) return v ;
-	if (!mkHeldSt.empty()) {
-		for (size_t k = 0; k < mkHeldSt.size(); k++) {
-			int ni = mkFindNote(clip, mkHeldSt[k].step, mkHeldSt[k].pitch) ;
+	if (!mkHeldSt.empty() || (mkStepSelOn && mkMode == M_STEP)) {   // los sostenidos, o los elegidos en Pasos
+		const std::vector<MkStep> &src = mkHeldSt.empty() ? mkStepSel : mkHeldSt ;
+		for (size_t k = 0; k < src.size(); k++) {
+			int ni = mkFindNote(clip, src[k].step, src[k].pitch) ;
 			if (ni >= 0) v.push_back(ni) ;
 		}
 		return v ;
@@ -957,6 +972,34 @@ static void mkSetVel(int vel, bool relative) {
 	H->SurfHistoryDone() ;
 	mkStepMod = true ;
 	say("Velocity %d", last) ;
+}
+
+static void mkStepNudge(int d) {   // 1/24 de paso; la elección se va con las notas
+	int c = mkTrack() ;
+	Clip *clip = mkClip(c) ;
+	std::vector<int> t = mkTargets(clip) ;
+	if (t.empty()) return ;
+	int total = clip->pages * 16 * 24 ;
+	H->SurfHistory() ;
+	MixerService::GetInstance()->Lock() ;
+	std::vector<MkStep> moved ;
+	for (size_t k = 0; k < t.size(); k++) {
+		ClipNote &n = clip->notes[t[k]] ;
+		int pos = n.start * 24 + n.tick + d ;
+		if (pos < 0) pos = 0 ;
+		if (pos > total - n.len * 24) pos = total - n.len * 24 ;
+		n.start = pos / 24 ;
+		n.tick = pos % 24 ;
+		MkStep h = {n.start, n.pitch, true} ;
+		moved.push_back(h) ;
+	}
+	for (size_t a = 1; a < clip->notes.size(); a++)   // (ordenadas por inicio)
+		for (size_t b = a; b > 0 && clip->notes[b].start < clip->notes[b - 1].start; b--) std::swap(clip->notes[b], clip->notes[b - 1]) ;
+	MixerService::GetInstance()->Unlock() ;
+	H->SurfHistoryDone() ;
+	mkStepMod = true ;
+	if (mkHeldSt.empty()) mkStepSel = moved ;
+	else for (size_t k = 0; k < mkHeldSt.size() && k < moved.size(); k++) mkHeldSt[k].step = moved[k].step ;
 }
 
 static void mkBarPress(int c, int b, int key) {
@@ -1886,6 +1929,10 @@ static void mkButton(int b, bool down) {
 		break ;
 	}
 	case B_ENCPRESS:   // el clic de la perilla, en la Session: la escena de la fila de arriba del cuadro
+		if (mkMode == M_STEP) {   // Pasos: con pasos elegidos, cambia entre velocity y nudge
+			if (mkStepSelOn) mkStepParam = 1 - mkStepParam ;
+			break ;
+		}
 		if (mkMode == M_KIT && mkKit(c)) {   // en Kit: el editor del pad elegido (otro clic: elegir / cambiar el valor)
 			mkKitHist = false ;
 			if (!mkEd) { mkEd = true ; mkEdVal = false ; mkPadNameFlash(c) ; }
@@ -1913,7 +1960,8 @@ static void mkButton(int b, bool down) {
 			say(only ? "Sin candado: suena todo el clip" : "Candado: compás %d", pg + 1) ;
 		}
 		break ;
-	case B_MASCHINE:   // salir del editor del pad
+	case B_MASCHINE:   // salir del editor del pad (Pasos: soltar los pasos elegidos)
+		if (mkMode == M_STEP) { mkStepSelOn = false ; mkStepSel.clear() ; break ; }
 		if (mkEd) { mkEd = false ; mkKitHist = false ; mkBigUntil = 0 ; }
 		break ;
 	case B_PLAY: mkTransportPlay(mkDown[B_SHIFT]) ; break ;
@@ -2074,7 +2122,11 @@ static void mkEncoder(int d) {
 	}
 	if (mkDown[B_VOLUME]) { mkVolStep(c, d) ; return ; }   // el volumen de la pista elegida, de a 1 dB
 	int L = mkLayout() ;
-	if (L == L_STEP && !mkHeldSt.empty()) { mkSetVel(d * 4, true) ; return ; }
+	if (L == L_STEP && (!mkHeldSt.empty() || mkStepSelOn)) {   // los pasos elegidos: velocity o nudge (el clic cambia)
+		if (mkStepParam == 1) mkStepNudge(d) ;
+		else mkSetVel(d * 4, true) ;
+		return ;
+	}
 	switch (L) {
 	case L_CLIPS:   // la perilla: arriba / abajo por las filas (las pistas, con ◀ ▶)
 		mkMoveRows(d) ;
@@ -2507,6 +2559,19 @@ static void mkBigText(int row, const std::string &s, bool inv) {
 }
 // Kit: el choke, lo que acaba de cambiar o el editor, en grande (true: ya se dibujó)
 static bool mkBigScreen() {
+	if (mkMode == M_STEP && mkStepSelOn) {   // los pasos elegidos: VEL o NUDGE, en grande
+		Clip *clip = mkClip(mkTrack()) ;
+		std::vector<int> t = mkTargets(clip) ;
+		if (t.empty()) { mkStepSelOn = false ; return false ; }
+		const ClipNote &n = clip->notes[t[0]] ;
+		char v[16] ;
+		if (mkStepParam == 0) snprintf(v, sizeof(v), "%d", n.vel) ;
+		else if (n.tick == 0) snprintf(v, sizeof(v), "0") ;
+		else snprintf(v, sizeof(v), "+%d/24", n.tick) ;
+		mkBigText(0, mkStepParam == 0 ? "VEL" : "NUDGE", true) ;
+		mkBigText(1, v, false) ;
+		return true ;
+	}
 	if ((mkMode != M_KIT && mkMode != M_STEP) || !mkKit(mkTrack())) return false ;
 	if (mkMode == M_STEP) {   // (en Pasos solo el destello: qué pad se secuencia)
 		if (mkBigUntil && System::GetInstance()->GetClock() < mkBigUntil) {
