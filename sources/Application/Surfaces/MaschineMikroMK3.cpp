@@ -1645,6 +1645,7 @@ static void mkButton(int b, bool down) {
 	if (b < 0 || b >= B_COUNT) return ;
 	mkDown[b] = down ;
 	int c = mkTrack() ;
+	if (down && mkMode == M_EDIT) Trace::Log("MIKRO", "PATTERN: botón %d", b) ;
 	if (mkMode == M_EDIT && mkEditButton(b, down, now)) return ;
 	if (!down) {   // soltar
 		if (b == B_PADMODE && mkPeek) {   // Pasos: si elegiste un pad, regresa a sus pasos; un toque solo: a Kit
@@ -1898,6 +1899,7 @@ static void mkButton(int b, bool down) {
 			break ;
 		}
 		H->SurfCapture() ;
+		if (mkMode == M_EDIT) { mkFocusCell = -1 ; mkEditGrab = false ; H->SurfClip(ClipView::SO_UNMARK, 0) ; mkShowScreen() ; }   // (PATTERN: al clip recién capturado, sin marcas)
 		break ;
 	case B_PERFORM: mkShowView(VT_SONG) ; break ;
 	case B_PLUGIN: {
