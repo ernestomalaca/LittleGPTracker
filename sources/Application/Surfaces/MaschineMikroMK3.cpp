@@ -2340,7 +2340,7 @@ static void mkScreenDraw() {
 			what = kit->PadName(kit->KitBase() + mkPad[c]) ;
 			if (what.empty()) { char t[16] ; snprintf(t, sizeof(t), "PAD%d", mkPad[c] + 1) ; what = t ; }
 		} else if (mkMel(c)) what = mkNoteName(mkMelNote(c)) ;
-		char pg[16] ;
+		char pg[32] ;
 		snprintf(pg, sizeof(pg), " %d/%d", mkPage[c] + 1, pages) ;
 		int room = 8 - int(strlen(pg)) ;
 		if (int(what.size()) > room) what = what.substr(0, room) ;
