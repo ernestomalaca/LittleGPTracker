@@ -1018,10 +1018,11 @@ void SampleInstrument::parsePads() {
 		size_t e=s.find(';',pos) ;
 		if (e==std::string::npos) e=s.size() ;
 		std::string item=s.substr(pos,e-pos) ;
-		int n,g,t,p,d,c,st,mu=0 ;
-		if (sscanf(item.c_str(),"%d:%d:%d:%d:%d:%d:%d:%d",&n,&g,&t,&p,&d,&c,&st,&mu)>=7) {
+		int n,g,t,p,d,c,st,mu=0,en=100 ;
+		if (sscanf(item.c_str(),"%d:%d:%d:%d:%d:%d:%d:%d:%d",&n,&g,&t,&p,&d,&c,&st,&mu,&en)>=7) {
 			PadParams pp ;
 			pp.gain=g ; pp.tune=t ; pp.pan=p ; pp.decay=d ; pp.choke=c ; pp.start=st ; pp.mute=mu?1:0 ;
+			pp.end=(en<1||en>100)?100:en ;
 			pads_[n]=pp ;
 		}
 		pos=e+1 ;
@@ -1041,9 +1042,10 @@ void SampleInstrument::SetPad(int note,const PadParams &p) {
 	char buf[64] ;
 	for (std::map<int,PadParams>::iterator it=pads_.begin();it!=pads_.end();it++) {
 		const PadParams &q=it->second ;
-		if (q.gain==0 && q.tune==0 && q.pan==0 && q.decay==0 && q.choke==0 && q.start==0 && !q.mute) continue ;
+		if (q.gain==0 && q.tune==0 && q.pan==0 && q.decay==0 && q.choke==0 && q.start==0 && !q.mute && q.end==100) continue ;
 		snprintf(buf,sizeof(buf),"%d:%d:%d:%d:%d:%d:%d",it->first,q.gain,q.tune,q.pan,q.decay,q.choke,q.start) ;
-		if (q.mute) strcat(buf,":1") ;
+		if (q.end!=100) { char e[16] ; snprintf(e,sizeof(e),":%d:%d",q.mute?1:0,q.end) ; strcat(buf,e) ; }   // (el final va después del mute)
+		else if (q.mute) strcat(buf,":1") ;
 		if (!out.empty()) out+=";" ;
 		out+=buf ;
 	}
@@ -3267,15 +3269,18 @@ bool SampleInstrument::startSimpler(renderParams *rp,int channel,unsigned char n
 		offset=GetSimpler(SIP_S_TRANSP)+GetSimpler(SIP_S_DETUNE)/100.0f+
 		       float(int(note)-z->root)+z->cents/100.0f ;
 		first=0 ;
-		if (GetSimpler(SIP_S_KIT)) {   // trk2als: afinación e inicio del pad
+		int last=zsize ;
+		if (GetSimpler(SIP_S_KIT)) {   // trk2als: afinación, inicio y final del pad
 			PadParams pp=GetPad(rp->midiNote_) ;
 			offset+=pp.tune ;
 			first=int(long(zsize)*pp.start/100) ;
+			if (pp.end<100) last=int(long(zsize)*pp.end/100) ;
+			if (last<=first+1) last=first+2<zsize?first+2:zsize ;
 		}
 		rp->gate_=true ;
 		rp->simplerLoop_=SILM_ONESHOT ;
 		rp->rendLoopStart_=0 ;
-		rp->rendLoopEnd_=zsize ;
+		rp->rendLoopEnd_=last ;
 		if (z->loopStart>=0 && z->loopEnd>z->loopStart && z->loopEnd<=zsize) {
 			rp->rendLoopStart_=z->loopStart ;
 			rp->rendLoopEnd_=z->loopEnd ;

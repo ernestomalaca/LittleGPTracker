@@ -151,7 +151,7 @@ enum { MD_NONE=0, MD_M1, MD_M2, MD_M3, MD_PITCH, MD_CUT, MD_RES, MD_VOL, MD_PAN,
 #define SIP_S_MARKS MAKE_FOURCC('S', 'M', 'R', 'K')   // marcas manuales (cuadros, "a,b,c")
 #define SIP_S_KIT MAKE_FOURCC('S', 'K', 'I', 'T')   // trk2als: las zonas son pads de batería (one-shot)
 #define SIP_S_KITNAME MAKE_FOURCC('S', 'K', 'N', 'M')   // trk2als: el nombre del kit (la carpeta del preset)
-#define SIP_S_PADS MAKE_FOURCC('S', 'P', 'D', 'S')  // trk2als: ajustes por pad "nota:dB:semitonos:pan:decay ms:choke:inicio %;..."
+#define SIP_S_PADS MAKE_FOURCC('S', 'P', 'D', 'S')  // trk2als: ajustes por pad "nota:dB:semitonos:pan:decay ms:choke:inicio %[:mute[:final %]];..."
 struct PadParams {
 	int gain ;     // dB (-36..+12)
 	int tune ;     // semitonos (-24..+24)
@@ -160,7 +160,8 @@ struct PadParams {
 	int choke ;    // 0 = ninguno, 1..4
 	int start ;    // % del sample (0..99)
 	int mute ;     // 1 = el pad no suena en los clips
-	PadParams():gain(0),tune(0),pan(0),decay(0),choke(0),start(0),mute(0) {}
+	int end ;      // % del sample donde termina (1..100)
+	PadParams():gain(0),tune(0),pan(0),decay(0),choke(0),start(0),mute(0),end(100) {}
 } ;
 #define SIP_S_ZONES MAKE_FOURCC('S', 'Z', 'O', 'N')   // trk2als: zonas "lo,hi,raíz,cents,loopIni,loopFin,sample;..."
 #define SIP_CLIP MAKE_FOURCC('C', 'L', 'I', 'P')      // trk2als: 1 = es un loop de pista de audio (cargado desde la Song)

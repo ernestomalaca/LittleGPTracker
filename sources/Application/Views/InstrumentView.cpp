@@ -6200,7 +6200,7 @@ void InstrumentView::kitSync() {
 		return ;
 	}
 	int note=padNote() ;
-	PadParams p ;
+	PadParams p=si->GetPad(note) ;   // (lo que no se edita aquí, como el mute y el final, se queda)
 	p.gain=padGainVar_.GetInt() ; p.tune=padTuneVar_.GetInt() ; p.pan=padPanVar_.GetInt() ;
 	p.decay=padDecayVar_.GetInt() ; p.choke=padChokeVar_.GetInt() ; p.start=padStartVar_.GetInt() ;
 	PadParams q=si->GetPad(note) ;

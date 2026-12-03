@@ -410,6 +410,13 @@ static bool mkDown[B_COUNT] ;
 static bool mkModUsed[B_COUNT] ;     // Mute / Solo / Select / Stop / Erase / Duplicate: se usaron con un pad
 struct MkHold { int btn, prev ; unsigned long t ; bool used ; } ;
 static MkHold mkHold = {-1, 0, 0, false} ;
+// Kit: el editor del pad (clic de la perilla), una cosa por pantalla y en grande
+static bool mkEd = false ;           // editando el pad elegido
+static int mkEdParam = 0 ;           // 0 volumen .. 6 final
+static bool mkEdVal = false ;        // false: la perilla elige el parámetro; true: cambia su valor
+static int mkChokeGrp = 1 ;          // Shift + MUTE: el grupo de choke (se queda el último)
+static std::string mkBigA, mkBigB ;  // la pantalla grande un instante (el pad, lo que cambió)
+static unsigned long mkBigUntil = 0 ;
 static int mkCol = 0, mkRow = 0 ;    // Clips: la esquina del cuadro de 4 x 4 (pista, fila)
 static int mkSceneRow = 0 ;          // Escenas: la primera de las 16
 static int mkPad[SONG_CHANNEL_COUNT] ;      // kit: el pad elegido de cada pista
@@ -656,6 +663,7 @@ static void mkSetMode(int m) {
 	mkMode = m ;
 	mkHeldSt.clear() ;
 	mkDupSrc = -1 ;
+	if (m != M_KIT) mkEd = false ;
 	// el cuadro (Session y Mixer comparten el mismo): donde está el cursor,
 	// solo al llegar de otro modo (entre Clips, Escenas y Mixer se queda
 	// donde estaba: las escenas son de donde estás)
@@ -1231,6 +1239,81 @@ static void mkVolStep(int c, int d) {   // el volumen de una pista, de a 1 dB
 	else say("Volumen %s: %d dB", p->GetTrackName(c), int(floorf(db + 0.5f))) ;
 }
 
+static void mkBig(const char *a, const std::string &b, int ms) {
+	mkBigA = a ;
+	mkBigB = b ;
+	mkBigUntil = System::GetInstance()->GetClock() + ms ;
+}
+static int mkClampI(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v ; }
+static const char *mkEdNames[7] = {"VOLUMEN", "AFINAR", "PANEO", "DECAY", "CHOKE", "INICIO", "FINAL"} ;
+static std::string mkEdValue(const PadParams &pp, int i) {
+	char t[24] ;
+	switch (i) {
+	case 0: snprintf(t, sizeof(t), "%+d dB", pp.gain) ; break ;
+	case 1: snprintf(t, sizeof(t), "%+d st", pp.tune) ; break ;
+	case 2:
+		if (pp.pan == 0) strcpy(t, "CENTRO") ;
+		else snprintf(t, sizeof(t), "%s %d", pp.pan < 0 ? "IZQ" : "DER", pp.pan < 0 ? -pp.pan : pp.pan) ;
+		break ;
+	case 3:
+		if (pp.decay <= 0) strcpy(t, "COMPLETO") ;
+		else snprintf(t, sizeof(t), "%d ms", pp.decay) ;
+		break ;
+	case 4:
+		if (pp.choke <= 0) strcpy(t, "NINGUNO") ;
+		else snprintf(t, sizeof(t), "GRUPO %d", pp.choke) ;
+		break ;
+	case 5: snprintf(t, sizeof(t), "%d %%", pp.start) ; break ;
+	default: snprintf(t, sizeof(t), "%d %%", pp.end) ; break ;
+	}
+	return t ;
+}
+static void mkEdStep(PadParams &pp, int i, int d) {
+	switch (i) {
+	case 0: pp.gain = mkClampI(pp.gain + d, -36, 12) ; break ;
+	case 1: pp.tune = mkClampI(pp.tune + d, -24, 24) ; break ;
+	case 2: pp.pan = mkClampI(pp.pan + d * 5, -50, 50) ; break ;
+	case 3: {   // más fino abajo, más rápido arriba (hasta 5 s, como en Chancho)
+		int st = pp.decay < 200 ? 10 : pp.decay < 1000 ? 50 : 100 ;
+		pp.decay = mkClampI(pp.decay + d * st, 0, 5000) ;
+		break ;
+	}
+	case 4: pp.choke = mkClampI(pp.choke + d, 0, 4) ; break ;
+	case 5:
+		pp.start = mkClampI(pp.start + d, 0, 99) ;
+		if (pp.end <= pp.start) pp.end = pp.start + 1 ;
+		break ;
+	default:
+		pp.end = mkClampI(pp.end + d, 1, 100) ;
+		if (pp.start >= pp.end) pp.start = pp.end - 1 ;
+		break ;
+	}
+}
+// un parámetro de un pad: un deshacer por gesto, la pantalla grande y la pre-escucha
+static void mkPadParam(int c, int pd, int i, int d) {
+	SampleInstrument *kit = mkKit(c) ;
+	if (!kit) return ;
+	int note = kit->KitBase() + pd ;
+	if (!mkKitHist) { H->SurfHistory() ; H->SurfHistoryInstr(c) ; mkKitHist = true ; }
+	PadParams pp = kit->GetPad(note) ;
+	mkEdStep(pp, i, d) ;
+	MixerService::GetInstance()->Lock() ;   // (el audio lee los pads)
+	kit->SetPad(note, pp) ;
+	MixerService::GetInstance()->Unlock() ;
+	H->SurfHistoryDone() ;
+	if (!(mkEd && mkEdVal && mkEdParam == i)) mkBig(mkEdNames[i], mkEdValue(pp, i), 1500) ;   // (en el editor ya se ve)
+	if (View::AuditionOn() && kit->KitHasPad(note)) mkSoundOn((3 - pd / 4) * 4 + pd % 4, c, kit, note, 100, false) ;
+}
+static void mkPadNameFlash(int c) {   // al entrar al editor o cambiar de pad: cuál es, un instante
+	SampleInstrument *kit = mkKit(c) ;
+	if (!kit) return ;
+	char a[16] ;
+	snprintf(a, sizeof(a), "PAD %d", mkPad[c] + 1) ;
+	std::string n = kit->PadName(kit->KitBase() + mkPad[c]) ;
+	for (size_t i = 0; i < n.size(); i++) n[i] = toupper((unsigned char)n[i]) ;
+	mkBig(a, n.empty() ? "(VACIO)" : n, 900) ;
+}
+
 static void mkPadDown(int idx, int val) {
 	Project *p = P() ;
 	int r = idx / 4, k = idx % 4, n = (3 - r) * 4 + k + 1 ;   // n: el número de Maschine (1 abajo a la izquierda)
@@ -1300,6 +1383,19 @@ static void mkPadDown(int idx, int val) {
 		int pd = n - 1, note = kit->KitBase() + pd ;
 		std::string pn = kit->PadName(note) ;
 		if (pn.empty()) pn = "(vacío)" ;
+		if (mkDown[B_SHIFT] && mkDown[B_MUTE]) {   // choke: el pad entra al grupo elegido (otra vez: sale)
+			mkModUsed[B_MUTE] = mkModUsed[B_SHIFT] = true ;
+			H->SurfHistory() ;
+			H->SurfHistoryInstr(c) ;
+			PadParams pp = kit->GetPad(note) ;
+			pp.choke = pp.choke == mkChokeGrp ? 0 : mkChokeGrp ;
+			MixerService::GetInstance()->Lock() ;
+			kit->SetPad(note, pp) ;
+			MixerService::GetInstance()->Unlock() ;
+			H->SurfHistoryDone() ;
+			say(pp.choke ? "%s: grupo %d" : "%s: sin choke", pn.c_str(), mkChokeGrp) ;
+			break ;
+		}
 		if (mkDown[B_MUTE]) {
 			mkModUsed[B_MUTE] = true ;
 			H->SurfHistory() ;
@@ -1333,6 +1429,7 @@ static void mkPadDown(int idx, int val) {
 			say("Borradas %d notas de %s", gone, pn.c_str()) ;
 			break ;
 		}
+		if (mkEd && mkPad[c] != pd) { mkPad[c] = pd ; mkPadNameFlash(c) ; }
 		mkPad[c] = pd ;
 		mkHeldSt.clear() ;
 		mkScreenFocus(c) ;
@@ -1547,6 +1644,7 @@ static void mkButton(int b, bool down) {
 	case B_SHIFT: case B_EVENTS: case B_SELECT: case B_SOLO: case B_ERASE: case B_TEMPO: case B_SWING:
 		break ;   // se sostienen
 	case B_MUTE:
+		if (mkDown[B_SHIFT] && mkMode == M_KIT) { mkModUsed[B_MUTE] = mkModUsed[B_SHIFT] = true ; break ; }   // Kit: Shift + MUTE es el choke
 		if (mkDown[B_SHIFT]) {   // Shift + Mute: todas suenan, sin solo
 			mkModUsed[B_MUTE] = true ;
 			for (int t = 0; t < SONG_CHANNEL_COUNT; t++) {
@@ -1562,6 +1660,15 @@ static void mkButton(int b, bool down) {
 
 	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
 		int d = b == B_LEFT ? -1 : 1 ;
+		if (mkMode == M_KIT && mkKit(c)) {   // Kit, un pad sostenido: ◀ ▶ el largo (el final); con Shift, el inicio
+			int held = -1 ;
+			for (int i = 0; i < 16 && held < 0; i++) if (mkPadHeld[i] && mkPressL[i] == L_KIT) held = i ;
+			if (held >= 0) {
+				if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
+				mkPadParam(c, (3 - held / 4) * 4 + held % 4, mkDown[B_SHIFT] ? 5 : 6, d) ;
+				break ;
+			}
+		}
 		if (mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER) {   // en la Session y la Mixer: solo el cuadro (la pista la eligen las cabeceras)
 			if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; d *= 4 ; }
 			int col = mkCol + d, mx = mkColMax() ;
@@ -1586,12 +1693,21 @@ static void mkButton(int b, bool down) {
 		break ;
 	}
 	case B_ENCPRESS:   // el clic de la perilla, en la Session: la escena de la fila de arriba del cuadro
+		if (mkMode == M_KIT && mkKit(c)) {   // en Kit: el editor del pad elegido (otro clic: elegir / cambiar el valor)
+			mkKitHist = false ;
+			if (!mkEd) { mkEd = true ; mkEdVal = false ; mkPadNameFlash(c) ; }
+			else mkEdVal = !mkEdVal ;
+			break ;
+		}
 		if ((mkMode == M_CLIPS || mkMode == M_SCENES) && mkRow < SONG_ROW_COUNT) {
 			H->SurfLaunchScene(mkRow) ;
 			say("Escena %02X", mkRow) ;
 		}
 		break ;
 	case B_GROUP: say("GROUP: libre por ahora") ; break ;
+	case B_MASCHINE:   // salir del editor del pad
+		if (mkEd) { mkEd = false ; mkKitHist = false ; mkBigUntil = 0 ; }
+		break ;
 	case B_PLAY: mkTransportPlay(mkDown[B_SHIFT]) ; break ;
 	case B_RESTART: mkTransportPlay(true) ; break ;
 	case B_REC: {   // grabar en la celda (la pista armada); otra vez: termina / cancela
@@ -1675,36 +1791,22 @@ static void mkEncoder(int d) {
 		say("Raíz: %s", nn[r]) ;
 		return ;
 	}
-	// Kit: sostener un pad + perilla, su volumen; PITCH + perilla, la afinación
-	// del pad elegido. Con la pre-escucha prendida suena a cada cambio
-	if (mkMode == M_KIT && !mkDown[B_SHIFT]) {
-		SampleInstrument *kit = mkKit(c) ;
+	// Kit: Shift + MUTE + perilla, el grupo de choke; sostener un pad + perilla,
+	// su volumen; PITCH + perilla, la afinación del pad elegido; en el editor
+	// (clic de la perilla), el parámetro o su valor
+	if (mkMode == M_KIT && mkKit(c)) {
+		if (mkDown[B_SHIFT] && mkDown[B_MUTE]) {
+			mkModUsed[B_MUTE] = mkModUsed[B_SHIFT] = true ;
+			mkChokeGrp = mkClampI(mkChokeGrp + d, 1, 4) ;
+			return ;
+		}
 		int held = -1 ;
 		for (int i = 0; i < 16 && held < 0; i++) if (mkPadHeld[i] && mkPressL[i] == L_KIT) held = i ;
-		if (kit && (held >= 0 || mkDown[B_PITCH])) {
-			int pd = held >= 0 ? (3 - held / 4) * 4 + held % 4 : mkPad[c] ;
-			int idx = (3 - pd / 4) * 4 + pd % 4 ;
-			int note = kit->KitBase() + pd ;
-			std::string pn = kit->PadName(note) ;
-			if (!mkKitHist) { H->SurfHistory() ; H->SurfHistoryInstr(c) ; mkKitHist = true ; }   // (un deshacer por gesto)
-			PadParams pp = kit->GetPad(note) ;
-			if (held >= 0) {
-				pp.gain += d ;
-				if (pp.gain < -36) pp.gain = -36 ;
-				if (pp.gain > 12) pp.gain = 12 ;
-				say("%s: %+d dB", pn.empty() ? "pad" : pn.c_str(), pp.gain) ;
-			} else {
-				if (mkDown[B_PITCH]) mkModUsed[B_PITCH] = true ;
-				pp.tune += d ;
-				if (pp.tune < -24) pp.tune = -24 ;
-				if (pp.tune > 24) pp.tune = 24 ;
-				say("%s: %+d st", pn.empty() ? "pad" : pn.c_str(), pp.tune) ;
-			}
-			MixerService::GetInstance()->Lock() ;   // (el audio lee los pads)
-			kit->SetPad(note, pp) ;
-			MixerService::GetInstance()->Unlock() ;
-			H->SurfHistoryDone() ;
-			if (View::AuditionOn() && kit->KitHasPad(note)) mkSoundOn(idx, c, kit, note, 100, false) ;
+		if (!mkDown[B_SHIFT] && held >= 0) { mkPadParam(c, (3 - held / 4) * 4 + held % 4, 0, d) ; return ; }
+		if (!mkDown[B_SHIFT] && mkDown[B_PITCH]) { mkModUsed[B_PITCH] = true ; mkPadParam(c, mkPad[c], 1, d) ; return ; }
+		if (mkEd) {
+			if (mkEdVal) mkPadParam(c, mkPad[c], mkEdParam, d) ;
+			else { mkEdParam = mkClampI(mkEdParam + d, 0, 6) ; mkKitHist = false ; }
 			return ;
 		}
 	}
@@ -1829,7 +1931,7 @@ static unsigned char mkTrackPad(int t, int lvl) {
 	int tci = P()->GetTrackColor(t) ;
 	return mkPadVal(mkHue(TC[tci][0], TC[tci][1], TC[tci][2]), lvl) ;
 }
-static const int C_RED = 1, C_ORANGE = 2, C_YELLOW = 5, C_GREEN = 7, C_BLUE = 11, C_WHITE = 17 ;
+static const int C_RED = 1, C_ORANGE = 2, C_YELLOW = 5, C_GREEN = 7, C_CYAN = 9, C_BLUE = 11, C_WHITE = 17 ;
 static void mkPadLed(int idx, unsigned char v) { mkLed[39 + idx] = v ; }
 
 // Kit: el color por el nombre del pad (como el script: "Kick" en rojo); 0 = sin pista
@@ -1868,10 +1970,15 @@ static void mkLights() {
 	for (int m = 0; m < 7; m++) mkLed[modeBtn[m]] = m == mkMode ? BB : BD ;
 	mkLed[B_GROUP] = OFF ;   // (libre)
 	{   // las cabeceras (PAD MODE, KEYBOARD, CHORDS, STEP): apagadas; con Shift,
-		// los modos que guardan (Kit, Teclado, Pasos)
+		// los modos que sirven para la pista elegida: un kit, PAD MODE y STEP;
+		// un instrumento con notas, todos menos PAD MODE; una pista que solo
+		// manda MIDI afuera, todos; una de audio, ninguno. El que está, brilla más
 		static const int hb[4] = {B_PADMODE, B_KEYBOARD, B_CHORDS, B_STEP} ;
+		I_Instrument *mi = mkMel(c) ;
+		bool kit = mkKit(c) != 0, out = mi && mi->GetType() == IT_MIDI, mel = mi && !out ;
+		bool ok[4] = {kit || out, mel || out, mel || out, kit || mel || out} ;
 		for (int k = 0; k < 4; k++)
-			mkLed[hb[k]] = !mkDown[B_SHIFT] || hb[k] == B_CHORDS ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BD) ;
+			mkLed[hb[k]] = !mkDown[B_SHIFT] || !ok[k] ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BN) ;
 	}
 	int holdBtns[] = {B_SHIFT, B_EVENTS, B_SELECT, B_SOLO, B_MUTE, B_ERASE, B_DUPLICATE, B_STOP, B_TEMPO, B_SWING} ;
 	for (size_t i = 0; i < sizeof(holdBtns) / sizeof(int); i++) mkLed[holdBtns[i]] = mkDown[holdBtns[i]] ? BB : BD ;
@@ -1996,6 +2103,10 @@ static void mkLights() {
 			else if (mkPadHeld[idx]) v = nh ? mkPadVal(nh, BRIGHT) : mkTrackPad(c, BRIGHT) ;
 			else if (hit) v = mkPadVal(C_YELLOW, BRIGHT) ;   // (lo que suena del clip, en amarillo, como el script)
 			if (pd == mkPad[c]) v = muted ? mkPadVal(C_WHITE, DIM) : hit ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
+			if (mkDown[B_SHIFT] && mkDown[B_MUTE] && has) {   // choke: el grupo elegido, cian; otro grupo, cian tenue; sin grupo, blanco tenue
+				int ch = kit->GetPad(base + pd).choke ;
+				v = ch == mkChokeGrp ? mkPadVal(C_CYAN, BRIGHT) : ch ? mkPadVal(C_CYAN, DIM) : mkPadVal(C_WHITE, DIM) ;
+			}
 			mkPadLed(idx, v) ;
 		}
 		break ;
@@ -2139,10 +2250,47 @@ static void mkText(int col, int row, const std::string &s, bool inv = false) {
 	}
 }
 
-static void mkScreen() {
+// al doble (16 x 16 cada letra): 8 letras por renglón, 2 renglones
+static void mkBigText(int row, const std::string &s, bool inv) {
+	std::string a = mkAscii(s) ;
+	for (int y = 0; y < 16; y++) for (int x = 0; x < 128; x++) mkPix(x, row * 16 + y, inv) ;
+	for (size_t i = 0; i < a.size() && i < 8; i++) {
+		int ch = (unsigned char)a[i] ;
+		if (ch >= 128) ch = '?' ;
+		for (int y = 0; y < 16; y++)
+			for (int x = 0; x < 16; x++) {
+				bool ink = font[ch * 8 + x / 2 + (y / 2) * FONT_WIDTH] == 0 ;
+				mkPix(int(i) * 16 + x, row * 16 + y, inv ? !ink : ink) ;
+			}
+	}
+}
+// Kit: el choke, lo que acaba de cambiar o el editor, en grande (true: ya se dibujó)
+static bool mkBigScreen() {
+	if (mkMode != M_KIT || !mkKit(mkTrack())) return false ;
+	if (mkDown[B_SHIFT] && mkDown[B_MUTE]) {
+		char t[16] ;
+		snprintf(t, sizeof(t), "GRUPO %d", mkChokeGrp) ;
+		mkBigText(0, "CHOKE", true) ;
+		mkBigText(1, t, false) ;
+		return true ;
+	}
+	if (mkBigUntil && System::GetInstance()->GetClock() < mkBigUntil) {
+		mkBigText(0, mkBigA, !mkEd || !mkEdVal) ;
+		mkBigText(1, mkBigB, mkEd && mkEdVal) ;
+		return true ;
+	}
+	mkBigUntil = 0 ;
+	if (!mkEd) return false ;
+	SampleInstrument *kit = mkKit(mkTrack()) ;
+	PadParams pp = kit->GetPad(kit->KitBase() + mkPad[mkTrack()]) ;
+	mkBigText(0, mkEdNames[mkEdParam], !mkEdVal) ;
+	mkBigText(1, mkEdValue(pp, mkEdParam), mkEdVal) ;
+	return true ;
+}
+
+static void mkScreenDraw() {
 	Project *p = P() ;
 	Player *player = Player::GetInstance() ;
-	memset(mkScr, 0xFF, sizeof(mkScr)) ;
 	int c = mkTrack() ;
 	int L = mkLayout() ;
 	char b[64] ;
@@ -2221,6 +2369,11 @@ static void mkScreen() {
 		snprintf(b, sizeof(b), "Note Repeat %s", mkRateName[mkRepRate]) ;
 		mkText(0, 3, b) ;
 	}
+}
+
+static void mkScreen() {
+	memset(mkScr, 0xFF, sizeof(mkScr)) ;
+	if (!mkBigScreen()) mkScreenDraw() ;
 	if (!mkScrValid || memcmp(mkScr, mkScrSent, sizeof(mkScr))) {
 		static const unsigned char hi[9] = {0xE0, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x02, 0x00} ;
 		static const unsigned char lo[9] = {0xE0, 0x00, 0x00, 0x02, 0x00, 0x80, 0x00, 0x02, 0x00} ;
