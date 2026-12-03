@@ -1658,9 +1658,8 @@ static void mkButton(int b, bool down) {
 		return ;
 	}
 	if (!down && b == B_ENCPRESS && mkModUsed[B_ENCPRESS] && mkEncTurned) return ;
-	if (down && b == B_ENCPRESS && mkDown[B_SHIFT]) {   // Shift + clic: la pre-escucha sí / no (en todos lados, como L2)
-		mkModUsed[b] = mkModUsed[B_SHIFT] = true ;
-		mkEncTurned = true ;
+	if (down && b == B_TAP && mkDown[B_SELECT]) {   // SELECT + TAP: la pre-escucha sí / no (en todos lados, como L2)
+		mkModUsed[b] = mkModUsed[B_SELECT] = true ;
 		View::SetAuditionOn(!View::AuditionOn()) ;
 		say(View::AuditionOn() ? "Pre-escucha prendida" : "Pre-escucha apagada") ;
 		return ;
