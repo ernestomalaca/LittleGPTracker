@@ -1461,11 +1461,36 @@ static void mkButton(int b, bool down) {
 	// apretar
 	if (mkHold.btn >= 0 && b != mkHold.btn) mkHold.used = true ;
 	mkModUsed[b] = false ;
+	// PAD MODE, KEYBOARD, CHORDS y STEP: las cabeceras de las 4 columnas que se
+	// ven (como los botones de pista del Push). Solos eligen la pista; con
+	// MUTE / SOLO / SELECT / STOP / ERASE sostenido, eso en la pista. Sus
+	// funciones de siempre (Kit, Teclado, Pasos) van con Shift
+	int head = b == B_PADMODE ? 0 : b == B_KEYBOARD ? 1 : b == B_CHORDS ? 2 : b == B_STEP ? 3 : -1 ;
+	if (head >= 0) {
+		if (!mkDown[B_SHIFT]) {
+			if (mkHold.btn >= 0) mkHold.used = true ;
+			mkTracksPad((mkMode == M_MIXER ? mkMixCol : mkCol) + head) ;
+			return ;
+		}
+		mkModUsed[B_SHIFT] = true ;
+		if (b == B_CHORDS) { say("Shift + CHORDS: libre") ; return ; }
+		int m2 = mkModeOf(b) ;
+		mkRepPrev = -1 ;
+		mkHold.btn = -1 ;
+		if (m2 == mkMode && m2 == M_KIT) {   // Shift + PAD MODE otra vez: colores por nombre
+			mkNameColors = !mkNameColors ;
+			say(mkNameColors ? "Kit: colores por el nombre del pad" : "Kit: el color de la pista") ;
+			return ;
+		}
+		mkSetMode(m2) ;
+		return ;
+	}
 	int m = mkModeOf(b) ;
 	if (m >= 0) {
 		mkRepPrev = -1 ;   // (cambiaste de modo a mano: Note Repeat ya no regresa)
 		if (mkDown[B_SHIFT]) { mkHold.btn = -1 ; mkSetMode(m) ; return ; }   // Shift + modo: se queda
 		if (m == mkMode) {
+			if (m == M_SCENES) { mkSetMode(M_CLIPS) ; return ; }   // SCENE otra vez: se quitan las escenas
 			if (m == M_KIT) {
 				mkNameColors = !mkNameColors ;
 				say(mkNameColors ? "Kit: colores por el nombre del pad" : "Kit: el color de la pista") ;
@@ -1755,6 +1780,24 @@ static void mkLights() {
 	const unsigned char OFF = 0, BD = 0x7c, BN = 0x7e, BB = 0x7f ;
 	int modeBtn[7] = {B_PATTERN, B_SCENE, B_GROUP, B_PADMODE, B_KEYBOARD, B_STEP, B_VOLUME} ;
 	for (int m = 0; m < 7; m++) mkLed[modeBtn[m]] = m == mkMode ? BB : BD ;
+	{   // las cabeceras (PAD MODE, KEYBOARD, CHORDS, STEP): con Shift, los modos; si no, las pistas
+		static const int hb[4] = {B_PADMODE, B_KEYBOARD, B_CHORDS, B_STEP} ;
+		int base = mkMode == M_MIXER ? mkMixCol : mkCol ;
+		for (int k = 0; k < 4; k++) {
+			int t = base + k ;
+			unsigned char v = 0 ;
+			if (mkDown[B_SHIFT]) v = hb[k] == B_CHORDS ? 0 : (mkModeOf(hb[k]) == mkMode ? BB : BD) ;
+			else if (t < SONG_CHANNEL_COUNT && p->TrackExists(t)) {
+				bool on = t == c ;
+				if (mkDown[B_MUTE]) on = player->IsChannelMuted(t) ;
+				else if (mkDown[B_SOLO]) on = H->SurfSoloed(t) ;
+				else if (mkDown[B_SELECT]) on = H->SurfArmed(t) ;
+				else if (mkDown[B_STOP]) on = player->IsRunning() && player->IsChannelPlaying(t) ;
+				v = on ? BB : BD ;
+			}
+			mkLed[hb[k]] = v ;
+		}
+	}
 	int holdBtns[] = {B_SHIFT, B_EVENTS, B_SELECT, B_SOLO, B_MUTE, B_ERASE, B_DUPLICATE, B_STOP, B_TEMPO, B_SWING} ;
 	for (size_t i = 0; i < sizeof(holdBtns) / sizeof(int); i++) mkLed[holdBtns[i]] = mkDown[holdBtns[i]] ? BB : BD ;
 	mkLed[B_PLAY] = player->IsRunning() ? BB : BD ;
@@ -1818,7 +1861,7 @@ static void mkLights() {
 						if (VD->song_->data_[u + SONG_CHANNEL_COUNT * row] != 0xFF) has = true ;
 						if (player->IsRunning() && player->IsChannelPlaying(u) && VD->songPlayPos_[u] == row && VD->currentPlayChain_[u] != 0xFF) play = true ;
 					}
-					mkPadLed(r * 4, play ? mkPadVal(C_GREEN, BRIGHT) : has ? mkPadVal(C_WHITE, NORMAL) : mkPadVal(C_WHITE, DIM)) ;
+					mkPadLed(r * 4, mkPadVal(C_GREEN, play ? (blink ? BRIGHT : NORMAL) : has ? NORMAL : DIM)) ;   // (las escenas, en verde; la que suena parpadea)
 					continue ;
 				}
 				if (t >= SONG_CHANNEL_COUNT || row >= SONG_ROW_COUNT || !p->TrackExists(t)) continue ;
