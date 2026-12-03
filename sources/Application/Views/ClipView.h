@@ -217,6 +217,7 @@ class ClipView : public View {
     void surfTargets(std::vector<Note> &notes, std::vector<int> &idx, bool allIfNone);
     void repick(std::vector<Note> &notes, std::vector<int> &idx);   // la marca se va con las notas
     int lastSurfOp_;
+    bool surfNoCursor_;   // el círculo del Mikro: sin cursor ni marcas (lo que se edite va a todo el clip)
     unsigned long lastSurfT_;
 };
 

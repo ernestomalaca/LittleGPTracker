@@ -1631,7 +1631,7 @@ static bool mkEditButton(int b, bool down, unsigned long now) {
 		mkModUsed[B_ENCPRESS] = false ;
 		if (mkEditConfirm) { mkEditConfirm = false ; mkModUsed[B_ENCPRESS] = true ; mkEditDo(ClipView::SO_DELPAGE, 0) ; }
 		return true ;
-	case B_MASCHINE: mkEditGrab = false ; mkEditDo(ClipView::SO_UNMARK, 0) ; return true ;   // el círculo: sin marcas (y suelta)
+	case B_MASCHINE: mkEditGrab = false ; mkEditDo(ClipView::SO_UNMARK, 0) ; say("Nada seleccionado") ; return true ;   // el círculo: sin marcas ni cursor (y suelta)
 	case B_LOCK: return true ;
 	case B_VOLUME: case B_NOTEREPEAT: case B_GROUP: mkModUsed[b] = false ; return true ;   // (se sostienen con la perilla)
 	default: return false ;
@@ -1645,7 +1645,6 @@ static void mkButton(int b, bool down) {
 	if (b < 0 || b >= B_COUNT) return ;
 	mkDown[b] = down ;
 	int c = mkTrack() ;
-	if (down && mkMode == M_EDIT) Trace::Log("MIKRO", "PATTERN: botón %d", b) ;
 	if (mkMode == M_EDIT && mkEditButton(b, down, now)) return ;
 	if (!down) {   // soltar
 		if (b == B_PADMODE && mkPeek) {   // Pasos: si elegiste un pad, regresa a sus pasos; un toque solo: a Kit
@@ -2561,6 +2560,7 @@ static void mkScreenDraw() {
 		if (cnt > 0) { snprintf(b, sizeof(b), "%d NOTA%s", cnt, cnt == 1 ? "" : "S") ; break ; }
 		int pg = H->SurfClip(ClipView::SO_PAGE_NOW, 0), pgs = H->SurfClip(ClipView::SO_PAGES, 0) ;
 		int pitch = H->SurfClip(ClipView::SO_CURPITCH, 0) ;
+		if (pitch == -2) { snprintf(b, sizeof(b), "NADA SEL") ; break ; }   // (el círculo: lo que edites va a todo el clip)
 		std::string nm ;
 		if (pitch >= 0) {
 			SampleInstrument *kit = mkKit(c) ;

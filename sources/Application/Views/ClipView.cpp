@@ -48,6 +48,7 @@ ClipView::ClipView(GUIWindow &w, ViewData *viewData) : View(w, viewData) {
     topPitch_ = 71;
     lastSurfOp_ = -1;
     lastSurfT_ = 0;
+    surfNoCursor_ = false;
     lastLen_ = 1;
     lastVel_ = 100;
     aUsed_ = xUsed_ = bUsed_ = false;
@@ -1278,6 +1279,7 @@ void ClipView::applyKitFocus() {
 
 void ClipView::ProcessButtonMask(unsigned short mask, bool pressed) {
     unsigned short v = View::pressedButton_;
+    if (pressed) surfNoCursor_ = false;   // (la cruceta: el cursor regresa)
     if (pressed && v != EPBM_SELECT) selTapC_ = false;   // Select con otro botón no es un toque
     // Select + L deshace, Select + R rehace
     if (pressed && (mask & EPBM_SELECT) && (v == EPBM_L || v == EPBM_R)) {
@@ -1783,7 +1785,7 @@ void ClipView::DrawView() {
             if (n.rat > 1) FillRect(x, y, w, RH - 2, Mix(bg, fg, GridPct(8)), 3);
             FrameRect(x, y, w, RH - 2, c, 3, 2);
         } else if (n.start >= p0) FillRect(x, y, 3, RH - 2, Mix(c, fg, 40), 1);   // dónde empieza
-        if ((int)i == cur) FrameRect(x - 1, y - 1, w + 2, RH, fg, 3, 2);
+        if ((int)i == cur && !surfNoCursor_) FrameRect(x - 1, y - 1, w + 2, RH, fg, 3, 2);
     }
 
     // trk2als: la silueta de lo que se capturaría ahora (como en Note): solo
@@ -1827,7 +1829,7 @@ void ClipView::DrawView() {
     }
 
     // el cursor: una nota fantasma
-    if (!pasting_ && (cur < 0 || notes[cur].pitch != cursorPitch_) && rowOf(cursorPitch_) >= 0) {
+    if (!pasting_ && !surfNoCursor_ && (cur < 0 || notes[cur].pitch != cursorPitch_) && rowOf(cursorPitch_) >= 0) {
         int r = rowOf(cursorPitch_);
         int x = GRID_X + (cursorStep_ - p0) * STEP_W + 1, y = GRID_Y + r * RH + 1;
         FillRect(x, y, STEP_W - 2, RH - 2, Mix(bg, fg, 30), 3);
@@ -2908,6 +2910,7 @@ void ClipView::surfTargets(std::vector<Note> &notes, std::vector<int> &idx, bool
         for (size_t i = 0; i < notes.size(); i++) idx.push_back(int(i));
         return;
     }
+    if (surfNoCursor_) return;   // (nada seleccionado)
     int i = noteStarting(notes, cursorStep_, cursorPitch_);
     if (i < 0) i = noteAt(notes, cursorStep_, cursorPitch_);
     if (i >= 0) idx.push_back(i);
@@ -2920,6 +2923,7 @@ void ClipView::repick(std::vector<Note> &notes, std::vector<int> &idx) {
 }
 
 int ClipView::Surface(int op, int arg) {
+    if (op == SO_NEXT || op == SO_NEXTMARK || op == SO_MARK) surfNoCursor_ = false;   // al moverte, el cursor regresa
     if (op >= SO_COUNT || op == SO_NEXT || op == SO_NEXTMARK || op == SO_MARK || op == SO_UNMARK || op == SO_PAGE || op == SO_GOPAGE) {
         int r = surfaceOp(op, arg);   // (navegar y consultar: sin historia)
         isDirty_ = true;
@@ -2974,6 +2978,7 @@ int ClipView::surfaceOp(int op, int arg) {
     switch (op) {
     case SO_COUNT: return int(picks_.size());
     case SO_CURPITCH: {
+        if (surfNoCursor_) return -2;   // nada seleccionado
         readNotes(notes);
         return noteStarting(notes, cursorStep_, cursorPitch_) >= 0 ? cursorPitch_ : -1;
     }
@@ -3026,7 +3031,7 @@ int ClipView::surfaceOp(int op, int arg) {
         picks_.push_back(std::make_pair(notes[i].start, notes[i].pitch));
         return int(picks_.size());
     }
-    case SO_UNMARK: picks_.clear(); marking_ = false; return 0;
+    case SO_UNMARK: picks_.clear(); marking_ = false; surfNoCursor_ = true; message("Nada seleccionado"); return 0;
     case SO_PAGE: {   // de compás en compás
         if (n <= 0) return 0;
         int p = cursorStep_ / 16 + arg;
