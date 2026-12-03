@@ -1890,7 +1890,15 @@ static void mkButton(int b, bool down) {
 		say(mkFollow ? "La pantalla sigue al Mikro" : "La pantalla ya no sigue al Mikro") ;
 		if (mkFollow) mkShowScreen() ;
 		break ;
-	case B_NOTES: H->SurfCapture() ; break ;
+	case B_NOTES:
+		if (mkDown[B_SHIFT]) {   // Shift + NOTES: olvidar lo tocado (la captura empieza de nuevo)
+			mkModUsed[B_SHIFT] = true ;
+			say(MidiCapture::Forget(c) ? "Captura borrada" : "No había nada que capturar") ;
+			if (H) H->SurfDirty() ;
+			break ;
+		}
+		H->SurfCapture() ;
+		break ;
 	case B_PERFORM: mkShowView(VT_SONG) ; break ;
 	case B_PLUGIN: {
 		int owner = p->GetTrackInstrument(c) ;
