@@ -726,6 +726,7 @@ static int mkLayout() {
 	if (mkMode == M_SCENES) return L_SCENES ;
 	if (mkMode == M_MIXER) return L_MIXER ;
 	if (mkMode == M_STEP) return L_STEP ;   // (en Pasos los pads siguen siendo los pasos: MUTE + paso lo desactiva)
+	if (mkMode == M_KEYS) return L_KEYS ;   // (en Teclado tampoco: sin las cajitas de las pistas)
 	if (ms || mkDown[B_STOP]) return L_TRACKS ;
 	switch (mkMode) {
 	case M_CLIPS: return L_CLIPS ;
@@ -1549,6 +1550,7 @@ static void mkPadDown(int idx, int val) {
 		break ;
 	}
 	case L_KEYS: {
+		if (mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] || mkDown[B_STOP]) break ;   // (con un modificador, los pads no suenan)
 		I_Instrument *in = mkMel(c) ;
 		if (!in) { in = mkKit(c) ; if (!in) { say("Esta pista no tiene instrumento MIDI") ; break ; } }
 		int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
@@ -1766,6 +1768,7 @@ static void mkButton(int b, bool down) {
 			switch (b) {
 			// MUTE y SOLO solos no hacen nada: van con una cabecera o un pad
 			case B_SELECT:
+				if (mkMode == M_STEP) break ;   // (en Pasos, SELECT no arma la pista)
 				H->SurfArm(c) ;
 				say(H->SurfArmed(c) ? "Rec arm: %s" : "Desarmada: %s", nm) ;
 				break ;
