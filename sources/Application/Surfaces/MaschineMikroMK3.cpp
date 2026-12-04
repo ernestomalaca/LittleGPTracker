@@ -477,15 +477,30 @@ static bool mkLedValid = false ;
 static unsigned char mkScr[512], mkScrSent[512] ;
 static bool mkScrValid = false ;
 
+// "CORTO|largo": la pantallita del Mikro (8 letras) dice lo corto y la de
+// Chancho lo largo. Los dos se arman con los mismos datos desde el primero:
+// lo corto usa los primeros (%.0s se salta un texto). Sin '|', los dos
+// iguales; con lo largo vacío ("CORTO|"), Chancho no dice nada
 static void say(const char *fmt, ...) {
-	char b[96] ;
+	char s[96], b[160] ;
+	const char *bar = strchr(fmt, '|') ;
 	va_list ap ;
 	va_start(ap, fmt) ;
-	vsnprintf(b, sizeof(b), fmt, ap) ;
+	if (bar) {
+		std::string sf(fmt, bar - fmt) ;
+		va_list aq ;
+		va_copy(aq, ap) ;
+		vsnprintf(s, sizeof(s), sf.c_str(), aq) ;
+		va_end(aq) ;
+		vsnprintf(b, sizeof(b), bar + 1, ap) ;
+	} else {
+		vsnprintf(b, sizeof(b), fmt, ap) ;
+		snprintf(s, sizeof(s), "%s", b) ;
+	}
 	va_end(ap) ;
-	mkMsg = b ;
+	mkMsg = s ;
 	mkMsgT = System::GetInstance()->GetClock() ;
-	if (H) H->SurfSay(b) ;
+	if (H && b[0]) H->SurfSay(b) ;
 }
 
 static Project *P() { return VD ? VD->project_ : 0 ; }
@@ -653,7 +668,7 @@ static void mkShowScreen() {
 		int c = mkTrack() ;
 		int cell = mkCell(c) ;
 		unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
-		if (id == 0xFF && mkMode == M_EDIT) say("No hay clip: elígelo con SELECT + pad") ;
+		if (id == 0xFF && mkMode == M_EDIT) say("SIN CLIP|No hay clip: elígelo con SELECT + pad") ;
 		// (PATTERN: cualquier clip de notas, aunque la pista no tenga instrumento propio: MIDI afuera, proyectos viejos)
 		bool notes = mkKit(c) || mkMel(c) || (mkMode == M_EDIT && !H->SurfIsAudio(c)) ;
 		if (id != 0xFF && notes) {
@@ -828,7 +843,7 @@ static void mkStepPress(int c, int st) {
 	int pitch = mkStepPitch(c) ;
 	bool mel = mkMel(c) != 0 ;
 	I_Instrument *in = mel ? mkMel(c) : (I_Instrument *)mkKit(c) ;
-	if (!in) { say("Esta pista no tiene instrumento MIDI") ; return ; }
+	if (!in) { say("SIN INST|Esta pista no tiene instrumento MIDI") ; return ; }
 	Clip *clip = mkClip(c) ;
 	if (mkDown[B_SELECT] || mkDown[B_SOLO] || mkDown[B_STOP]) return ;   // (en Pasos no hacen nada con un paso)
 	if (mkDown[B_MUTE]) {   // MUTE + paso: desactivarlo (se queda pero no suena); otra vez, activarlo
@@ -842,7 +857,7 @@ static void mkStepPress(int c, int st) {
 		bool off = clip->notes[ni].off ;
 		MixerService::GetInstance()->Unlock() ;
 		H->SurfHistoryDone() ;
-		say(off ? "Paso %d desactivado" : "Paso %d activado", st % 16 + 1) ;
+		say(off ? "P%d OFF|Paso %d desactivado" : "P%d ON|Paso %d activado", st % 16 + 1) ;
 		return ;
 	}
 	if (mkDown[B_ERASE]) {   // Erase + paso: se quita
@@ -855,7 +870,7 @@ static void mkStepPress(int c, int st) {
 		MixerService::GetInstance()->Unlock() ;
 		H->SurfHistoryDone() ;
 		mkModUsed[B_ERASE] = true ;
-		say("Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+		say("BORR P%d|Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
 		return ;
 	}
 	int ni = mkFindNote(clip, st, pitch) ;
@@ -877,7 +892,7 @@ static void mkStepPress(int c, int st) {
 			MixerService::GetInstance()->Unlock() ;
 			H->SurfHistoryDone() ;
 			mkStepMod = true ;
-			say("Largo: %d paso%s", len, len == 1 ? "" : "s") ;
+			say("LARGO %d|Largo: %d paso%s", len, len == 1 ? "" : "s") ;
 			return ;
 		}
 	}
@@ -892,7 +907,7 @@ static void mkStepPress(int c, int st) {
 	if (clip)
 		for (size_t i = 0; i < clip->notes.size(); i++)
 			if (st >= clip->notes[i].start && st < clip->notes[i].start + clip->notes[i].len) busy++ ;
-	if (busy >= VOICE_COUNT) { say("Máximo 4 notas a la vez") ; return ; }
+	if (busy >= VOICE_COUNT) { say("MAX 4|Máximo 4 notas a la vez") ; return ; }
 	H->SurfHistory() ;
 	clip = mkMake(c, st / 16 + 1) ;
 	if (!clip) { H->SurfHistoryDone() ; return ; }
@@ -906,8 +921,8 @@ static void mkStepPress(int c, int st) {
 	clip->notes.insert(clip->notes.begin() + at, n) ;
 	MixerService::GetInstance()->Unlock() ;
 	H->SurfHistoryDone() ;
-	if (mel) say("%s en el paso %d (compás %d)", mkNoteName(pitch).c_str(), st % 16 + 1, st / 16 + 1) ;
-	else say("Golpe en el paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+	if (mel) say("%s P%d|%s en el paso %d (compás %d)", mkNoteName(pitch).c_str(), st % 16 + 1, st / 16 + 1) ;
+	else say("GOLPE %d|Golpe en el paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
 	MkStep h = {st, pitch, false} ;
 	mkHeldSt.push_back(h) ;
 	if (mkHeldSt.size() == 1) mkStepMod = false ;
@@ -934,7 +949,7 @@ static void mkStepRelease(int c, int st) {
 				clip->notes.erase(clip->notes.begin() + ni) ;
 				MixerService::GetInstance()->Unlock() ;
 				H->SurfHistoryDone() ;
-				say("Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+				say("BORR P%d|Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
 			}
 		}
 		break ;
@@ -974,7 +989,7 @@ static void mkSetVel(int vel, bool relative) {
 	MixerService::GetInstance()->Unlock() ;
 	H->SurfHistoryDone() ;
 	mkStepMod = true ;
-	say("Velocity %d", last) ;
+	say("VEL %d|Velocity %d", last) ;
 }
 
 static void mkStepNudge(int d) {   // 1/24 de paso; la elección se va con las notas
@@ -1009,7 +1024,7 @@ static void mkBarPress(int c, int b, int key) {
 	unsigned long now = System::GetInstance()->GetClock() ;
 	Clip *clip = mkClip(c) ;
 	int pages = clip ? clip->pages : 0 ;
-	if (H->SurfIsAudio(c) || !(mkKit(c) || mkMel(c))) { say("Los compases son de los clips MIDI") ; return ; }
+	if (H->SurfIsAudio(c) || !(mkKit(c) || mkMel(c))) { say("ES AUDIO|Los compases son de los clips MIDI") ; return ; }
 	if (mkBarHeld >= 0 && mkBarHeld != b) {   // el rango
 		int a = mkBarHeld < b ? mkBarHeld : b, z = mkBarHeld < b ? b : mkBarHeld ;
 		H->SurfHistory() ;
@@ -1021,7 +1036,7 @@ static void mkBarPress(int c, int b, int key) {
 			MixerService::GetInstance()->Unlock() ;
 			mkPage[c] = a ;
 			if (mkMode == M_EDIT) H->SurfClip(ClipView::SO_GOPAGE, a) ;
-			say("Loop: compases %d a %d", a + 1, z + 1) ;
+			say("LOOP %d-%d|Loop: compases %d a %d", a + 1, z + 1) ;
 		}
 		H->SurfHistoryDone() ;
 		return ;
@@ -1034,7 +1049,7 @@ static void mkBarPress(int c, int b, int key) {
 	H->SurfHistory() ;
 	if (b >= pages) {
 		clip = mkMake(c, b + 1) ;
-		if (clip) say("El clip ahora mide %d compases", b + 1) ;
+		if (clip) say("MIDE %d|El clip ahora mide %d compases", b + 1) ;
 	}
 	if (clip) {
 		MixerService::GetInstance()->Lock() ;
@@ -1042,7 +1057,7 @@ static void mkBarPress(int c, int b, int key) {
 		clip->loopStart = only ? -1 : b ;
 		clip->loopEnd = only ? -1 : b ;
 		MixerService::GetInstance()->Unlock() ;
-		if (b < pages) say(only ? "Sin candado: suena todo el clip" : "Candado: compás %d", b + 1) ;
+		if (b < pages) say(only ? "SIN LOCK|Sin candado: suena todo el clip" : "LOCK %d|Candado: compás %d", b + 1) ;
 	}
 	H->SurfHistoryDone() ;
 	mkPage[c] = b ;
@@ -1057,20 +1072,21 @@ static void mkShiftPad(int n) {   // n: 1..16, el 1 abajo a la izquierda
 	int c = mkTrack() ;
 	if (n == 1 || n == 2) {
 		mkHeldSt.clear() ;
-		if (!H->SurfUndo(n == 2)) say(n == 2 ? "Nada que rehacer" : "Nada que deshacer") ;
+		if (!H->SurfUndo(n == 2)) say(n == 2 ? "NADA|Nada que rehacer" : "NADA|Nada que deshacer") ;
+		else say(n == 2 ? "REHACER|" : "DESHACER|") ;
 		return ;
 	}
 	if (n == 10 && mkHeldSt.empty() && mkMode == M_CLIPS) {   // en Clips: el clip
 		int cell = mkCell(c) ;
 		unsigned char d = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
-		if (d == 0xFF) { say("No hay clip") ; return ; }
+		if (d == 0xFF) { say("SIN CLIP|No hay clip") ; return ; }
 		bool off = H->SurfToggleCellOff(c, cell / SONG_CHANNEL_COUNT) ;
-		say(off ? "Clip %s desactivado (no suena)" : "Clip %s activado", H->SurfClipLabel(c, d).c_str()) ;
+		say(off ? "%s OFF|Clip %s desactivado (no suena)" : "%s ON|Clip %s activado", H->SurfClipLabel(c, d).c_str()) ;
 		return ;
 	}
 	Clip *clip = mkClip(c) ;
 	if (n == 12) {   // pegar
-		if (!mkCopied) { say("Nada que pegar") ; return ; }
+		if (!mkCopied) { say("NADA|Nada que pegar") ; return ; }
 		H->SurfHistory() ;
 		int maxEnd = 0 ;
 		for (size_t i = 0; i < mkCopy.size(); i++) if (mkCopy[i].start + 1 > maxEnd) maxEnd = mkCopy[i].start + 1 ;
@@ -1087,18 +1103,18 @@ static void mkShiftPad(int n) {   // n: 1..16, el 1 abajo a la izquierda
 		}
 		MixerService::GetInstance()->Unlock() ;
 		H->SurfHistoryDone() ;
-		say("Pegadas %d notas", added) ;
+		say("PEGA %d|Pegadas %d notas", added) ;
 		return ;
 	}
 	std::vector<int> t = mkTargets(clip) ;
-	if (t.empty()) { say("No hay notas") ; return ; }
+	if (t.empty()) { say("0 NOTAS|No hay notas") ; return ; }
 	const char *what = mkHeldSt.empty() ? "todo el clip" : "lo sostenido" ;
 	if (n == 11) {   // copiar
 		mkCopy.clear() ;
 		for (size_t k = 0; k < t.size(); k++) mkCopy.push_back(clip->notes[t[k]]) ;
 		mkCopied = true ;
 		mkStepMod = true ;
-		say("Copiadas %d notas (%s)", int(t.size()), what) ;
+		say("COPIA %d|Copiadas %d notas (%s)", int(t.size()), what) ;
 		return ;
 	}
 	H->SurfHistory() ;
@@ -1155,8 +1171,8 @@ static void mkShiftPad(int n) {   // n: 1..16, el 1 abajo a la izquierda
 	MixerService::GetInstance()->Unlock() ;
 	H->SurfHistoryDone() ;
 	mkStepMod = true ;
-	if (m) say("%s (%s)", m, what) ;
-	else say("Shift + pad %d: libre", n) ;
+	if (m) say("%s|%s (%s)", m, what) ;
+	else say("LIBRE|Shift + pad %d: libre", n) ;
 }
 
 /************************************************************
@@ -1170,7 +1186,7 @@ static void mkTracksPad(int t) {
 		if (mkDown[B_SHIFT]) {   // Shift + pad vacío: pista nueva (Chancho abre el navegador de sonidos)
 			mkShowView(VT_SONG) ;
 			H->SurfNewTrack() ;
-			say("Pista nueva: elige su sonido en la pantalla") ;
+			say("NUEVA|Pista nueva: elige su sonido en la pantalla") ;
 		}
 		return ;
 	}
@@ -1179,32 +1195,32 @@ static void mkTracksPad(int t) {
 		mkModUsed[B_ERASE] = true ;
 		mkShowView(VT_SONG) ;
 		H->SurfAskDeleteTrack(t) ;
-		say("¿Borrar %s? Confirma en la pantalla", nm) ;
+		say("BORRAR?|¿Borrar %s? Confirma en la pantalla", nm) ;
 		return ;
 	}
 	if (mkDown[B_DUPLICATE]) {
 		mkModUsed[B_DUPLICATE] = true ;
-		say("Duplicar una pista: todavía no") ;
+		say("AUN NO|Duplicar una pista: todavía no") ;
 		return ;
 	}
 	if (mkDown[B_MUTE]) {
 		UIController::GetInstance()->ToggleMute(t, t) ;
-		say(player->IsChannelMuted(t) ? "Mute: %s" : "Suena: %s", nm) ;
+		say(player->IsChannelMuted(t) ? "MUTE %s|Mute: %s" : "SUENA %s|Suena: %s", nm) ;
 	} else if (mkDown[B_SOLO]) {
 		H->SurfSolo(t) ;
-		say(H->SurfSoloed(t) ? "Solo: %s" : "Solo quitado", nm) ;
+		say(H->SurfSoloed(t) ? "SOLO %s|Solo: %s" : "SIN SOLO|Solo quitado", nm) ;
 	} else if (mkDown[B_SELECT]) {
 		H->SurfArm(t) ;
-		say(H->SurfArmed(t) ? "Rec arm: %s" : "Desarmada: %s", nm) ;
+		say(H->SurfArmed(t) ? "ARM %s|Rec arm: %s" : "DESARM %s|Desarmada: %s", nm) ;
 	} else if (mkDown[B_STOP]) {
 		player->StopTrack(t) ;
-		say("Stop: %s", nm) ;
+		say("STOP %s|Stop: %s", nm) ;
 	} else {
 		H->SurfSetCursor(t, mkCurRow()) ;
 		H->SurfShowCursor(false) ;
 		if (mkFocusCell % SONG_CHANNEL_COUNT != t) mkFocusCell = -1 ;
 		mkHeldSt.clear() ;
-		say("Pista %d: %s", t + 1, nm) ;
+		say("%d %s|Pista %d: %s", t + 1, nm) ;
 	}
 	for (int b = B_SELECT; b <= B_MUTE; b++) if (mkDown[b]) mkModUsed[b] = true ;
 	if (mkDown[B_STOP]) mkModUsed[B_STOP] = true ;
@@ -1222,27 +1238,27 @@ static void mkClipsPad(int c, int row) {
 		mkFocusCell = ci ;
 		H->SurfSetCursor(c, row) ;
 		H->SurfShowCursor(true) ;   // elegir un clip con el Mikro sí mueve (y muestra) el cursor
-		if (d == 0xFF) say("Elegida la celda vacía (Pasos crea ahí el clip)") ;
-		else say("Elegido el clip %s", H->SurfClipLabel(c, d).c_str()) ;
+		if (d == 0xFF) say("VACIA|Elegida la celda vacía (Pasos crea ahí el clip)") ;
+		else say("CLIP %s|Elegido el clip %s", H->SurfClipLabel(c, d).c_str()) ;
 		return ;
 	}
 	if (mkDown[B_STOP]) {
 		mkModUsed[B_STOP] = true ;
 		player->StopTrack(c) ;
-		say("Stop: %s", p->GetTrackName(c)) ;
+		say("STOP %s|Stop: %s", p->GetTrackName(c)) ;
 		return ;
 	}
 	if (mkDown[B_MUTE]) {   // MUTE + clip: desactivarlo (no suena) u otra vez activarlo
 		mkModUsed[B_MUTE] = true ;
 		if (d == 0xFF) return ;
 		bool off = H->SurfToggleCellOff(c, row) ;
-		say(off ? "Clip %s desactivado" : "Clip %s activado", H->SurfClipLabel(c, d).c_str()) ;
+		say(off ? "%s OFF|Clip %s desactivado" : "%s ON|Clip %s activado", H->SurfClipLabel(c, d).c_str()) ;
 		return ;
 	}
 	if (mkDown[B_SOLO]) {   // SOLO + clip: solo de su pista
 		mkModUsed[B_SOLO] = true ;
 		H->SurfSolo(c) ;
-		say(H->SurfSoloed(c) ? "Solo: %s" : "Solo quitado", p->GetTrackName(c)) ;
+		say(H->SurfSoloed(c) ? "SOLO %s|Solo: %s" : "SIN SOLO|Solo quitado", p->GetTrackName(c)) ;
 		return ;
 	}
 	if (mkDown[B_ERASE]) {   // cortar (queda para pegar con Duplicate)
@@ -1252,7 +1268,7 @@ static void mkClipsPad(int c, int row) {
 		H->SurfCut(c, row) ;
 		if (mkFocusCell == ci) mkFocusCell = -1 ;
 		H->SurfHistoryDone() ;
-		say("Clip cortado (Duplicate + celda: pegarlo)") ;
+		say("CORTADO|Clip cortado (Duplicate + celda: pegarlo)") ;
 		return ;
 	}
 	if (mkDown[B_DUPLICATE]) {   // origen y destino; sin origen: pegar lo cortado
@@ -1260,7 +1276,7 @@ static void mkClipsPad(int c, int row) {
 		if (mkDupSrc < 0 && d != 0xFF) {
 			mkDupSrc = ci ;
 			mkFocusCell = ci ;
-			say("Toca dónde duplicarlo") ;
+			say("DONDE?|Toca dónde duplicarlo") ;
 			return ;
 		}
 		if (mkDupSrc == ci) return ;
@@ -1269,8 +1285,8 @@ static void mkClipsPad(int c, int row) {
 		int skipped = 0 ;
 		int n = H->SurfPaste(c, row, mkDupSrc, skipped) ;
 		if (n > 0) mkFocusCell = ci ;
-		if (n == 0) say(skipped ? "No cabe ahí (audio y MIDI no se mezclan)" : "Nada que pegar") ;
-		else say(mkDupSrc >= 0 ? "Clip duplicado" : "Clip pegado") ;
+		if (n == 0) say(skipped ? "NO CABE|No cabe ahí (audio y MIDI no se mezclan)" : "NADA|Nada que pegar") ;
+		else say(mkDupSrc >= 0 ? "LISTO|Clip duplicado" : "PEGADO|Clip pegado") ;
 		H->SurfHistoryDone() ;
 		return ;
 	}
@@ -1287,11 +1303,11 @@ static void mkClipsPad(int c, int row) {
 		player->LaunchClip(c, row) ;
 		mkFocusCell = ci ;
 		const std::string &nm = song->GetClipName(d) ;
-		if (nm.empty()) say("Lanza el clip %s en %s", H->SurfClipLabel(c, d).c_str(), p->GetTrackName(c)) ;
-		else say("Lanza %s en %s", nm.c_str(), p->GetTrackName(c)) ;
+		if (nm.empty()) say("LANZA %s|Lanza el clip %s en %s", H->SurfClipLabel(c, d).c_str(), p->GetTrackName(c)) ;
+		else say("%s|Lanza %s en %s", nm.c_str(), p->GetTrackName(c)) ;
 	} else if (!song->noStop_[ci]) {
 		player->StopTrack(c, row) ;
-		say("Stop: %s", p->GetTrackName(c)) ;
+		say("STOP %s|Stop: %s", p->GetTrackName(c)) ;
 	}
 }
 
@@ -1315,8 +1331,8 @@ static void mkVolStep(int c, int d) {   // el volumen de una pista, de a 1 dB
 	if (db > 0) db = 0 ;
 	int nv = db <= -60.0f ? 0 : int(255.0f * powf(10.0f, db / 20.0f) + 0.5f) ;
 	m->SetChannelVolume(c, nv) ;
-	if (nv == 0) say("Volumen %s: apagado", p->GetTrackName(c)) ;
-	else say("Volumen %s: %d dB", p->GetTrackName(c), int(floorf(db + 0.5f))) ;
+	if (nv == 0) say("%.0sVOL OFF|Volumen %s: apagado", p->GetTrackName(c)) ;
+	else say("%.0s%d DB|Volumen %s: %d dB", p->GetTrackName(c), int(floorf(db + 0.5f))) ;
 }
 
 static void mkBig(const char *a, const std::string &b, int ms) {
@@ -1413,7 +1429,7 @@ static const int mkEditOp[17][2] = {
 static int mkEditDo(int op, int arg) {   // -1: Chancho no está mostrando el clip
 	int r = H->SurfClip(op, arg) ;
 	if (r < 0) { mkShowScreen() ; r = H->SurfClip(op, arg) ; }
-	if (r < 0) say("No hay clip: elígelo con SELECT + pad") ;
+	if (r < 0) say("SIN CLIP|No hay clip: elígelo con SELECT + pad") ;
 	return r ;
 }
 
@@ -1448,7 +1464,7 @@ static void mkPadDown(int idx, int val) {
 			MixerService::GetInstance()->Unlock() ;
 			H->SurfHistoryDone() ;
 			if (mkFocusCell >= 0 && mkFocusCell / SONG_CHANNEL_COUNT == row) mkFocusCell = -1 ;
-			say("Fila %02X borrada", row) ;
+			say("BORR F%02X|Fila %02X borrada", row) ;
 			break ;
 		}
 		if (mkDown[B_DUPLICATE]) {   // a la primera fila vacía de abajo
@@ -1459,18 +1475,18 @@ static void mkPadDown(int idx, int val) {
 				for (int t = 0; t < SONG_CHANNEL_COUNT && empty; t++) empty = song->data_[t + SONG_CHANNEL_COUNT * r] == 0xFF ;
 				if (empty) to = r ;
 			}
-			if (to < 0) { say("No hay fila vacía abajo") ; break ; }
+			if (to < 0) { say("NO CABE|No hay fila vacía abajo") ; break ; }
 			H->SurfHistory() ;
 			int n = 0, skipped = 0 ;
 			for (int t = 0; t < SONG_CHANNEL_COUNT; t++)
 				if (song->data_[t + SONG_CHANNEL_COUNT * row] != 0xFF) n += H->SurfPaste(t, to, t + SONG_CHANNEL_COUNT * row, skipped) ;
 			H->SurfHistoryDone() ;
-			if (n == 0) say("La fila %02X está vacía", row) ;
-			else say("Fila %02X duplicada en la %02X", row, to) ;
+			if (n == 0) say("VACIA|La fila %02X está vacía", row) ;
+			else say("F%02X>F%02X|Fila %02X duplicada en la %02X", row, to) ;
 			break ;
 		}
 		H->SurfLaunchScene(row) ;
-		say("Escena %02X", row) ;
+		say("ESC %02X|Escena %02X", row) ;
 		break ;
 	}
 	case L_MIXER: {
@@ -1480,13 +1496,13 @@ static void mkPadDown(int idx, int val) {
 		int l = 4 - r ;
 		if (l == 1 && mkLevel(t) == 1) l = 0 ;   // el de abajo otra vez: apagado
 		Mixer::GetInstance()->SetChannelVolume(t, l <= 0 ? 0 : l >= 4 ? 255 : int(255.0f * powf(10.0f, mkDb[l] / 20.0f) + 0.5f)) ;
-		if (l == 0) say("Volumen %s: apagado", p->GetTrackName(t)) ;
-		else say("Volumen %s: %d dB", p->GetTrackName(t), int(mkDb[l])) ;
+		if (l == 0) say("%.0sVOL OFF|Volumen %s: apagado", p->GetTrackName(t)) ;
+		else say("%.0s%d DB|Volumen %s: %d dB", p->GetTrackName(t), int(mkDb[l])) ;
 		break ;
 	}
 	case L_KIT: {
 		SampleInstrument *kit = mkKit(c) ;
-		if (!kit) { say("Esta pista no tiene kit (Teclado: KEYBOARD)") ; break ; }
+		if (!kit) { say("SIN KIT|Esta pista no tiene kit (Teclado: KEYBOARD)") ; break ; }
 		if (mkPeek) {   // desde Pasos: este pad es el que se secuencia (sin sonar); al soltar PAD MODE, sus pasos
 			mkPeekUsed = true ;
 			mkPad[c] = n - 1 ;
@@ -1507,7 +1523,7 @@ static void mkPadDown(int idx, int val) {
 			kit->SetPad(note, pp) ;
 			MixerService::GetInstance()->Unlock() ;
 			H->SurfHistoryDone() ;
-			say(pp.choke ? "%s: grupo %d" : "%s: sin choke", pn.c_str(), mkChokeGrp) ;
+			say(pp.choke ? "%.0sGRUPO %d|%s: grupo %d" : "NO CHOKE|%s: sin choke", pn.c_str(), mkChokeGrp) ;
 			break ;
 		}
 		if (mkDown[B_MUTE]) {
@@ -1519,14 +1535,14 @@ static void mkPadDown(int idx, int val) {
 			kit->SetPad(note, pp) ;
 			H->SurfHistoryDone() ;
 			mkPad[c] = pd ;
-			say(pp.mute ? "Pad %d silenciado: %s" : "Pad %d con sonido: %s", pd + 1, pn.c_str()) ;
+			say(pp.mute ? "P%d OFF|Pad %d silenciado: %s" : "P%d ON|Pad %d con sonido: %s", pd + 1, pn.c_str()) ;
 			break ;
 		}
 		if (mkDown[B_SOLO]) {   // solo de ese pad (otra vez: se quita); no se guarda
 			mkModUsed[B_SOLO] = true ;
 			kit->kitSolo_ = kit->kitSolo_ == note ? -1 : note ;
 			mkPad[c] = pd ;
-			say(kit->kitSolo_ >= 0 ? "Solo del pad %d: %s" : "Solo quitado", pd + 1, pn.c_str()) ;
+			say(kit->kitSolo_ >= 0 ? "SOLO P%d|Solo del pad %d: %s" : "SIN SOLO|Solo quitado", pd + 1, pn.c_str()) ;
 			break ;
 		}
 		if (mkDown[B_ERASE]) {   // sus notas fuera del clip
@@ -1540,21 +1556,21 @@ static void mkPadDown(int idx, int val) {
 				if (clip->notes[i].pitch == note) { clip->notes.erase(clip->notes.begin() + i) ; gone++ ; }
 			MixerService::GetInstance()->Unlock() ;
 			H->SurfHistoryDone() ;
-			say("Borradas %d notas de %s", gone, pn.c_str()) ;
+			say("BORRA %d|Borradas %d notas de %s", gone, pn.c_str()) ;
 			break ;
 		}
 		if (mkEd && mkPad[c] != pd) { mkPad[c] = pd ; mkPadNameFlash(c) ; }
 		mkPad[c] = pd ;
 		mkHeldSt.clear() ;
 		mkScreenFocus(c) ;
-		if (mkDown[B_SELECT]) { mkModUsed[B_SELECT] = true ; say("Elegido el pad %d: %s", pd + 1, pn.c_str()) ; break ; }
+		if (mkDown[B_SELECT]) { mkModUsed[B_SELECT] = true ; say("PAD %d|Elegido el pad %d: %s", pd + 1, pn.c_str()) ; break ; }
 		mkSoundOn(idx, c, kit, note, mkVelOf(val)) ;   // (sin aviso: el Mikro ya muestra el pad)
 		break ;
 	}
 	case L_KEYS: {
 		if (mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_SELECT] || mkDown[B_STOP]) break ;   // (con un modificador, los pads no suenan)
 		I_Instrument *in = mkMel(c) ;
-		if (!in) { in = mkKit(c) ; if (!in) { say("Esta pista no tiene instrumento MIDI") ; break ; } }
+		if (!in) { in = mkKit(c) ; if (!in) { say("SIN INST|Esta pista no tiene instrumento MIDI") ; break ; } }
 		int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
 		if (pitch < 0) break ;
 		if (!mkKit(c)) mkNote[c] = pitch ;
@@ -1562,7 +1578,7 @@ static void mkPadDown(int idx, int val) {
 		break ;
 	}
 	case L_STEP: {
-		if (!mkKit(c) && !mkMel(c)) { say("Esta pista no tiene instrumento MIDI") ; break ; }
+		if (!mkKit(c) && !mkMel(c)) { say("SIN INST|Esta pista no tiene instrumento MIDI") ; break ; }
 		Clip *clip = mkClip(c) ;
 		int pages = clip ? clip->pages : 1 ;
 		if (mkPage[c] >= (pages > 0 ? pages : 1)) mkPage[c] = 0 ;
@@ -1616,9 +1632,9 @@ static bool mkModeOk(int k, int c) {
 static void mkDouble(int c) {
 	unsigned char id ;
 	Clip *clip = mkClip(c, &id) ;
-	if (!clip) { say(H->SurfIsAudio(c) ? "Doblar: solo clips MIDI" : "No hay clip") ; return ; }
+	if (!clip) { say(H->SurfIsAudio(c) ? "ES AUDIO|Doblar: solo clips MIDI" : "SIN CLIP|No hay clip") ; return ; }
 	int pages = clip->pages > 0 ? clip->pages : 1 ;
-	if (pages * 2 > CLIP_MAX_PAGES) { say("Ya no cabe: máximo %d compases", CLIP_MAX_PAGES) ; return ; }
+	if (pages * 2 > CLIP_MAX_PAGES) { say("MAX %d|Ya no cabe: máximo %d compases", CLIP_MAX_PAGES) ; return ; }
 	H->SurfHistory() ;
 	MixerService::GetInstance()->Lock() ;
 	int steps = pages * CLIP_STEPS_PER_PAGE ;
@@ -1638,7 +1654,7 @@ static void mkDouble(int c) {
 	clip->pages = pages * 2 ;
 	MixerService::GetInstance()->Unlock() ;
 	H->SurfHistoryDone() ;
-	say("Clip doblado: %d compases", pages * 2) ;
+	say("MIDE %d|Clip doblado: %d compases", pages * 2) ;
 }
 
 static void mkTransportPlay(bool restart) {
@@ -1648,11 +1664,11 @@ static void mkTransportPlay(bool restart) {
 	unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
 	int row = cell >= 0 ? cell / SONG_CHANNEL_COUNT : 0 ;
 	if (player->IsRunning()) {
-		if (!restart) { say("Ya suena (Shift + Play o Restart: desde el inicio)") ; return ; }
+		if (!restart) { say("YA SUENA|Ya suena (Shift + Play o Restart: desde el inicio)") ; return ; }
 		player->Transport() ;   // se detiene y vuelve a arrancar: los clips desde su inicio
 	}
 	player->TransportWith(id != 0xFF ? c : -1, row) ;
-	say(restart ? "Play desde el inicio" : "Play") ;
+	say(restart ? "INICIO|Play desde el inicio" : "Play") ;
 }
 
 // PATTERN: los botones que ahí hacen otra cosa (true: ya se atendió)
@@ -1666,9 +1682,9 @@ static bool mkEditButton(int b, bool down, unsigned long now) {
 			if (!mkEditGrab) {
 				int cnt = mkEditDo(ClipView::SO_COUNT, 0) ;
 				if (cnt < 0) return true ;
-				if (cnt == 0 && H->SurfClip(ClipView::SO_CURPITCH, 0) < 0) { say("No hay nota aquí") ; return true ; }
+				if (cnt == 0 && H->SurfClip(ClipView::SO_CURPITCH, 0) < 0) { say("SIN NOTA|No hay nota aquí") ; return true ; }
 				mkEditGrab = true ;
-				say(cnt > 1 ? "Enganchadas: gira para moverlas" : "Enganchada: gira para moverla") ;
+				say(cnt > 1 ? "GIRA|Enganchadas: gira para moverlas" : "GIRA|Enganchada: gira para moverla") ;
 			} else { mkEditGrab = false ; say("Suelta") ; }
 			return true ;
 		case B_VOLUME: if (!mkModUsed[B_VOLUME]) mkSetMode(M_MIXER) ; return true ;          // VOLUME solo: a la Mixer
@@ -1689,7 +1705,7 @@ static bool mkEditButton(int b, bool down, unsigned long now) {
 		return true ;
 	case B_ERASE:
 		mkModUsed[B_ERASE] = true ;
-		if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; mkEditConfirm = true ; say("Clic de la perilla: borrar el compás") ; }
+		if (mkDown[B_SHIFT]) { mkModUsed[B_SHIFT] = true ; mkEditConfirm = true ; say("CLIC: SI|Clic de la perilla: borrar el compás") ; }
 		else { mkEditGrab = false ; mkEditDo(ClipView::SO_CLEAR, 0) ; }
 		return true ;
 	case B_ENCPRESS:   // (al soltar: engancha; sostenido y girando: marca)
@@ -1699,10 +1715,10 @@ static bool mkEditButton(int b, bool down, unsigned long now) {
 		else if (mkDown[B_SELECT]) {   // SELECT + clic: esta nota entra (o sale) de lo marcado, sin tocar las de en medio
 			mkModUsed[B_ENCPRESS] = mkModUsed[B_SELECT] = true ;
 			int n = mkEditDo(ClipView::SO_MARK, 0) ;
-			if (n >= 0) say(n == 1 ? "1 nota marcada" : "%d notas marcadas", n) ;
+			if (n >= 0) say(n == 1 ? "1 NOTA|1 nota marcada" : "%d NOTAS|%d notas marcadas", n) ;
 		}
 		return true ;
-	case B_MASCHINE: mkEditGrab = false ; mkEditDo(ClipView::SO_UNMARK, 0) ; say("Nada seleccionado") ; return true ;   // el círculo: sin marcas ni cursor (y suelta)
+	case B_MASCHINE: mkEditGrab = false ; mkEditDo(ClipView::SO_UNMARK, 0) ; say("NADA SEL|Nada seleccionado") ; return true ;   // el círculo: sin marcas ni cursor (y suelta)
 	case B_LOCK: return true ;
 	case B_VOLUME: case B_NOTEREPEAT: case B_GROUP: case B_SELECT: mkModUsed[b] = false ; return true ;   // (se sostienen con la perilla)
 	default: return false ;
@@ -1725,7 +1741,7 @@ static void mkButton(int b, bool down) {
 	if (down && b == B_TAP && mkDown[B_SELECT]) {   // SELECT + TAP: la pre-escucha sí / no (en todos lados, como L2)
 		mkModUsed[b] = mkModUsed[B_SELECT] = true ;
 		View::SetAuditionOn(!View::AuditionOn()) ;
-		say(View::AuditionOn() ? "Pre-escucha prendida" : "Pre-escucha apagada") ;
+		say(View::AuditionOn() ? "PRE ON|Pre-escucha prendida" : "PRE OFF|Pre-escucha apagada") ;
 		return ;
 	}
 	if (mkHeaders && !H->SurfHeaders(4)) mkHeaders = false ;
@@ -1772,34 +1788,34 @@ static void mkButton(int b, bool down) {
 			case B_SELECT:
 				if (mkMode == M_STEP) break ;   // (en Pasos, SELECT no arma la pista)
 				H->SurfArm(c) ;
-				say(H->SurfArmed(c) ? "Rec arm: %s" : "Desarmada: %s", nm) ;
+				say(H->SurfArmed(c) ? "ARM %s|Rec arm: %s" : "DESARM %s|Desarmada: %s", nm) ;
 				break ;
 			case B_STOP:
 				if (player->IsRunning()) { player->Transport() ; say("Stop") ; }
 				break ;
 			case B_ERASE:      // solo: el clip enfocado fuera (queda para pegar; se deshace)
 			case B_DUPLICATE: {   // solo: el clip enfocado a la siguiente fila vacía de abajo
-				if (mkMode == M_SCENES || mkMode == M_TRACKS || mkMode == M_MIXER) { say(b == B_ERASE ? "ERASE + pad" : "DUPLICATE + pad") ; break ; }
+				if (mkMode == M_SCENES || mkMode == M_TRACKS || mkMode == M_MIXER) { say(b == B_ERASE ? "+ PAD|ERASE + pad" : "+ PAD|DUPLICATE + pad") ; break ; }
 				int cell = mkCell(c) ;
 				unsigned char d = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
-				if (d == 0xFF) { say("No hay clip") ; break ; }
+				if (d == 0xFF) { say("SIN CLIP|No hay clip") ; break ; }
 				int row = cell / SONG_CHANNEL_COUNT ;
 				if (b == B_ERASE) {
 					H->SurfHistory() ;
 					H->SurfCut(c, row) ;
 					H->SurfHistoryDone() ;
 					mkFocusCell = -1 ;
-					say("Clip borrado (Shift + 1: deshacer)") ;
+					say("BORRADO|Clip borrado (Shift + izquierda: deshacer)") ;
 					break ;
 				}
 				int to = -1 ;
 				for (int r = row + 1; r < SONG_ROW_COUNT && to < 0; r++) if (VD->song_->data_[c + SONG_CHANNEL_COUNT * r] == 0xFF) to = r ;
-				if (to < 0) { say("No hay lugar abajo") ; break ; }
+				if (to < 0) { say("NO CABE|No hay lugar abajo") ; break ; }
 				H->SurfHistory() ;
 				int skipped = 0 ;
 				if (H->SurfPaste(c, to, cell, skipped) > 0) {
 					mkFocusCell = c + SONG_CHANNEL_COUNT * to ;
-					say("Clip duplicado en la fila %02X", to) ;
+					say("EN F%02X|Clip duplicado en la fila %02X", to) ;
 				}
 				H->SurfHistoryDone() ;
 				break ;
@@ -1828,20 +1844,20 @@ static void mkButton(int b, bool down) {
 			return ;
 		}
 		if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
-		if (!mkModeOk(head, c)) { say("No aplica a esta pista") ; return ; }
+		if (!mkModeOk(head, c)) { say("NO APLICA|No aplica a esta pista") ; return ; }
 		if (b == B_PADMODE && mkMode == M_STEP && !mkDown[B_SHIFT] && mkKit(c)) {   // sostener: el kit para elegir el pad (al soltar, regresa)
 			mkPeek = true ;
 			mkPeekUsed = false ;
 			mkPeekT = now ;
 			return ;
 		}
-		if (b == B_CHORDS) { say("CHORDS: todavía no") ; return ; }
+		if (b == B_CHORDS) { say("AUN NO|CHORDS: todavía no") ; return ; }
 		int m2 = mkModeOf(b) ;
 		mkRepPrev = -1 ;
 		mkHold.btn = -1 ;
 		if (m2 == mkMode && m2 == M_KIT && mkDown[B_SHIFT]) {   // Shift + PAD MODE otra vez: colores por nombre
 			mkNameColors = !mkNameColors ;
-			say(mkNameColors ? "Kit: colores por el nombre del pad" : "Kit: el color de la pista") ;
+			say(mkNameColors ? "COL PAD|Kit: colores por el nombre del pad" : "COL PIST|Kit: el color de la pista") ;
 			return ;
 		}
 		mkSetMode(m2) ;
@@ -1855,7 +1871,7 @@ static void mkButton(int b, bool down) {
 		if (m == mkMode) {
 			if (m == M_KIT) {
 				mkNameColors = !mkNameColors ;
-				say(mkNameColors ? "Kit: colores por el nombre del pad" : "Kit: el color de la pista") ;
+				say(mkNameColors ? "COL PAD|Kit: colores por el nombre del pad" : "COL PIST|Kit: el color de la pista") ;
 			}
 			return ;
 		}
@@ -1878,18 +1894,19 @@ static void mkButton(int b, bool down) {
 				if (H->SurfSoloed(t)) H->SurfSolo(t) ;
 				if (p->TrackExists(t) && player->IsChannelMuted(t)) UIController::GetInstance()->ToggleMute(t, t) ;
 			}
-			say("Todas las pistas suenan (sin mute ni solo)") ;
+			say("TODAS ON|Todas las pistas suenan (sin mute ni solo)") ;
 		}
 		break ;
 	case B_STOP:
-		if (mkDown[B_SHIFT]) { mkModUsed[B_STOP] = true ; player->StopAllClips() ; say("Stop: todos los clips (el reloj sigue)") ; }
+		if (mkDown[B_SHIFT]) { mkModUsed[B_STOP] = true ; player->StopAllClips() ; say("STOP TODO|Stop: todos los clips (el reloj sigue)") ; }
 		break ;
 
 	case B_LEFT: case B_RIGHT: {   // la pista anterior / siguiente
 		int d = b == B_LEFT ? -1 : 1 ;
 		if (mkDown[B_SHIFT]) {   // Shift + ◀ ▶: deshacer / rehacer (en todos lados)
 			mkModUsed[B_SHIFT] = true ;
-			if (!H->SurfUndo(b == B_RIGHT)) say(b == B_RIGHT ? "Nada que rehacer" : "Nada que deshacer") ;
+			if (!H->SurfUndo(b == B_RIGHT)) say(b == B_RIGHT ? "NADA|Nada que rehacer" : "NADA|Nada que deshacer") ;
+			else say(b == B_RIGHT ? "REHACER|" : "DESHACER|") ;
 			break ;
 		}
 		if (mkMode == M_KIT) break ;   // Kit: ◀ / ▶ se sostienen con la perilla (el inicio / el largo del pad)
@@ -1904,11 +1921,11 @@ static void mkButton(int b, bool down) {
 				H->SurfShowCursor(false) ;
 				mkPage[c] = 0 ;
 				mkHeldSt.clear() ;
-				say("Clip %s  F%02X", H->SurfClipLabel(c, id).c_str(), r) ;
+				say("%s F%02X|Clip %s  F%02X", H->SurfClipLabel(c, id).c_str(), r) ;
 				mkShowScreen() ;
 				return ;
 			}
-			say(d < 0 ? "No hay clips arriba" : "No hay clips abajo") ;
+			say(d < 0 ? "TOPE|No hay clips arriba" : "TOPE|No hay clips abajo") ;
 			break ;
 		}
 		if (mkMode == M_CLIPS || mkMode == M_SCENES || mkMode == M_MIXER) {   // en la Session y la Mixer: solo el cuadro (la pista la eligen las cabeceras)
@@ -1927,7 +1944,7 @@ static void mkButton(int b, bool down) {
 				mkHeldSt.clear() ;
 				if (t < mkCol) mkCol = t ;
 				if (t >= mkCol + 4) mkCol = t - 3 ;
-				say("Pista %d: %s", t + 1, p->GetTrackName(t)) ;
+				say("%d %s|Pista %d: %s", t + 1, p->GetTrackName(t)) ;
 				mkShowScreen() ;
 				break ;
 			}
@@ -1946,14 +1963,14 @@ static void mkButton(int b, bool down) {
 		}
 		if ((mkMode == M_CLIPS || mkMode == M_SCENES) && mkRow < SONG_ROW_COUNT) {
 			H->SurfLaunchScene(mkRow) ;
-			say("Escena %02X", mkRow) ;
+			say("ESC %02X|Escena %02X", mkRow) ;
 		}
 		break ;
-	case B_GROUP: say("GROUP: libre por ahora") ; break ;
+	case B_GROUP: say("LIBRE|GROUP: libre por ahora") ; break ;
 	case B_LOCK:   // Pasos: el candado en el compás que ves (otra vez: suena todo el clip)
 		if (mkMode == M_STEP) {
 			Clip *clip = mkClip(c) ;
-			if (!clip || clip->pages <= 0) { say("No hay clip") ; break ; }
+			if (!clip || clip->pages <= 0) { say("SIN CLIP|No hay clip") ; break ; }
 			int pg = mkPage[c] < clip->pages ? mkPage[c] : 0 ;
 			H->SurfHistory() ;
 			MixerService::GetInstance()->Lock() ;
@@ -1962,7 +1979,7 @@ static void mkButton(int b, bool down) {
 			clip->loopEnd = only ? -1 : pg ;
 			MixerService::GetInstance()->Unlock() ;
 			H->SurfHistoryDone() ;
-			say(only ? "Sin candado: suena todo el clip" : "Candado: compás %d", pg + 1) ;
+			say(only ? "SIN LOCK|Sin candado: suena todo el clip" : "LOCK %d|Candado: compás %d", pg + 1) ;
 		}
 		break ;
 	case B_MASCHINE:   // salir del editor del pad (Pasos: soltar los pasos elegidos)
@@ -1983,24 +2000,24 @@ static void mkButton(int b, bool down) {
 	case B_TAP:
 		if (mkDown[B_SHIFT]) {
 			Variable *v = p->FindVariable(VAR_METRONOME) ;
-			if (v) { v->SetInt(v->GetInt() ? 0 : 1) ; say(v->GetInt() ? "Metrónomo prendido" : "Metrónomo apagado") ; }
+			if (v) { v->SetInt(v->GetInt() ? 0 : 1) ; say(v->GetInt() ? "MET ON|Metrónomo prendido" : "MET OFF|Metrónomo apagado") ; }
 		} else {
 			// el tempo cambia desde el tercer toque parejo; si no suena, arranca ahí
 			if (p->OnTempoTap()) {
 				if (!player->IsRunning()) mkTransportPlay(false) ;
-				say("Tempo: %d", p->GetTempo()) ;
-			} else say("Tap: sigue tocando a tempo") ;
+				say("%d BPM|Tempo: %d", p->GetTempo()) ;
+			} else say("SIGUE|Tap: sigue tocando a tempo") ;
 		}
 		break ;
 	case B_FOLLOW:
 		mkFollow = !mkFollow ;
-		say(mkFollow ? "La pantalla sigue al Mikro" : "La pantalla ya no sigue al Mikro") ;
+		say(mkFollow ? "SIGUE SI|La pantalla sigue al Mikro" : "SIGUE NO|La pantalla ya no sigue al Mikro") ;
 		if (mkFollow) mkShowScreen() ;
 		break ;
 	case B_NOTES:
 		if (mkDown[B_SHIFT]) {   // Shift + NOTES: olvidar lo tocado (la captura empieza de nuevo)
 			mkModUsed[B_SHIFT] = true ;
-			say(MidiCapture::Forget(c) ? "Captura borrada" : "No había nada que capturar") ;
+			say(MidiCapture::Forget(c) ? "BORRADA|Captura borrada" : "NADA|No había nada que capturar") ;
 			if (H) H->SurfDirty() ;
 			break ;
 		}
@@ -2010,7 +2027,7 @@ static void mkButton(int b, bool down) {
 	case B_PERFORM: mkShowView(VT_SONG) ; break ;
 	case B_PLUGIN: {
 		int owner = p->GetTrackInstrument(c) ;
-		if (owner < 0) { say("Esta pista no tiene instrumento") ; break ; }
+		if (owner < 0) { say("SIN INST|Esta pista no tiene instrumento") ; break ; }
 		VD->currentInstrument_ = owner ;
 		mkShowView(VT_INSTRUMENT) ;
 		break ;
@@ -2018,11 +2035,11 @@ static void mkButton(int b, bool down) {
 	case B_FIXEDVEL:
 		if (mkDown[B_SHIFT]) { mkSetVel(100, false) ; break ; }
 		mkFixedVel = !mkFixedVel ;
-		say(mkFixedVel ? "Velocity fija: 100" : "Velocity: la fuerza del golpe") ;
+		say(mkFixedVel ? "VEL FIJA|Velocity fija: 100" : "VEL GOLPE|Velocity: la fuerza del golpe") ;
 		break ;
 	case B_NOTEREPEAT: {
-		if (mkDown[B_SHIFT]) { mkRepPin = !mkRepPin ; say(mkRepPin ? "Note Repeat fijo: %s" : "Note Repeat apagado", mkRateName[mkRepRate]) ; }
-		else { mkRepHeld = true ; say("Note Repeat: %s (la tira cambia la velocidad)", mkRateName[mkRepRate]) ; }
+		if (mkDown[B_SHIFT]) { mkRepPin = !mkRepPin ; say(mkRepPin ? "NR %s|Note Repeat fijo: %s" : "NR OFF|Note Repeat apagado", mkRateName[mkRepRate]) ; }
+		else { mkRepHeld = true ; say("NR %s|Note Repeat: %s (la tira cambia la velocidad)", mkRateName[mkRepRate]) ; }
 		// como en el script: si no estás en Kit / Teclado, te lleva (y al soltar, regresa)
 		if (mkRepActive() && mkMode != M_KIT && mkMode != M_KEYS && (mkKit(c) || mkMel(c))) {
 			mkRepPrev = mkMode ;
@@ -2036,7 +2053,7 @@ static void mkButton(int b, bool down) {
 	}
 	case B_AUTO: {   // grabar automatización: lo mismo que Y + Start en el instrumento
 		int owner = p->GetTrackInstrument(c) ;
-		if (owner < 0 || H->SurfIsAudio(c)) { say("Esta pista no tiene instrumento") ; break ; }
+		if (owner < 0 || H->SurfIsAudio(c)) { say("SIN INST|Esta pista no tiene instrumento") ; break ; }
 		VD->currentInstrument_ = owner ;
 		mkShowView(VT_INSTRUMENT) ;
 		H->SurfAutoRec() ;
@@ -2076,7 +2093,7 @@ static void mkEncoder(int d) {
 		v->SetInt(r) ;
 		for (int t = 0; t < SONG_CHANNEL_COUNT; t++) mkKbBase[t] = -1 ;
 		static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"} ;
-		say("Raíz: %s", nn[r]) ;
+		say("RAIZ %s|Raíz: %s", nn[r]) ;
 		return ;
 	}
 	// Kit, siempre sobre el último pad que tocaste: la perilla sola, su
@@ -2115,14 +2132,14 @@ static void mkEncoder(int d) {
 		Variable *v = p->FindVariable(VAR_TEMPO) ;
 		int t = v->GetInt() + d * (mkDown[B_SHIFT] ? 10 : 1) ;
 		v->SetInt(t < 20 ? 20 : t > 999 ? 999 : t) ;
-		say("Tempo: %d", v->GetInt()) ;
+		say("%d BPM|Tempo: %d", v->GetInt()) ;
 		return ;
 	}
 	if (mkDown[B_SWING]) {
 		Variable *v = p->FindVariable(VAR_SWING) ;
 		int s = v->GetInt() + d ;
 		v->SetInt(s < 50 ? 50 : s > 75 ? 75 : s) ;
-		say("Swing: %d", v->GetInt()) ;
+		say("SWING %d|Swing: %d", v->GetInt()) ;
 		return ;
 	}
 	if (mkDown[B_VOLUME]) { mkVolStep(c, d) ; return ; }   // el volumen de la pista elegida, de a 1 dB
@@ -2135,11 +2152,11 @@ static void mkEncoder(int d) {
 	switch (L) {
 	case L_CLIPS:   // la perilla: arriba / abajo por las filas (las pistas, con ◀ ▶)
 		mkMoveRows(d) ;
-		say("Filas %02X a %02X", mkRow, mkRow + 3) ;
+		say("F%02X-%02X|Filas %02X a %02X", mkRow, mkRow + 3) ;
 		break ;
 	case L_SCENES:
 		mkMoveRows(d) ;
-		say("Filas %02X a %02X", mkRow, mkRow + 3) ;
+		say("F%02X-%02X|Filas %02X a %02X", mkRow, mkRow + 3) ;
 		break ;
 	case L_MIXER:   // la Mixer: el volumen de la pista elegida (o de la cabecera que sostienes: la elige)
 		mkVolStep(c, d) ;
@@ -2148,7 +2165,7 @@ static void mkEncoder(int d) {
 		if (mkDown[B_SHIFT]) break ;
 		int n = mkDegOct(), b = mkKbBaseOf(c) + (d > 0 ? n : -n) ;
 		if (mkFromDeg(b) >= 0 && mkFromDeg(b + 15) >= 0) mkKbBase[c] = b ;
-		say("Teclado: desde %s", mkNoteName(mkFromDeg(mkKbBase[c])).c_str()) ;
+		say("DESDE %s|Teclado: desde %s", mkNoteName(mkFromDeg(mkKbBase[c])).c_str()) ;
 		break ;
 	}
 	case L_STEP: {
@@ -2160,7 +2177,7 @@ static void mkEncoder(int d) {
 		mkPage[c] = pg ;
 		mkHeldSt.clear() ;
 		mkScreenFocus(c) ;
-		say("Compás %d de %d", pg + 1, pages) ;
+		say("COMP %d/%d|Compás %d de %d", pg + 1, pages) ;
 		break ;
 	}
 	default: break ;
@@ -2168,13 +2185,13 @@ static void mkEncoder(int d) {
 	if (mkDown[B_SHIFT] && (L == L_SHIFT)) {   // Shift + perilla: en Clips, las filas; en Teclado, la escala
 		if (mkMode == M_CLIPS || mkMode == M_SCENES) {   // Shift + perilla: de 4 en 4 filas
 			mkMoveRows(d * 4) ;
-			say("Filas %02X a %02X", mkRow, mkRow + 3) ;
+			say("F%02X-%02X|Filas %02X a %02X", mkRow, mkRow + 3) ;
 		} else if (mkMode == M_KEYS) {
 			Variable *v = p->FindVariable(VAR_SCALE) ;
 			int s = ((v->GetInt() + d) % scaleCount + scaleCount) % scaleCount ;
 			v->SetInt(s) ;
 			mkKbBase[c] = -1 ;
-			say("Escala: %s", scaleNames[s]) ;
+			say("%s|Escala: %s", scaleNames[s]) ;
 		}
 	}
 }
@@ -2189,7 +2206,7 @@ static void mkStrip(int v) {
 	if (mkRepActive()) {
 		if (v <= 0) return ;
 		int r = (v - 1) * 6 / 200 ;
-		if (r != mkRepRate) { mkRepRate = r ; say("Note Repeat: %s", mkRateName[r]) ; mkRepUpdate() ; }
+		if (r != mkRepRate) { mkRepRate = r ; say("NR %s|Note Repeat: %s", mkRateName[r]) ; mkRepUpdate() ; }
 		return ;
 	}
 	(void)c ;
@@ -2813,8 +2830,8 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 		mkConn = conn ;
 		mkReset() ;
 		changed = true ;
-		if (conn) { say("Maschine Mikro MK3 conectado") ; mkShowScreen() ; }
-		else say("Maschine Mikro MK3 desconectado") ;
+		if (conn) { say("MIKRO OK|Maschine Mikro MK3 conectado") ; mkShowScreen() ; }
+		else say("|Maschine Mikro MK3 desconectado") ;
 	}
 	if (!tmsg.empty()) { say("%s", tmsg.c_str()) ; changed = true ; }
 	if (!VD || !VD->project_ || !mkConn) return changed ;
