@@ -654,7 +654,9 @@ static void mkShowScreen() {
 		int cell = mkCell(c) ;
 		unsigned char id = cell >= 0 ? VD->song_->data_[cell] : 0xFF ;
 		if (id == 0xFF && mkMode == M_EDIT) say("No hay clip: elígelo con SELECT + pad") ;
-		if (id != 0xFF && (mkKit(c) || mkMel(c))) {
+		// (PATTERN: cualquier clip de notas, aunque la pista no tenga instrumento propio: MIDI afuera, proyectos viejos)
+		bool notes = mkKit(c) || mkMel(c) || (mkMode == M_EDIT && !H->SurfIsAudio(c)) ;
+		if (id != 0xFF && notes) {
 			H->SurfSetCursor(c, cell / SONG_CHANNEL_COUNT) ;
 			VD->currentChain_ = id ;
 			VD->chainRow_ = 0 ;
