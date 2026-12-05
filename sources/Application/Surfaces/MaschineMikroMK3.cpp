@@ -1611,7 +1611,7 @@ static bool mkMelPadMod(int c, int note) {
 			if (clip->notes[i].pitch == note) { clip->notes.erase(clip->notes.begin() + i) ; gone++ ; }
 		MixerService::GetInstance()->Unlock() ;
 		H->SurfHistoryDone() ;
-		say("BORRA %d|Borradas %d notas %s", gone, gone, mkNoteName(note).c_str()) ;
+		say("BORRA %d|Borradas %d notas %s", gone, mkNoteName(note).c_str()) ;
 		return true ;
 	}
 	return mkDown[B_MUTE] || mkDown[B_SOLO] || mkDown[B_STOP] ;
