@@ -15,4 +15,24 @@ inline bool InScale(int scale, int root, int note) {
     return scaleSteps[scale][((note - root) % 12 + 12) % 12];
 }
 
+// trk2als: la nota movida d grados de la escala (escala 0: semitonos). Una
+// nota fuera de la escala se mueve junto con la de la escala que tiene abajo
+inline int ScaleShift(int scale, int root, int note, int d) {
+    if (d == 0) return note;
+    int n;
+    if (scale <= 0 || scale >= scaleCount) n = note + d;
+    else {
+        int base = note, extra = 0;
+        while (base > 0 && !InScale(scale, root, base)) { base--; extra++; }
+        n = base;
+        int step = d > 0 ? 1 : -1;
+        for (int k = 0; k != d; k += step) {
+            do { n += step; } while (n > 0 && n < 127 && !InScale(scale, root, n));
+            if (n <= 0 || n >= 127) break;
+        }
+        n += extra;
+    }
+    return n < 0 ? 0 : n > 127 ? 127 : n;
+}
+
 #endif

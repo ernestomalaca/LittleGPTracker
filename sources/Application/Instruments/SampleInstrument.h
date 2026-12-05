@@ -81,6 +81,7 @@ enum SampleInstrumentLoopMode {
 #define SIP_S_TRIG  MAKE_FOURCC('S', 'T', 'R', 'G')
 #define SIP_S_SLICES MAKE_FOURCC('S', 'S', 'L', 'N')
 #define SIP_S_TRANSP MAKE_FOURCC('S', 'T', 'R', 'N')
+#define SIP_S_TRDEG MAKE_FOURCC('S', 'T', 'D', 'G')   // trk2als: TRANSP en grados de la escala del proyecto (escala Off: semitonos)
 #define SIP_S_DETUNE MAKE_FOURCC('S', 'D', 'E', 'T')
 #define SIP_S_GLIDE MAKE_FOURCC('S', 'G', 'L', 'D')
 #define SIP_S_FTYPE MAKE_FOURCC('S', 'F', 'T', 'Y')

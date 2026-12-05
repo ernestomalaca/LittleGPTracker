@@ -328,6 +328,7 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s pads",SIP_S_PADS,"")) ;
 	 Insert(new Variable("s kitname",SIP_S_KITNAME,"")) ;
 	 Insert(new Variable("s transpose",SIP_S_TRANSP,0)) ;
+	 Insert(new Variable("s transp grados",SIP_S_TRDEG,0)) ;
 	 Insert(new Variable("s detune",SIP_S_DETUNE,0)) ;
 	 Insert(new Variable("s glide",SIP_S_GLIDE,0)) ;
 	 Insert(new Variable("s filter",SIP_S_FTYPE,filterTypes,3,0)) ;

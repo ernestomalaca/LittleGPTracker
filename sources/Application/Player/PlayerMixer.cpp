@@ -1,4 +1,6 @@
 #include "PlayerMixer.h"
+#include "Application/Instruments/SampleInstrument.h"
+#include "Application/Model/Scale.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Mixer/SendBus.h"
 #include "Application/Model/Mixer.h"
@@ -174,9 +176,20 @@ void PlayerMixer::Update(Observable &o,I_ObservableData *d) {
 } ;
 
 
+// trk2als: el TRANSP en grados de la escala (sintes y samplers, no kits ni loops de audio)
+unsigned char PlayerMixer::degShift(I_Instrument *instrument,unsigned char note) {
+	if (!instrument || !project_ || instrument->GetType()!=IT_SAMPLE) return note ;
+	SampleInstrument *si=(SampleInstrument *)instrument ;
+	Variable *v=si->FindVariable(SIP_S_TRDEG) ;
+	Variable *clip=si->FindVariable(SIP_CLIP) ;
+	if (!v || v->GetInt()==0 || si->IsKit() || (clip && clip->GetInt())) return note ;
+	return (unsigned char)ScaleShift(project_->GetScale(),project_->GetScaleRoot(),note,v->GetInt()) ;
+}
+
 void PlayerMixer::StartInstrument(int channel,I_Instrument *instrument,unsigned char note,bool newInstrument)  {
 	int p=Phys(channel) ;
 	if (hold_[p]) return ;
+	note=degShift(instrument,note) ;
 	channel_[p]->StartInstrument(instrument,note,newInstrument) ;
 	lastInstrument_[p]=instrument ;
 	notes_[p]=note ;
@@ -186,6 +199,7 @@ void PlayerMixer::StartInstrument(int channel,I_Instrument *instrument,unsigned 
 void PlayerMixer::StartVoice(int channel,I_Instrument *instrument,int voice,unsigned char note,int velocity) {
 	int p=Phys(channel) ;
 	if (hold_[p]) return ;
+	note=degShift(instrument,note) ;
 	channel_[p]->StartVoice(instrument,voice,note,velocity) ;
 	lastInstrument_[p]=instrument ;
 }

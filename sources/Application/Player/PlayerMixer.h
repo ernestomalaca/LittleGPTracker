@@ -81,6 +81,7 @@ public:
 private:
 
 	Project *project_ ;
+	unsigned char degShift(I_Instrument *instrument,unsigned char note) ;
 	bool clipped_ ;
 	
     I_Instrument *lastInstrument_[SONG_CHANNEL_COUNT] ;

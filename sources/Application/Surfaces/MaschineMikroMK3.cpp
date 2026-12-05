@@ -589,6 +589,15 @@ static int mkKbBaseOf(int c) {
 	if (mkKbBase[c] < 0) mkKbBase[c] = mkDeg(48 + ((P()->GetScaleRoot() % 12) + 12) % 12) ;   // la raíz cerca del C2
 	return mkKbBase[c] ;
 }
+// Teclado por cuartas, como el Push: cada fila sube 3 grados (una cuarta; la
+// última nota de una fila se repite al empezar la siguiente). Con la escala
+// en Off, por terceras mayores (4 semitonos): con 4 columnas, por cuartas
+// faltaría una nota en cada fila
+static int mkRowStep() { return P() && P()->GetScale() <= 0 ? 4 : 3 ; }
+static int mkKeySpan() { return 3 * mkRowStep() + 3 ; }   // del pad 1 al 16, en grados
+static int mkKeyPitch(int c, int n) {   // n: 1..16, el 1 abajo a la izquierda
+	return mkFromDeg(mkKbBaseOf(c) + ((n - 1) / 4) * mkRowStep() + (n - 1) % 4) ;
+}
 static int mkMelNote(int c) {   // pasos (melódico): la última nota del teclado (de entrada: la raíz)
 	if (mkNote[c] < 0) mkNote[c] = mkFromDeg(mkKbBaseOf(c)) ;
 	return mkNote[c] ;
@@ -1619,12 +1628,13 @@ static void mkPadNameFlash(int c) {   // al entrar al editor o cambiar de pad: c
  TRANSP; Shift: fino. El clic abre el editor: uno por pantalla, en el
  mismo orden que la pantalla de Chancho
  ************************************************************/
-enum { PK_NUM, PK_PCT, PK_DB, PK_MS, PK_ST, PK_CT, PK_HZ, PK_ENG, PK_LIST, PK_CH, PK_MVOL, PK_TICK } ;
+enum { PK_NUM, PK_PCT, PK_DB, PK_MS, PK_ST, PK_CT, PK_HZ, PK_ENG, PK_LIST, PK_CH, PK_MVOL, PK_TICK, PK_GR } ;
 struct MkPar { const char *name ; FourCC id ; int lo, hi, kind ; } ;
 static const MkPar mkPCorte = {"CORTE", SIP_S_FHZ, 30, 22000, PK_HZ} ;
 static const MkPar mkPReso = {"RESO", SIP_S_FQ, 0, 100, PK_PCT} ;
 static const MkPar mkPVol = {"VOL", SIP_S_VOL, -36, 6, PK_DB} ;
-static const MkPar mkPTransp = {"TRANSP", SIP_S_TRANSP, -48, 48, PK_ST} ;
+// PITCH + perilla: el TRANSP en grados de la escala del proyecto (con la escala en Off, semitonos)
+static const MkPar mkPTrDeg = {"TRANSP", SIP_S_TRDEG, -28, 28, PK_GR} ;
 static const MkPar mkPAdsr[4] = {{"ATK", SIP_S_ATK, 0, 5000, PK_MS}, {"DEC", SIP_S_DEC, 0, 10000, PK_MS},
                                  {"SUS", SIP_S_SUS, -60, 0, PK_DB}, {"REL", SIP_S_REL, 0, 10000, PK_MS}} ;
 static const MkPar mkPMacro[4] = {{"MOTOR", SIP_S_SENG, 0, PlaitsVoice::ENGINES - 1, PK_ENG}, {"ARMON", SIP_S_SHARM, 0, 100, PK_NUM},
@@ -1698,6 +1708,12 @@ static std::string mkParValue(I_Instrument *in, const MkPar *m) {
 	case PK_CH: snprintf(t, sizeof(t), "%d", x + 1) ; break ;
 	case PK_MVOL: snprintf(t, sizeof(t), "%d", (x + 1) / 2) ; break ;
 	case PK_TICK: if (x == 0) strcpy(t, "SIN FIN") ; else snprintf(t, sizeof(t), "%d", x) ; break ;
+	case PK_GR: {   // grados de la escala (Off: semitonos)
+		bool off = P() && P()->GetScale() <= 0 ;
+		if (x == 0) snprintf(t, sizeof(t), off ? "0 ST" : "0 GR") ;
+		else snprintf(t, sizeof(t), off ? "%+d ST" : "%+d GR", x) ;
+		break ;
+	}
 	default: snprintf(t, sizeof(t), "%d", x) ; break ;
 	}
 	for (char *q = t; *q; q++) *q = toupper((unsigned char)*q) ;
@@ -1951,7 +1967,7 @@ static void mkPadDown(int idx, int val) {
 	case L_KEYS: {
 		I_Instrument *in = mkMel(c) ;
 		if (!in) { in = mkKit(c) ; if (!in) { say("SIN INST|Esta pista no tiene instrumento MIDI") ; break ; } }
-		int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
+		int pitch = mkKeyPitch(c, n) ;
 		if (pitch < 0) break ;
 		if (mkMelPadMod(c, pitch)) break ;
 		if (!mkKit(c)) mkNote[c] = pitch ;
@@ -2181,7 +2197,7 @@ static void mkButton(int b, bool down) {
 					say("DESDE %s|PAD MODE: desde %s", mkNoteName(mkMidiBase[c]).c_str(), mkNoteName(mkMidiBase[c]).c_str()) ;
 				} else if (mkMode == M_KEYS && (mkMel(c) || mkKit(c))) {
 					int nb = mkKbBaseOf(c) + d * mkDegOct() ;
-					if (mkFromDeg(nb) >= 0 && mkFromDeg(nb + 15) >= 0) mkKbBase[c] = nb ;
+					if (mkFromDeg(nb) >= 0 && mkFromDeg(nb + mkKeySpan()) >= 0) mkKbBase[c] = nb ;
 					say("DESDE %s|Teclado: desde %s", mkNoteName(mkFromDeg(mkKbBase[c])).c_str(), mkNoteName(mkFromDeg(mkKbBase[c])).c_str()) ;
 				}
 				break ;
@@ -2523,13 +2539,13 @@ static void mkEncoder(int d) {
 		if (mkFine) mkModUsed[B_SHIFT] = true ;
 		if (mkDown[B_PITCH]) {
 			mkModUsed[B_PITCH] = true ;
-			if (in->GetType() != IT_MIDI) { mkInParam(c, &mkPTransp, d) ; return ; }
+			if (in->GetType() != IT_MIDI) { mkInParam(c, &mkPTrDeg, d) ; return ; }
 			if (mkMode == M_KIT) {
 				mkMidiBase[c] = mkClampI(mkMidiBase[c] + d, 0, 112) ;
 				say("DESDE %s|PAD MODE: desde %s", mkNoteName(mkMidiBase[c]).c_str(), mkNoteName(mkMidiBase[c]).c_str()) ;
 			} else {
 				int nb = mkKbBaseOf(c) + d ;
-				if (mkFromDeg(nb) >= 0 && mkFromDeg(nb + 15) >= 0) mkKbBase[c] = nb ;
+				if (mkFromDeg(nb) >= 0 && mkFromDeg(nb + mkKeySpan()) >= 0) mkKbBase[c] = nb ;
 				say("DESDE %s|Teclado: desde %s", mkNoteName(mkFromDeg(mkKbBase[c])).c_str(), mkNoteName(mkFromDeg(mkKbBase[c])).c_str()) ;
 			}
 			return ;
@@ -2621,7 +2637,7 @@ static void mkEncoder(int d) {
 	case L_KEYS: {
 		if (mkDown[B_SHIFT]) break ;
 		int n = mkDegOct(), b = mkKbBaseOf(c) + (d > 0 ? n : -n) ;
-		if (mkFromDeg(b) >= 0 && mkFromDeg(b + 15) >= 0) mkKbBase[c] = b ;
+		if (mkFromDeg(b) >= 0 && mkFromDeg(b + mkKeySpan()) >= 0) mkKbBase[c] = b ;
 		say("DESDE %s|Teclado: desde %s", mkNoteName(mkFromDeg(mkKbBase[c])).c_str()) ;
 		break ;
 	}
@@ -2918,7 +2934,7 @@ static void mkLights() {
 		int kplay = kclip ? mkPlayStep(c, kid) : -1 ;
 		for (int n = 1; n <= 16; n++) {
 			int idx = (3 - (n - 1) / 4) * 4 + (n - 1) % 4 ;
-			int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
+			int pitch = mkKeyPitch(c, n) ;
 			if (pitch < 0) continue ;
 			bool isRoot = ((pitch - root) % 12 + 12) % 12 == 0 ;
 			// la fundamental del color de la pista; las demás, blancas
@@ -3305,7 +3321,7 @@ static void mkFastUpdate() {
 			if (!in) in = mkKit(c) ;
 			if (in)
 				for (int n = 1; n <= 16; n++) {
-					int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
+					int pitch = mkKeyPitch(c, n) ;
 					if (pitch < 0) continue ;
 					MkFast &x = f[(3 - (n - 1) / 4) * 4 + (n - 1) % 4] ;
 					x.on = true ; x.ch = c ; x.note = pitch ; x.in = in ;
