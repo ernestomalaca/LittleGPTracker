@@ -465,9 +465,10 @@ static std::vector<MkStep> mkHeldSt ;
 // dos, el círculo los suelta
 static std::vector<MkStep> mkStepSel ;
 static bool mkStepSelOn = false ;
-static int mkStepParam = 0 ;   // 0 velocity, 1 nudge
+enum { SP_NOTE, SP_VEL, SP_NUDGE } ;
+static int mkStepParam = SP_VEL ;   // qué cambia la perilla: la nota (melódico), la velocity o el nudge
 static void mkStepSelect() {
-	if (mkHeldSt.size() == 1) { mkStepSel = mkHeldSt ; mkStepParam = 0 ; }
+	if (mkHeldSt.size() == 1) { mkStepSel = mkHeldSt ; mkStepParam = SP_VEL ; }
 	else mkStepSel.push_back(mkHeldSt.back()) ;
 	mkStepSelOn = true ;
 }
@@ -849,7 +850,156 @@ static void mkRepFire() {
 /************************************************************
  pasos y compases (Pasos y Events)
  ************************************************************/
+// la pre-escucha de un paso (Pasos melódico, con la canción parada): suena un
+// momento y se suelta sola (Tick)
+static int mkAudCh = -1 ;
+static std::vector<int> mkAudNotes ;
+static unsigned long mkAudOff = 0 ;
+static void mkAudStop() {
+	if (mkAudCh < 0) return ;
+	MixerService::GetInstance()->Lock() ;
+	for (size_t k = 0; k < mkAudNotes.size(); k++) Player::GetInstance()->LiveNoteOff(mkAudCh, mkAudNotes[k]) ;
+	MixerService::GetInstance()->Unlock() ;
+	mkAudCh = -1 ;
+	mkAudNotes.clear() ;
+}
+static void mkAudition(int c, const std::vector<int> &notes) {
+	Player *player = Player::GetInstance() ;
+	if (!View::AuditionOn() || player->IsRunning()) return ;
+	I_Instrument *in = mkMel(c) ;
+	if (!in || notes.empty()) return ;
+	mkAudStop() ;
+	MixerService::GetInstance()->Lock() ;
+	for (size_t k = 0; k < notes.size(); k++) player->LiveNoteOn(c, in, notes[k], 100) ;
+	MixerService::GetInstance()->Unlock() ;
+	mkAudCh = c ;
+	mkAudNotes = notes ;
+	mkAudOff = System::GetInstance()->GetClock() + 300 ;
+}
+
+// Pasos melódico: se ven todos los pasos con nota (de la altura que sea); el
+// que tocas queda elegido con todas sus notas (un acorde) y la perilla les
+// cambia la nota por la escala (clic: VEL, NUDGE, otra vez NOTA)
+static void mkStepNotesAt(Clip *clip, int st, std::vector<int> &out) {   // las que empiezan ahí; si no, las que lo cubren
+	out.clear() ;
+	if (!clip) return ;
+	for (size_t i = 0; i < clip->notes.size(); i++) if (clip->notes[i].start == st) out.push_back(int(i)) ;
+	if (!out.empty()) return ;
+	for (size_t i = 0; i < clip->notes.size(); i++) {
+		const ClipNote &n = clip->notes[i] ;
+		if (st > n.start && st < n.start + n.len) out.push_back(int(i)) ;
+	}
+}
+static void mkStepPressMel(int c, int st) {
+	Clip *clip = mkClip(c) ;
+	if (mkDown[B_SELECT] || mkDown[B_SOLO] || mkDown[B_STOP]) return ;   // (en Pasos no hacen nada con un paso)
+	std::vector<int> at ;
+	mkStepNotesAt(clip, st, at) ;
+	if (mkDown[B_MUTE] || mkDown[B_ERASE]) {   // MUTE: desactivar / activar; ERASE: quitar (todas las notas del paso)
+		bool er = mkDown[B_ERASE] ;
+		mkModUsed[er ? B_ERASE : B_MUTE] = true ;
+		if (at.empty()) return ;
+		H->SurfHistory() ;
+		MixerService::GetInstance()->Lock() ;
+		bool off = !clip->notes[at[0]].off ;
+		for (size_t k = at.size(); k-- > 0;) {
+			if (er) clip->notes.erase(clip->notes.begin() + at[k]) ;
+			else clip->notes[at[k]].off = off ;
+		}
+		MixerService::GetInstance()->Unlock() ;
+		H->SurfHistoryDone() ;
+		if (er) say("BORR P%d|Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+		else say(off ? "P%d OFF|Paso %d desactivado" : "P%d ON|Paso %d activado", st % 16 + 1) ;
+		return ;
+	}
+	if (clip) {   // otro paso sostenido antes: sus notas llegan hasta aquí
+		bool did = false ;
+		int len = 1 ;
+		for (size_t k = 0; k < mkHeldSt.size(); k++) {
+			const MkStep &h = mkHeldSt[k] ;
+			if (st <= h.step) continue ;
+			int hi = mkFindNote(clip, h.step, h.pitch) ;
+			if (hi < 0) continue ;
+			len = st - h.step + 1 ;
+			for (size_t i = 0; i < clip->notes.size(); i++)
+				if (clip->notes[i].pitch == h.pitch && clip->notes[i].start > h.step && clip->notes[i].start - h.step < len)
+					len = clip->notes[i].start - h.step ;
+			if (h.step + len > clip->Steps()) len = clip->Steps() - h.step ;
+			if (!did) { H->SurfHistory() ; MixerService::GetInstance()->Lock() ; did = true ; }
+			clip->notes[hi].len = len < 1 ? 1 : len ;
+		}
+		if (did) {
+			MixerService::GetInstance()->Unlock() ;
+			H->SurfHistoryDone() ;
+			mkStepMod = true ;
+			say("LARGO %d|Largo: %d paso%s", len, len == 1 ? "" : "s") ;
+			return ;
+		}
+	}
+	bool fresh = mkHeldSt.empty() ;
+	std::vector<MkStep> add ;
+	if (!at.empty()) {   // ya tiene notas: se eligen (y se quitan al soltar si no se les movió nada)
+		for (size_t k = 0; k < at.size(); k++) {
+			const ClipNote &n = clip->notes[at[k]] ;
+			MkStep h = {n.start, n.pitch, n.start == st} ;
+			add.push_back(h) ;
+		}
+	} else {   // vacío: una nota nueva, la última del Teclado (o la última que le cambiaste)
+		int pitch = mkMelNote(c) ;
+		H->SurfHistory() ;
+		clip = mkMake(c, st / 16 + 1) ;
+		if (!clip) { H->SurfHistoryDone() ; return ; }
+		ClipNote n ;
+		n.start = st ;
+		n.pitch = pitch ;
+		n.vel = 100 ;
+		MixerService::GetInstance()->Lock() ;
+		size_t pos = 0 ;
+		while (pos < clip->notes.size() && clip->notes[pos].start <= st) pos++ ;
+		clip->notes.insert(clip->notes.begin() + pos, n) ;
+		MixerService::GetInstance()->Unlock() ;
+		H->SurfHistoryDone() ;
+		say("%s P%d|%s en el paso %d (compás %d)", mkNoteName(pitch).c_str(), st % 16 + 1, st / 16 + 1) ;
+		MkStep h = {st, pitch, false} ;
+		add.push_back(h) ;
+		mkAudition(c, std::vector<int>(1, pitch)) ;
+	}
+	for (size_t k = 0; k < add.size(); k++) mkHeldSt.push_back(add[k]) ;
+	if (fresh) { mkStepMod = false ; mkStepSel = add ; mkStepParam = SP_NOTE ; }
+	else mkStepSel.insert(mkStepSel.end(), add.begin(), add.end()) ;
+	mkStepSelOn = true ;
+	mkShowScreen() ;
+}
+static void mkStepReleaseMel(int c, int st) {
+	Clip *clip = mkClip(c) ;
+	std::vector<MkStep> gone ;
+	for (size_t i = mkHeldSt.size(); i-- > 0;) {
+		const MkStep &h = mkHeldSt[i] ;
+		bool mine = h.step == st ;
+		if (!mine && clip) {
+			int hi = mkFindNote(clip, h.step, h.pitch) ;
+			mine = hi >= 0 && st > h.step && st < h.step + clip->notes[hi].len ;
+		}
+		if (!mine) continue ;
+		if (h.wasOn && !mkStepMod && h.step == st) gone.push_back(h) ;
+		mkHeldSt.erase(mkHeldSt.begin() + i) ;
+	}
+	if (!gone.empty() && clip) {
+		H->SurfHistory() ;
+		MixerService::GetInstance()->Lock() ;
+		for (size_t k = 0; k < gone.size(); k++) {
+			int ni = mkFindNote(clip, gone[k].step, gone[k].pitch) ;
+			if (ni >= 0) clip->notes.erase(clip->notes.begin() + ni) ;
+		}
+		MixerService::GetInstance()->Unlock() ;
+		H->SurfHistoryDone() ;
+		say("BORR P%d|Borrado: paso %d (compás %d)", st % 16 + 1, st / 16 + 1) ;
+	}
+	if (mkHeldSt.empty()) mkStepMod = false ;
+}
+
 static void mkStepPress(int c, int st) {
+	if (mkMel(c)) { mkStepPressMel(c, st) ; return ; }
 	int pitch = mkStepPitch(c) ;
 	bool mel = mkMel(c) != 0 ;
 	I_Instrument *in = mel ? mkMel(c) : (I_Instrument *)mkKit(c) ;
@@ -941,6 +1091,7 @@ static void mkStepPress(int c, int st) {
 }
 
 static void mkStepRelease(int c, int st) {
+	if (mkMel(c)) { mkStepReleaseMel(c, st) ; return ; }
 	int pitch = mkStepPitch(c) ;
 	Clip *clip = mkClip(c) ;
 	for (size_t i = 0; i < mkHeldSt.size(); i++) {
@@ -1028,6 +1179,43 @@ static void mkStepNudge(int d) {   // 1/24 de paso; la elección se va con las n
 	mkStepMod = true ;
 	if (mkHeldSt.empty()) mkStepSel = moved ;
 	else for (size_t k = 0; k < mkHeldSt.size() && k < moved.size(); k++) mkHeldSt[k].step = moved[k].step ;
+}
+
+// Pasos melódico: la nota de los pasos elegidos, por la escala (un acorde, junto)
+static void mkStepNote(int d) {
+	int c = mkTrack() ;
+	Clip *clip = mkClip(c) ;
+	std::vector<int> t = mkTargets(clip) ;
+	if (t.empty()) return ;
+	std::vector<int> np(t.size()), op(t.size()), os(t.size()) ;
+	for (size_t k = 0; k < t.size(); k++) {
+		op[k] = clip->notes[t[k]].pitch ;
+		os[k] = clip->notes[t[k]].start ;
+		np[k] = mkFromDeg(mkDeg(op[k]) + d) ;
+		if (np[k] < 0 || np[k] > 127) return ;   // (la orilla)
+	}
+	for (size_t k = 0; k < t.size(); k++)   // (no se encima con otra nota del mismo paso que se queda)
+		for (size_t i = 0; i < clip->notes.size(); i++) {
+			bool moving = false ;
+			for (size_t j = 0; j < t.size(); j++) if (t[j] == int(i)) moving = true ;
+			if (!moving && clip->notes[i].start == os[k] && clip->notes[i].pitch == np[k]) return ;
+		}
+	H->SurfHistory() ;
+	MixerService::GetInstance()->Lock() ;
+	for (size_t k = 0; k < t.size(); k++) clip->notes[t[k]].pitch = np[k] ;
+	MixerService::GetInstance()->Unlock() ;
+	H->SurfHistoryDone() ;
+	std::vector<MkStep> *lists[2] = {&mkHeldSt, &mkStepSel} ;   // la elección se va con las notas
+	for (int L2 = 0; L2 < 2; L2++)
+		for (size_t e = 0; e < lists[L2]->size(); e++) {
+			MkStep &h = (*lists[L2])[e] ;
+			for (size_t k = 0; k < t.size(); k++)
+				if (h.step == os[k] && h.pitch == op[k]) { h.pitch = np[k] ; break ; }
+		}
+	mkStepMod = true ;
+	mkNote[c] = np[0] ;   // (los pasos nuevos empiezan en esta nota)
+	mkAudition(c, np) ;
+	say("%s|Nota: %s", mkNoteName(np[0]).c_str(), mkNoteName(np[0]).c_str()) ;
 }
 
 static void mkBarPress(int c, int b, int key) {
@@ -2160,7 +2348,10 @@ static void mkButton(int b, bool down) {
 	}
 	case B_ENCPRESS:   // el clic de la perilla, en la Session: la escena de la fila de arriba del cuadro
 		if (mkMode == M_STEP) {   // Pasos: con pasos elegidos, cambia entre velocity y nudge
-			if (mkStepSelOn) mkStepParam = 1 - mkStepParam ;
+			if (mkStepSelOn) {   // melódico: NOTA, VEL, NUDGE; kit: VEL, NUDGE
+				if (mkMel(c)) mkStepParam = mkStepParam == SP_NOTE ? SP_VEL : mkStepParam == SP_VEL ? SP_NUDGE : SP_NOTE ;
+				else mkStepParam = mkStepParam == SP_NUDGE ? SP_VEL : SP_NUDGE ;
+			}
 			break ;
 		}
 		if (mkMode == M_KIT && mkKit(c)) {   // en Kit: el editor del pad elegido (otro clic: elegir / cambiar el valor)
@@ -2410,7 +2601,8 @@ static void mkEncoder(int d) {
 	if (mkDown[B_VOLUME]) { mkVolStep(c, d) ; return ; }   // el volumen de la pista elegida, de a 1 dB
 	int L = mkLayout() ;
 	if (L == L_STEP && (!mkHeldSt.empty() || mkStepSelOn)) {   // los pasos elegidos: velocity o nudge (el clic cambia)
-		if (mkStepParam == 1) mkStepNudge(d) ;
+		if (mkStepParam == SP_NUDGE) mkStepNudge(d) ;
+		else if (mkStepParam == SP_NOTE && mkMel(c)) mkStepNote(d) ;
 		else mkSetVel(d * 4, true) ;
 		return ;
 	}
@@ -2754,6 +2946,27 @@ static void mkLights() {
 		int play = clip ? mkPlayStep(c, id) : -1 ;
 		int pitch = mkStepPitch(c) ;
 		bool mel = mkMel(c) != 0 ;
+		if (mel) {   // melódico: todos los pasos con nota (los elegidos, brillantes); lo que sigue sonando, tenue del color de la pista
+			for (int i = 0; i < 16; i++) {
+				int st = mkPage[c] * 16 + i ;
+				bool any = false, on = false, cov = false, sel = false ;
+				if (clip)
+					for (size_t k = 0; k < clip->notes.size(); k++) {
+						const ClipNote &n = clip->notes[k] ;
+						if (n.start == st) { any = true ; if (!n.off) on = true ; }
+						else if (st > n.start && st < n.start + n.len && !n.off) cov = true ;
+					}
+				const std::vector<MkStep> &sl = !mkHeldSt.empty() ? mkHeldSt : mkStepSel ;
+				if (!mkHeldSt.empty() || mkStepSelOn)
+					for (size_t k = 0; k < sl.size(); k++) if (sl[k].step == st) sel = true ;
+				unsigned char v = 0 ;
+				if (any) v = !on ? mkTrackPad(c, DIM) : mkPadVal(C_WHITE, sel ? BRIGHT : DIM) ;
+				else if (cov) v = mkTrackPad(c, DIM) ;
+				if (st == play) v = (on || cov) ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_GREEN, DIM) ;
+				mkPadLed(i, v) ;
+			}
+			break ;
+		}
 		for (int i = 0; i < 16; i++) {
 			int st = mkPage[c] * 16 + i ;
 			int ni = mkFindNote(clip, st, pitch), ci = (ni < 0 && mel) ? mkCoverNote(clip, st, pitch) : ni ;
@@ -2873,10 +3086,11 @@ static bool mkBigScreen() {
 		if (t.empty()) { mkStepSelOn = false ; return false ; }
 		const ClipNote &n = clip->notes[t[0]] ;
 		char v[16] ;
-		if (mkStepParam == 0) snprintf(v, sizeof(v), "%d", n.vel) ;
+		if (mkStepParam == SP_NOTE) snprintf(v, sizeof(v), "%s", mkNoteName(n.pitch).c_str()) ;
+		else if (mkStepParam == SP_VEL) snprintf(v, sizeof(v), "%d", n.vel) ;
 		else if (n.tick == 0) snprintf(v, sizeof(v), "0") ;
 		else snprintf(v, sizeof(v), "+%d/24", n.tick) ;
-		mkBigText(0, mkStepParam == 0 ? "VEL" : "NUDGE", true) ;
+		mkBigText(0, mkStepParam == SP_NOTE ? "NOTA" : mkStepParam == SP_VEL ? "VEL" : "NUDGE", true) ;
 		mkBigText(1, v, false) ;
 		return true ;
 	}
@@ -3205,6 +3419,7 @@ bool MaschineMikroMK3::Poll(SurfaceHost &host) {
 
 void MaschineMikroMK3::Tick(SurfaceHost &host) {
 	Poll(host) ;
+	if (mkAudCh >= 0 && (long)(System::GetInstance()->GetClock() - mkAudOff) >= 0) mkAudStop() ;
 	if (!mkConn || !VD || !VD->project_) return ;
 	mkRepUpdate() ;
 	mkLights() ;
