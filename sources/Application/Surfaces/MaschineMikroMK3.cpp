@@ -2729,7 +2729,8 @@ static void mkLights() {
 			int pitch = mkFromDeg(mkKbBaseOf(c) + n - 1) ;
 			if (pitch < 0) continue ;
 			bool isRoot = ((pitch - root) % 12 + 12) % 12 == 0 ;
-			unsigned char v = mkTrackPad(c, isRoot ? NORMAL : DIM) ;
+			// la fundamental del color de la pista; las demás, blancas
+			unsigned char v = isRoot ? mkTrackPad(c, NORMAL) : mkPadVal(C_WHITE, DIM) ;
 			bool sounding = false ;   // una nota del clip que está sonando
 			if (kclip && kplay >= 0)
 				for (size_t i = 0; i < kclip->notes.size() && !sounding; i++) {
@@ -2737,9 +2738,9 @@ static void mkLights() {
 					sounding = x.pitch == pitch && !x.off && kplay >= x.start && kplay < x.start + (x.len > 0 ? x.len : 1) ;
 				}
 			if (sounding) v = mkPadVal(C_YELLOW, BRIGHT) ;
-			// la última nota que tocaste, en blanco (como el pad en Kit; sonando en el clip: verde)
-			if (pitch == mkNote[c] && !mkKit(c)) v = sounding ? mkPadVal(C_GREEN, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
-			else if (mkPadHeld[idx]) v = mkTrackPad(c, BRIGHT) ;
+			// la última nota que tocaste (o la que aprietas): su mismo color, brillante (sonando en el clip: verde)
+			bool last = (pitch == mkNote[c] && !mkKit(c)) || mkPadHeld[idx] ;
+			if (last) v = sounding ? mkPadVal(C_GREEN, BRIGHT) : isRoot ? mkTrackPad(c, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
 			mkPadLed(idx, v) ;
 		}
 		break ;
