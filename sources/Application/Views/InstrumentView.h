@@ -317,6 +317,14 @@ private:
 	int laneUndoClip_ ;
 	unsigned long laneUndoTime_ ;
 	bool selTap_ ;
+	// trk2als: B + A sobre una caja actúa al soltar A (si en medio vino el
+	// clic de una palanca, eso fue otra cosa: borrar las curvas de esa palanca)
+	bool baFieldPending_ ;
+	bool baStick_ ;
+	FourCC baDrawID_ ;   // en un dibujo: la caja iluminada
+	FourCC drawBoxID() ;
+	bool deleteLaneID(FourCC id) ;
+	void deleteStickLanes(int p) ;
 	AutoLane laneUndoLane_ ;
 	// deshacer / rehacer la automatización (Select + L / R): una foto de las
 	// lanes del clip antes de cada toque grabado o lane borrada

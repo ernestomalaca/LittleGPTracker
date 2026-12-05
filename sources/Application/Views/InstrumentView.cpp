@@ -516,7 +516,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; gesturePending_=false ; stickGesture_=false ;
+	undoSeq_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -1515,6 +1515,18 @@ void InstrumentView::warpToNext(int offset) {
 static FourCC focusID(FieldView &fv) ;
 
 void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
+	if (!pressed && baFieldPending_ && !(View::physMask_&EPBM_A)) {   // soltaste A: lo de B + A sobre la caja
+		baFieldPending_=false ;
+		if (baStick_) {}   // (fue B + A + clic de una palanca)
+		else if (baDrawID_) {   // en un dibujo: solo la curva de la caja iluminada
+			if (!deleteLaneID(baDrawID_)) View::SetNotification("sin automatización") ;
+			isDirty_=true ;
+		} else if (GetFocus() && !GetFocus()->IsStatic()) {
+			if (!deleteLane()) resetFocusedField() ;
+			isDirty_=true ;
+		}
+		baDrawID_=0 ;
+	}
 	// trk2als: deshacer: una foto al empezar a apretar; al soltar todo, si
 	// algo cambió, se guarda (el kit y la onda tienen su propio deshacer)
 	if (current_ && current_->GetType()==IT_SAMPLE && !kitMode_ && !waveEdit_) {
@@ -1610,6 +1622,16 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 			else { waveFlag_=(waveStop_==3)?2:1 ; waveARelease() ; }   // el sample: desde el inicio, o el último segundo
 			return ;
 		}
+	}
+	// en un dibujo (sinte, filtro, envolvente, salida, fades): B + A, al soltar
+	// A, quita la curva de la caja iluminada; con el clic de una palanca en
+	// medio, las curvas de esa palanca
+	if (pressed && mask==(EPBM_B|EPBM_A) && (synthEdit_ || filtEdit_ || envEdit_ || outEdit_ || fadeEdit_)) {
+		baFieldPending_=true ;
+		baStick_=false ;
+		baDrawID_=drawBoxID() ;
+		isDirty_=true ;
+		return ;
 	}
 	if (fadeEdit_ && processFadeEdit(mask,pressed)) return ;
 	if (!pressed && mask==0 && drawEditing()) {   // soltó todo en un dibujo: termina el tramo
@@ -1900,7 +1922,11 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
 		   // trk2als: B+A en cualquier otro campo lo regresa a su valor por defecto
 		   if (!onSample && !onTable && !GetFocus()->IsStatic()) {
 				// trk2als: si está automatizado, B+A quita la automatización
-				if (!deleteLane()) resetFocusedField() ;
+				// (al soltar A: con B + A sostenidos, el clic de una palanca borra
+				// las curvas de esa palanca y la caja no se toca)
+				baFieldPending_=true ;
+				baStick_=false ;
+				baDrawID_=0 ;
 		   }
         }
         if (mask&EPBM_SELECT) {
@@ -4956,6 +4982,11 @@ std::string InstrumentView::stickParamValue(SampleInstrument *si,FourCC id,int v
 // vista y la palanca empujada ("regresan"): fija lo que suena
 void InstrumentView::StickClick(int p,int track) {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	if ((View::physMask_&(EPBM_B|EPBM_A))==(EPBM_B|EPBM_A)) {   // B + A + clic: fuera las curvas de esa palanca (en este clip)
+		baStick_=true ;
+		deleteStickLanes(p) ;
+		return ;
+	}
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	bool pads=isSynth() && gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
 	if (mapState_) return ;
@@ -7541,8 +7572,55 @@ const char *InstrumentView::CaptureAutomation(int track) {
 	return "automatización capturada" ;
 }
 
-bool InstrumentView::deleteLane() {
-	FourCC id=focusID(*this) ;
+// B + A + clic de una palanca: las curvas de todo lo que mueve esa palanca
+// (sus dos ejes), en el clip donde estás; se deshace de una vez
+void InstrumentView::deleteStickLanes(int p) {
+	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	int clip=autoClip(autoChannel()) ;
+	if (clip<0) { View::SetNotification("no hay clip") ; isDirty_=true ; return ; }
+	Clip &c=viewData_->song_->clips_->Get(clip) ;
+	const SampleInstrument::StickMap *mp=0 ;
+	int n=si->StickMaps(mp) ;
+	std::vector<FourCC> ids ;
+	for (int i=0;i<n;i++) {
+		if (mp[i].axis/2!=p || !c.FindLane(mp[i].id,-1)) continue ;
+		bool dup=false ;
+		for (size_t k=0;k<ids.size();k++) if (ids[k]==mp[i].id) dup=true ;
+		if (!dup) ids.push_back(mp[i].id) ;
+	}
+	if (ids.empty()) {
+		View::SetNotification(p?"palanca derecha: no hay curvas que borrar":"palanca izquierda: no hay curvas que borrar") ;
+		isDirty_=true ;
+		return ;
+	}
+	if (touching_) endTouch() ;
+	for (size_t i=stickRec_.size();i-->0;)   // (lo que se estuviera grabando de esos)
+		for (size_t k=0;k<ids.size();k++) if (stickRec_[i].id==ids[k]) { stickRec_.erase(stickRec_.begin()+i) ; break ; }
+	pushLaneSnap(clip) ;   // Select + L las regresa
+	MixerService::GetInstance()->Lock() ;
+	for (size_t k=0;k<ids.size();k++) c.RemoveLane(ids[k],-1) ;
+	MixerService::GetInstance()->Unlock() ;
+	char m[64] ;
+	snprintf(m,sizeof(m),"palanca %s: %d curva%s borrada%s",p?"derecha":"izquierda",int(ids.size()),ids.size()==1?"":"s",ids.size()==1?"":"s") ;
+	View::SetNotification(m) ;
+	isDirty_=true ;
+}
+
+bool InstrumentView::deleteLane() { return deleteLaneID(focusID(*this)) ; }
+
+// en un dibujo: la caja iluminada (no es el foco de siempre)
+FourCC InstrumentView::drawBoxID() {
+	if (!drawEditing()) return 0 ;
+	if (fadeEdit_) return fadeSel_?SIP_S_FOUT:SIP_S_FIN ;
+	if (envEdit_) return envID(envSel_) ;
+	if (filtEdit_) return filtBox_ ;
+	if (synthEdit_) return synthBox_ ;
+	if (outEdit_) return outBox_ ;
+	return 0 ;
+}
+
+bool InstrumentView::deleteLaneID(FourCC id) {
 	if (!automatable(id)) return false ;
 	int clip=autoClip(autoChannel()) ;
 	if (clip<0) return false ;
