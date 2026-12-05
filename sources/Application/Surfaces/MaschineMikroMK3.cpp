@@ -466,6 +466,7 @@ static std::vector<MkStep> mkHeldSt ;
 // dos, el círculo los suelta
 static std::vector<MkStep> mkStepSel ;
 static bool mkStepSelOn = false ;
+static bool mkSelFresh = false ;   // SELECT recién apretado: el primer paso que toques reemplaza la elección
 enum { SP_NOTE, SP_VEL, SP_NUDGE } ;
 static int mkStepParam = SP_VEL ;   // qué cambia la perilla: la nota (melódico), la velocity o el nudge
 static void mkStepSelect() {
@@ -902,9 +903,23 @@ static void mkStepNotesAt(Clip *clip, int st, std::vector<int> &out) {   // las 
 }
 static void mkStepPressMel(int c, int st) {
 	Clip *clip = mkClip(c) ;
-	if (mkDown[B_SELECT] || mkDown[B_SOLO] || mkDown[B_STOP]) return ;   // (en Pasos no hacen nada con un paso)
+	if (mkDown[B_SOLO] || mkDown[B_STOP]) return ;   // (en Pasos no hacen nada con un paso)
 	std::vector<int> at ;
 	mkStepNotesAt(clip, st, at) ;
+	if (mkDown[B_SELECT]) {   // SELECT + paso: queda elegido (sin agregar ni borrar); la perilla le cambia la nota
+		mkModUsed[B_SELECT] = true ;
+		if (at.empty()) { say("VACIO|Paso %d vacío", st % 16 + 1) ; return ; }
+		std::vector<MkStep> add ;
+		for (size_t k = 0; k < at.size(); k++) {
+			MkStep h = {clip->notes[at[k]].start, clip->notes[at[k]].pitch, true} ;
+			add.push_back(h) ;
+		}
+		if (mkSelFresh || !mkStepSelOn) { mkStepSel = add ; mkStepParam = SP_NOTE ; }
+		else mkStepSel.insert(mkStepSel.end(), add.begin(), add.end()) ;
+		mkSelFresh = false ;
+		mkStepSelOn = true ;
+		return ;
+	}
 	if (mkDown[B_MUTE] || mkDown[B_ERASE]) {   // MUTE: desactivar / activar; ERASE: quitar (todas las notas del paso)
 		bool er = mkDown[B_ERASE] ;
 		mkModUsed[er ? B_ERASE : B_MUTE] = true ;
@@ -1015,7 +1030,18 @@ static void mkStepPress(int c, int st) {
 	I_Instrument *in = mel ? mkMel(c) : (I_Instrument *)mkKit(c) ;
 	if (!in) { say("SIN INST|Esta pista no tiene instrumento MIDI") ; return ; }
 	Clip *clip = mkClip(c) ;
-	if (mkDown[B_SELECT] || mkDown[B_SOLO] || mkDown[B_STOP]) return ;   // (en Pasos no hacen nada con un paso)
+	if (mkDown[B_SELECT]) {   // SELECT + paso: queda elegido (sin agregar ni borrar)
+		mkModUsed[B_SELECT] = true ;
+		int ni = mkFindNote(clip, st, pitch) ;
+		if (ni < 0) { say("VACIO|Paso %d vacío", st % 16 + 1) ; return ; }
+		MkStep h = {st, pitch, true} ;
+		if (mkSelFresh || !mkStepSelOn) { mkStepSel.assign(1, h) ; mkStepParam = SP_VEL ; }
+		else mkStepSel.push_back(h) ;
+		mkSelFresh = false ;
+		mkStepSelOn = true ;
+		return ;
+	}
+	if (mkDown[B_SOLO] || mkDown[B_STOP]) return ;   // (en Pasos no hacen nada con un paso)
 	if (mkDown[B_MUTE]) {   // MUTE + paso: desactivarlo (se queda pero no suena); otra vez, activarlo
 		mkModUsed[B_MUTE] = true ;
 		int ni = mkFindNote(clip, st, pitch) ;
@@ -2278,6 +2304,7 @@ static void mkButton(int b, bool down) {
 	// apretar
 	if (mkHold.btn >= 0 && b != mkHold.btn) mkHold.used = true ;
 	mkModUsed[b] = false ;
+	if (b == B_SELECT) mkSelFresh = true ;
 	// PAD MODE, KEYBOARD, CHORDS y STEP: las cabeceras de las 4 columnas que se
 	// ven (como los botones de pista del Push). Solos eligen la pista; con
 	// MUTE / SOLO / SELECT / STOP / ERASE sostenido, eso en la pista. Sus
@@ -2659,7 +2686,10 @@ static void mkEncoder(int d) {
 	int L = mkLayout() ;
 	if (L == L_STEP && (!mkHeldSt.empty() || mkStepSelOn)) {   // los pasos elegidos: velocity o nudge (el clic cambia)
 		if (mkStepParam == SP_NUDGE) mkStepNudge(d) ;
-		else if (mkStepParam == SP_NOTE && mkMel(c)) mkStepNote(d) ;
+		else if (mkStepParam == SP_NOTE && mkMel(c)) {   // (Shift: de octava en octava)
+			if (mkDown[B_SHIFT]) mkModUsed[B_SHIFT] = true ;
+			mkStepNote(mkDown[B_SHIFT] ? d * mkDegOct() : d) ;
+		}
 		else mkSetVel(d * 4, true) ;
 		return ;
 	}
