@@ -1197,9 +1197,11 @@ void Player::moveToNextPhrase(int channel, int hop) {
     } else { // Should move to next chain
         // trk2als: como en Live, el clip termina sus notas al acabar (antes la
         // última sonaba hasta la siguiente nota, aunque fuera en otro clip)
+        // (menos las que estás tocando en vivo: el teclado sigue sonando
+        // aunque el clip dé la vuelta)
         if (!isAudio(channel)) {
-            for (int v = 1; v < VOICE_COUNT; v++) mixer_->StopVoice(channel, v);
-            mixer_->StopInstrument(channel);
+            for (int v = 1; v < VOICE_COUNT; v++) if (liveNote_[channel][v] < 0) mixer_->StopVoice(channel, v);
+            if (liveNote_[channel][0] < 0) mixer_->StopInstrument(channel);
         }
         if ((mode_==PM_SONG)||(mode_==PM_LIVE)) {
             moveToNextChain(channel, hop); // HOP. here
@@ -1396,6 +1398,8 @@ void Player::LiveNoteOn(int channel, I_Instrument *instr, int note, int vel) {
     if (!kit) {
         v = slice ? 0 : -1;
         for (int i = 0; i < nv && v < 0; i++) if (liveNote_[channel][i] == note) v = i;
+        // (trk2als: primero una voz que el clip no esté usando)
+        for (int i = 0; i < nv && v < 0; i++) if (liveNote_[channel][i] < 0 && voiceEnd_[channel][i] <= sliceCount_) v = i;
         for (int i = 0; i < nv && v < 0; i++) if (liveNote_[channel][i] < 0) v = i;
         if (v < 0) {
             v = 0;
@@ -1864,7 +1868,10 @@ void Player::playClipStep(int channel) {
         int nv = VOICE_COUNT;
         if (instrument->GetType() == IT_SAMPLE) nv = ((SampleInstrument *)instrument)->MaxVoices();
         if (nv > VOICE_COUNT) nv = VOICE_COUNT;
+        // (trk2als: primero una que no estés tocando en vivo)
         int v = -1;
+        for (int i = 0; i < nv && v < 0; i++)
+            if (voiceEnd_[channel][i] <= startSlice && liveNote_[channel][i] < 0) v = i;
         for (int i = 0; i < nv && v < 0; i++)
             if (voiceEnd_[channel][i] <= startSlice) v = i;
         if (v < 0) {
