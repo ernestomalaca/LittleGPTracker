@@ -17,6 +17,7 @@
 #include "Application/Views/MidiCapture.h"
 #include "Application/Views/UIController.h"
 #include "Application/Views/ClipView.h"
+#include "Application/Views/InstrumentView.h"
 #include "Application/Model/Mixer.h"
 #include "Application/Model/Scale.h"
 #include "Application/Model/Config.h"
@@ -1684,10 +1685,7 @@ static const MkPar *mkParNamed(I_Instrument *in, const char *a, const char *b = 
 	if (b) for (size_t i = 0; i < l.size(); i++) if (!strcmp(l[i]->name, b)) return l[i] ;
 	return 0 ;
 }
-static std::string mkParValue(I_Instrument *in, const MkPar *m) {
-	Variable *v = in->FindVariable(m->id) ;
-	if (!v) return "-" ;
-	int x = v->GetInt() ;
+static std::string mkParText(const MkPar *m, int x, Variable *v) {   // (v: para las listas)
 	char t[32] ;
 	switch (m->kind) {
 	case PK_PCT: snprintf(t, sizeof(t), "%d %%", x) ; break ;
@@ -1704,7 +1702,10 @@ static std::string mkParValue(I_Instrument *in, const MkPar *m) {
 		else snprintf(t, sizeof(t), "%d HZ", x) ;
 		break ;
 	case PK_ENG: snprintf(t, sizeof(t), "%s", PlaitsVoice::EngineName(x)) ; break ;
-	case PK_LIST: snprintf(t, sizeof(t), "%s", v->GetString()) ; break ;
+	case PK_LIST:
+		if (m->id == (FourCC)SIP_S_AWAV) snprintf(t, sizeof(t), "%s", x ? "CUADRADA" : "SIERRA") ;
+		else snprintf(t, sizeof(t), "%s", v ? v->GetString() : "-") ;
+		break ;
 	case PK_CH: snprintf(t, sizeof(t), "%d", x + 1) ; break ;
 	case PK_MVOL: snprintf(t, sizeof(t), "%d", (x + 1) / 2) ; break ;
 	case PK_TICK: if (x == 0) strcpy(t, "SIN FIN") ; else snprintf(t, sizeof(t), "%d", x) ; break ;
@@ -1718,6 +1719,46 @@ static std::string mkParValue(I_Instrument *in, const MkPar *m) {
 	}
 	for (char *q = t; *q; q++) *q = toupper((unsigned char)*q) ;
 	return t ;
+}
+static std::string mkParValue(I_Instrument *in, const MkPar *m) {
+	Variable *v = in->FindVariable(m->id) ;
+	if (!v) return "-" ;
+	return mkParText(m, v->GetInt(), v) ;
+}
+// cualquiera de las listas, por su variable (para nombrar lo que mueve la tira)
+static const MkPar *mkParById(FourCC id) {
+	static const MkPar *all[] = {&mkPCorte, &mkPReso, &mkPVol, &mkPTrDeg,
+		&mkPAdsr[0], &mkPAdsr[1], &mkPAdsr[2], &mkPAdsr[3], &mkPMacro[0], &mkPMacro[1], &mkPMacro[2], &mkPMacro[3],
+		&mkPDx[3], &mkPAcid[0], &mkPAcid[1], &mkPAcid[2], &mkPAcid[3],
+		&mkPSamp[0], &mkPSamp[1], &mkPSamp[2], &mkPSamp[3]} ;
+	for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) if (all[i]->id == id) return all[i] ;
+	return 0 ;
+}
+// la tira (la palanca izquierda de Chancho, eje X): en grande, qué mueve y
+// cómo va (si mueve varias cosas: la primera y cuántas más)
+static unsigned long mkStickUntil = 0 ;
+static std::string mkStickA, mkStickB ;
+static void mkStickShow() {
+	int c = mkTrack() ;
+	I_Instrument *in = mkKit(c) ? (I_Instrument *)mkKit(c) : mkMel(c) ;
+	mkStickUntil = System::GetInstance()->GetClock() + 1200 ;
+	if (!in || in->GetType() != IT_SAMPLE) { mkStickA = "TIRA" ; mkStickB = "ES MIDI" ; return ; }
+	SampleInstrument *si = (SampleInstrument *)in ;
+	const SampleInstrument::StickMap *mp = 0 ;
+	int n = si->StickMaps(mp), first = -1, cnt = 0 ;
+	for (int i = 0; i < n; i++) if (mp[i].axis == 0) { if (first < 0) first = i ; cnt++ ; }
+	if (first < 0) { mkStickA = "TIRA" ; mkStickB = "SIN MAPA" ; return ; }
+	FourCC id = mp[first].id ;
+	std::string nm = InstrumentView::StickNameOf(si, id) ;
+	if (nm.empty()) { char t[5] = {char(id & 0xFF), char((id >> 8) & 0xFF), char((id >> 16) & 0xFF), char((id >> 24) & 0xFF), 0} ; nm = t ; }
+	for (size_t i = 0; i < nm.size(); i++) nm[i] = toupper((unsigned char)nm[i]) ;
+	if (cnt > 1) { char t[8] ; snprintf(t, sizeof(t), " +%d", cnt - 1) ; nm = nm.substr(0, 8 - strlen(t)) + t ; }
+	int val = SampleInstrument::StickValue(mp[first], si->StickBase(id), chanchoStick[0]) ;
+	const MkPar *m = mkParById(id) ;
+	char t[16] ;
+	snprintf(t, sizeof(t), "%d", val) ;
+	mkStickA = nm ;
+	mkStickB = m ? mkParText(m, val, 0) : std::string(t) ;
 }
 static int mkParStep(const MkPar *m, int x, int d, bool fine) {
 	switch (m->kind) {
@@ -2685,6 +2726,7 @@ static void mkStrip(int v) {
 	(void)c ;
 	// la palanca (izquierda, X): como un Kaoss, al soltar regresa al centro
 	chanchoStick[0] = v <= 0 ? 0.0f : (v - 100.5f) / 99.5f ;
+	mkStickShow() ;
 }
 
 /************************************************************
@@ -3102,6 +3144,12 @@ static void mkBigText(int row, const std::string &s, bool inv) {
 }
 // Kit: el choke, lo que acaba de cambiar o el editor, en grande (true: ya se dibujó)
 static bool mkBigScreen() {
+	if (mkStickUntil && System::GetInstance()->GetClock() < mkStickUntil) {   // la tira: qué mueve y cómo va
+		mkBigText(0, mkStickA, true) ;
+		mkBigText(1, mkStickB, false) ;
+		return true ;
+	}
+	mkStickUntil = 0 ;
 	if (mkMode == M_STEP && mkStepSelOn) {   // los pasos elegidos: VEL o NUDGE, en grande
 		Clip *clip = mkClip(mkTrack()) ;
 		std::vector<int> t = mkTargets(clip) ;
