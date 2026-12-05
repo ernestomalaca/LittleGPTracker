@@ -352,6 +352,17 @@ private:
 	CapSeg capCur_ ;
 	bool capping_ ;
 	int capLast_ ;
+	// trk2als: las palancas también se graban (con la grabación armada: un
+	// tramo por parámetro que mueven, mientras se empujan) y, sin grabar, se
+	// anotan para capturar con la estrella
+	struct StickTake { FourCC id ; int ch, clip, last ; bool hadOld ; AutoLane old ; } ;
+	std::vector<StickTake> stickRec_ ;
+	std::vector<CapSeg> stickCap_ ;
+	std::vector<int> stickCapLast_ ;
+	void stickTick() ;
+	void stickRecEnd(size_t i,int pos) ;
+	void stickCapEnd(size_t i) ;
+	bool stickMetaFor(SampleInstrument *si,const SampleInstrument::StickMap &m,CurveMeta &cm) ;
 	void capBegin() ;
 	void capTick() ;
 	void capEnd() ;

@@ -3349,6 +3349,7 @@ void InstrumentView::drawZoneStrip(SampleInstrument *si,int X,int Y,int W,int H,
 // trk2als: ~25 veces por segundo; si el cursor se movió, redibujar las figuras
 bool InstrumentView::Tick() {
 	if (capping_) capTick() ;
+	if (!HasModal()) stickTick() ;   // las palancas: grabar o anotar para capturar
 	if (!touching_ || HasModal()) return false ;
 	recordTouch() ;
 	return !touching_ ;   // se acabó: a redibujar
@@ -7110,6 +7111,214 @@ void InstrumentView::endTouch() {
 }
 
 /************************************************************
+ trk2als: las palancas en la automatización. Con la grabación armada (Y +
+ START), lo que mueve una palanca se escribe en la curva de cada parámetro
+ que mueve, solo mientras se empuja (cada vuelta sobrescribe), y al soltar
+ la curva regresa a lo que había (en "regresan": lo que suena al soltar).
+ Sin grabar, se anota para capturar con la estrella, como lo de las cajas
+ ************************************************************/
+
+// la escala de un parámetro para su curva: la de su caja si está en la
+// página; si no, la del rango de la palanca
+bool InstrumentView::stickMetaFor(SampleInstrument *si,const SampleInstrument::StickMap &m,CurveMeta &cm) {
+	if (metaFor(m.id,cm)) return true ;
+	Variable *v=si->FindVariable(m.id) ;
+	if (!v) return false ;
+	GUIPoint pt(0,0) ;
+	if (m.id==(FourCC)SIP_S_FHZ) {
+		UIFreqVarField tmp(pt,*v) ;
+		curveMeta(&tmp,cm) ;
+		return true ;
+	}
+	std::string fmt=StickNameOf(si,m.id) ;
+	if (fmt.empty()) fmt="valor" ;
+	fmt+=": %d" ;
+	UIIntVarField tmp(pt,*v,fmt.c_str(),m.min,m.max,1,10) ;
+	curveMeta(&tmp,cm) ;
+	return true ;
+}
+
+// grabando: termina el tramo de ese parámetro (en "regresan", la curva baja
+// a lo que suena al soltar: lo que había en la curva o la caja)
+void InstrumentView::stickRecEnd(size_t i,int pos) {
+	StickTake &t=stickRec_[i] ;
+	MixerService::GetInstance()->Lock() ;
+	Clip &c=viewData_->song_->clips_->Get(t.clip) ;
+	AutoLane *lane=c.FindLane(t.id,-1) ;
+	if (lane && t.last>=0) {
+		int at=t.last+1 ;
+		int v=0 ;
+		bool put=false ;
+		if (t.hadOld && t.old.ValueAt(at,v)) put=true ;
+		else if (chanchoStickMode!=1 && current_) {   // sin curva de antes: la caja
+			Variable *var=current_->FindVariable(t.id) ;
+			if (var) { v=var->GetInt() ; put=true ; }
+		}
+		if (put && at<c.Steps()*CLIP_TICKS) {
+			for (size_t k=0;k<lane->points.size();)
+				if (lane->points[k].pos==at) lane->points.erase(lane->points.begin()+k) ;
+				else k++ ;
+			lane->points.push_back(AutoPoint(at,v,false)) ;
+			lane->Sort() ;
+		}
+		std::vector<AutoPoint> out ;   // (puntos que repiten el valor no cambian nada)
+		for (size_t k=0;k<lane->points.size();k++) {
+			const AutoPoint &a=lane->points[k] ;
+			if (!out.empty() && !out.back().ramp && !a.ramp && out.back().value==a.value) continue ;
+			out.push_back(a) ;
+		}
+		lane->points=out ;
+		if (getenv("TRK_LOADLOG")) {
+			fprintf(stderr,"[PALANCA] grabada %c%c%c%c:",char(t.id&0xFF),char((t.id>>8)&0xFF),char((t.id>>16)&0xFF),char((t.id>>24)&0xFF)) ;
+			for (size_t k=0;k<lane->points.size() && k<24;k++) fprintf(stderr," %d=%d",lane->points[k].pos,lane->points[k].value) ;
+			fprintf(stderr,"\n") ;
+		}
+	}
+	MixerService::GetInstance()->Unlock() ;
+	(void)pos ;
+	stickRec_.erase(stickRec_.begin()+i) ;
+	isDirty_=true ;
+}
+
+// sin grabar: el tramo anotado va a la lista de la captura
+void InstrumentView::stickCapEnd(size_t i) {
+	CapSeg &s=stickCap_[i] ;
+	int last=stickCapLast_[i] ;
+	if (!s.pts.empty()) {
+		if (last>s.pts.back().pos) s.pts.push_back(AutoPoint(last,s.pts.back().value,false)) ;
+		s.tEnd=System::GetInstance()->GetClock() ;
+		capSegs_.push_back(s) ;
+		if (capSegs_.size()>64) capSegs_.erase(capSegs_.begin()) ;
+		if (getenv("TRK_LOADLOG")) fprintf(stderr,"[PALANCA] anotado para capturar: %d puntos (%d a %d)\n",int(s.pts.size()),s.pts.front().pos,s.pts.back().pos) ;
+	}
+	stickCap_.erase(stickCap_.begin()+i) ;
+	stickCapLast_.erase(stickCapLast_.begin()+i) ;
+}
+
+void InstrumentView::stickTick() {
+	Player *player=Player::GetInstance() ;
+	bool mine=current_ && current_->GetType()==IT_SAMPLE && chanchoStickTarget==(void *)(SampleInstrument *)current_ ;
+	bool rec=player->IsAutoRec() ;
+	// los parámetros que alguna palanca está moviendo ahora (y con qué valor)
+	std::vector<FourCC> ids ;
+	std::vector<int> vals ;
+	std::vector<const SampleInstrument::StickMap *> maps ;
+	SampleInstrument *si=mine?(SampleInstrument *)current_:0 ;
+	if (si) {
+		const SampleInstrument::StickMap *mp=0 ;
+		int n=si->StickMaps(mp) ;
+		for (int i=0;i<n;i++) {
+			if (!automatable(mp[i].id) || chanchoStick[mp[i].axis]==0) continue ;
+			bool dup=false ;
+			for (size_t k=0;k<ids.size();k++) if (ids[k]==mp[i].id) dup=true ;
+			if (dup) continue ;
+			int v ;
+			if (!si->StickMoving(mp[i].id,v)) {
+				Variable *var=si->FindVariable(mp[i].id) ;
+				if (!var) continue ;
+				v=var->GetInt() ;
+			}
+			ids.push_back(mp[i].id) ;
+			vals.push_back(v) ;
+			maps.push_back(&mp[i]) ;
+		}
+	}
+	int ch=autoChannel() ;
+	int clip=(ch>=0)?autoClip(ch):-1 ;
+	int pos=(clip>=0)?player->ClipTickPos(ch):-1 ;
+	// --- grabando
+	for (size_t i=stickRec_.size();i-->0;) {
+		const StickTake &t=stickRec_[i] ;
+		bool still=false ;
+		for (size_t k=0;k<ids.size();k++) if (ids[k]==t.id) still=true ;
+		bool alive=rec && t.ch==ch && t.clip==clip && pos>=0 && viewData_->currentPlayChain_[t.ch]==t.clip ;
+		if (!still || !alive) stickRecEnd(i,pos) ;
+	}
+	if (rec) while (!stickCap_.empty()) stickCapEnd(stickCap_.size()-1) ;   // (grabando, no se anota aparte)
+	if (rec && pos>=0) {
+		for (size_t k=0;k<ids.size();k++) {
+			int at=-1 ;
+			for (size_t i=0;i<stickRec_.size();i++) if (stickRec_[i].id==ids[k]) at=int(i) ;
+			if (at<0) {
+				Clip &c=viewData_->song_->clips_->Get(clip) ;
+				if (stickRec_.empty()) pushLaneSnap(clip) ;   // un empujón grabado se deshace de una vez
+				StickTake t ;
+				t.id=ids[k] ; t.ch=ch ; t.clip=clip ; t.last=-1 ;
+				AutoLane *l=c.FindLane(ids[k],-1) ;
+				t.hadOld=(l!=0 && !l->points.empty()) ;
+				if (l) t.old=*l ;
+				stickRec_.push_back(t) ;
+				at=int(stickRec_.size())-1 ;
+			}
+			StickTake &t=stickRec_[at] ;
+			// lo de recordTouch: desde la última vez hasta donde va el clip se
+			// sobrescribe (y al dar la vuelta, desde el inicio del loop)
+			MixerService::GetInstance()->Lock() ;
+			Clip &c=viewData_->song_->clips_->Get(t.clip) ;
+			AutoLane &lane=c.GetLane(t.id,-1) ;
+			std::vector<AutoPoint> &p=lane.points ;
+			int from=t.last<0?pos:t.last+1 ;
+			int loopFrom=(c.loopStart>=0?c.loopStart:0)*CLIP_STEPS_PER_PAGE*CLIP_TICKS ;
+			bool wrapped=(t.last>=0 && pos<t.last) ;
+			for (size_t q=0;q<p.size();) {
+				bool gone=wrapped ? (p[q].pos>=from || (p[q].pos>=loopFrom && p[q].pos<=pos))
+				                  : (p[q].pos>=from && p[q].pos<=pos) ;
+				if (gone) p.erase(p.begin()+q) ;
+				else q++ ;
+			}
+			if (wrapped) p.push_back(AutoPoint(loopFrom,vals[k],false)) ;
+			p.push_back(AutoPoint(pos,vals[k],false)) ;
+			lane.Sort() ;
+			MixerService::GetInstance()->Unlock() ;
+			t.last=pos ;
+		}
+		return ;
+	}
+	// --- sin grabar: anotar para la captura
+	for (size_t i=stickCap_.size();i-->0;) {
+		bool still=false ;
+		for (size_t k=0;k<ids.size();k++) if (ids[k]==stickCap_[i].id) still=true ;
+		bool alive=!rec && stickCap_[i].ch==ch && stickCap_[i].clip==clip && pos>=0 && viewData_->currentPlayChain_[ch]==clip ;
+		if (!still || !alive) stickCapEnd(i) ;
+	}
+	if (rec || pos<0) return ;
+	for (size_t k=0;k<ids.size();k++) {
+		int at=-1 ;
+		for (size_t i=0;i<stickCap_.size();i++) if (stickCap_[i].id==ids[k]) at=int(i) ;
+		if (at<0) {
+			CapSeg s ;
+			if (!stickMetaFor(si,*maps[k],s.meta)) continue ;
+			s.id=ids[k] ; s.ch=ch ; s.clip=clip ;
+			Variable *var=si->FindVariable(ids[k]) ;
+			s.base=var?var->GetInt():vals[k] ;   // (sin curva: después de soltar, la caja)
+			s.tEnd=0 ;
+			stickCap_.push_back(s) ;
+			stickCapLast_.push_back(-1) ;
+			at=int(stickCap_.size())-1 ;
+		}
+		int &last=stickCapLast_[at] ;
+		if (last>=0 && pos<last) {   // el clip dio la vuelta: este tramo cierra al final del loop y otro empieza
+			Clip &c=viewData_->song_->clips_->Get(clip) ;
+			int loopFrom=(c.loopStart>=0?c.loopStart:0)*CLIP_STEPS_PER_PAGE*CLIP_TICKS ;
+			int loopTo=((c.loopStart>=0 && c.loopEnd>=c.loopStart)?(c.loopEnd+1)*CLIP_STEPS_PER_PAGE:c.Steps())*CLIP_TICKS-1 ;
+			if (loopTo>last) last=loopTo ;
+			CapSeg keep=stickCap_[at] ;
+			int lastV=keep.pts.empty()?vals[k]:keep.pts.back().value ;
+			stickCapEnd(at) ;
+			keep.pts.clear() ;
+			if (pos>loopFrom) keep.pts.push_back(AutoPoint(loopFrom,lastV,false)) ;
+			stickCap_.push_back(keep) ;
+			stickCapLast_.push_back(loopFrom) ;
+			at=int(stickCap_.size())-1 ;
+		}
+		std::vector<AutoPoint> &p=stickCap_[at].pts ;
+		if (!p.empty() && p.back().pos==pos) p.back().value=vals[k] ;
+		else if (p.empty() || p.back().value!=vals[k]) p.push_back(AutoPoint(pos,vals[k],false)) ;
+		stickCapLast_[at]=pos ;
+	}
+}
+
+/************************************************************
  trk2als: captura de automatización (R2)
  ************************************************************/
 
@@ -7268,13 +7477,14 @@ void InstrumentView::capWrite(const CapSeg &s) {
 }
 
 unsigned long InstrumentView::LastCaptureMove() {
-	unsigned long newest=capping_?System::GetInstance()->GetClock():0 ;
+	unsigned long newest=(capping_ || !stickCap_.empty())?System::GetInstance()->GetClock():0 ;
 	for (size_t i=0;i<capSegs_.size();i++) if (capSegs_[i].tEnd>newest) newest=capSegs_[i].tEnd ;
 	return newest ;
 }
 
 const char *InstrumentView::CaptureAutomation(int track) {
 	if (capping_) capEnd() ;
+	while (!stickCap_.empty()) stickCapEnd(stickCap_.size()-1) ;   // (lo de las palancas, también)
 	// la pista donde moviste algo por última vez (no importa dónde estés
 	// ahora); solo esa. Sin nada anotado, R2 no hace nada (ni avisa)
 	// (... salvo que la pista no tenga clip: ahí no hay dónde capturar)
