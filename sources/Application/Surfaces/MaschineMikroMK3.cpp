@@ -2932,6 +2932,11 @@ static void mkLights() {
 		unsigned char kid ;
 		Clip *kclip = mkClip(c, &kid) ;
 		int kplay = kclip ? mkPlayStep(c, kid) : -1 ;
+		bool held[128] = {false} ;   // las notas que estás apretando (como el Push: en todos los pads donde están, verdes)
+		for (int n = 1; n <= 16; n++) {
+			int hp = mkKeyPitch(c, n) ;
+			if (hp >= 0 && mkPadHeld[(3 - (n - 1) / 4) * 4 + (n - 1) % 4]) held[hp] = true ;
+		}
 		for (int n = 1; n <= 16; n++) {
 			int idx = (3 - (n - 1) / 4) * 4 + (n - 1) % 4 ;
 			int pitch = mkKeyPitch(c, n) ;
@@ -2947,8 +2952,9 @@ static void mkLights() {
 				}
 			if (sounding) v = mkPadVal(C_YELLOW, BRIGHT) ;
 			// la última nota que tocaste (o la que aprietas): su mismo color, brillante (sonando en el clip: verde)
-			bool last = (pitch == mkNote[c] && !mkKit(c)) || mkPadHeld[idx] ;
+			bool last = pitch == mkNote[c] && !mkKit(c) ;
 			if (last) v = sounding ? mkPadVal(C_GREEN, BRIGHT) : isRoot ? mkTrackPad(c, BRIGHT) : mkPadVal(C_WHITE, BRIGHT) ;
+			if (held[pitch]) v = mkPadVal(C_GREEN, BRIGHT) ;
 			mkPadLed(idx, v) ;
 		}
 		break ;
