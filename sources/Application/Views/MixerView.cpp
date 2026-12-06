@@ -498,7 +498,7 @@ void MixerView::DrawView() {
         mixerRow_ = 1;
         drawStrips();
         drawHelpBar(fxRow_ == 2 ? "<>:elegir pista;^:sus envíos (REV, ECO);A+^v:volumen;A+<>:volumen, fino;B+A:volumen a tope;B+SEL:mute;B+START:solo;B:quitar mutes y solos;R:ver el master;L:quitarlo;START:play / stop;SEL+^:a la Session"
-                               : "<>:elegir pista;^v:ECO, REV, volumen;A+^v:cuánto manda;A+<>:de 1 en 1;B+A:no manda nada;clic de palanca:mapear el envío;master, ECO:A+<> cada cuánto;master, ECO:A+^v cuánto regresa;master, REV:A+^v tamaño;master, REV:A+<> brillo;START:play / stop;SEL+^:a la Session");
+                               : "<>:elegir pista;^v:ECO, REV, volumen;A+^v:cuánto manda;A+<>:de 1 en 1;B+A:no manda nada;SEL+clic de palanca:mapear el envío;clic con la palanca empujada:fijar;master, ECO:A+<> cada cuánto;master, ECO:A+^v cuánto regresa;master, REV:A+^v tamaño;master, REV:A+<> brillo;START:play / stop;SEL+^:a la Session");
         if (mapState_) {   // trk2als: mapear el envío
             std::string name, line;
             stickMapLine(name, line);

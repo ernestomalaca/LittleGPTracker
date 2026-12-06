@@ -1211,15 +1211,28 @@ void AppWindow::onUpdate() {
             // trk2als: el audio dibuja la posición (OnPlayerUpdate) con este
             // mismo candado: sin él, los dos pisaban la lista de figuras
             SysMutexLocker locker(drawMutex_);
-            // trk2als: el clic de una palanca: a la pantalla del instrumento
+            // trk2als: el clic de una palanca. Con la palanca empujada, en
+            // cualquier pantalla: fija lo que suena. Select + clic: mapear la
+            // caja donde estás (en el instrumento) o el envío (en la mixer).
+            // B + A + clic en el instrumento: fuera sus curvas
             for (int p = 0; p < 2; p++) {
                 int c = chanchoStickClick[p];
                 if (c == stickClickSeen_[p]) continue;
                 stickClickSeen_[p] = c;
-                if (chanchoStickTarget && _currentView == (View *)_instrumentView && !_overlayOn)
-                    _instrumentView->StickClick(p, stickTrack_);
-                else if (_currentView == (View *)_mixerView && !_overlayOn)
-                    _mixerView->StickClick(p);
+                if (_overlayOn || !_instrumentView) continue;
+                bool inInstr = _currentView == (View *)_instrumentView;
+                if (View::physMask_ & EPBM_SELECT) {
+                    View::selChord_ = true;   // (al soltar Select no es un toque)
+                    if (inInstr && chanchoStickTarget) _instrumentView->StickClick(p, stickTrack_);
+                    else if (_currentView == (View *)_mixerView) _mixerView->StickClick(p);
+                    else _currentView->SetNotification("mapear: en el instrumento o la mixer");
+                } else if (inInstr && _instrumentView->StickDelete(p)) {
+                } else {
+                    const char *m = _instrumentView->StickFixAny(p, chanchoStickTarget, stickTrack_);
+                    if (m) _currentView->SetNotification(m);
+                }
+                _currentView->SetDirty(true);
+                _isDirty = true;
             }
             _currentView->AnimationUpdate();
             if (!_overlayOn) _currentView->RefreshTopBar();   // trk2als: la marquesina de la barra
@@ -1325,6 +1338,7 @@ void AppWindow::captureNow() {
 void AppWindow::joyButton(unsigned short v, bool pressed, bool repeat) {
     unsigned short phys = _mask;
     View::physMask_ = phys;
+    if (pressed && !repeat && v == EPBM_SELECT) View::selChord_ = false;   // trk2als: un Select nuevo
 
     if (_currentView->HasModal()) {   // las ventanitas: A, B y flechas tal cual
         _currentView->ProcessButton(phys & ~EPBM_SELECT, pressed);

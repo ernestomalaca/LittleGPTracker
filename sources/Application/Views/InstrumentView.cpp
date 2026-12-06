@@ -1554,7 +1554,7 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	// trk2als: Select tocado solo (sin nada más): de las cajas al dibujo y de
 	// regreso, como notas <-> curva en el clip
 	if (pressed) selTap_=(mask==EPBM_SELECT) ;
-	else if (selTap_ && mask==0) {
+	else if (selTap_ && mask==0 && !View::selChord_) {
 		// (Sampler: del dibujo a las cajas, y ahí se queda hasta otro Select)
 		selTap_=false ;
 		bool was=drawEditing() ;
@@ -4980,23 +4980,45 @@ std::string InstrumentView::stickParamValue(SampleInstrument *si,FourCC id,int v
 
 // trk2als: el clic de una palanca en esta pantalla. Con los recuadros a la
 // vista y la palanca empujada ("regresan"): fija lo que suena
+// trk2als: B + A + clic de una palanca: fuera sus curvas (en este clip)
+bool InstrumentView::StickDelete(int p) {
+	if (!current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	if ((View::physMask_&(EPBM_B|EPBM_A))!=(EPBM_B|EPBM_A)) return false ;
+	baStick_=true ;
+	deleteStickLanes(p) ;
+	return true ;
+}
+
+// trk2als: el clic de una palanca empujada ("regresan"), en cualquier
+// pantalla: lo que suena se queda fijo en las cajas del instrumento que
+// mueven las palancas (se deshace aquí, en el instrumento)
+const char *InstrumentView::StickFixAny(int p,void *target,int track) {
+	if (chanchoStickPaused) return 0 ;   // (un diálogo de mapeo abierto)
+	SampleInstrument *si=(SampleInstrument *)target ;
+	if (!si) return "esta pista no tiene instrumento" ;
+	if (chanchoStickMode!=0) return "en 'se quedan' ya se queda ahí" ;
+	if (chanchoStick[2*p]==0 && chanchoStick[2*p+1]==0) {
+		return "empuja la palanca y presiona" ;
+	}
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	bool any=false ;
+	for (int i=0;i<n;i++) if (mp[i].axis/2==p && chanchoStick[mp[i].axis]!=0) any=true ;
+	if (!any) return p?"la palanca derecha no mueve nada aquí":"la palanca izquierda no mueve nada aquí" ;
+	ParamSnap before=snapOf(si,track) ;   // (fijar se deshace)
+	si->StickFix(p,track) ;
+	pushParamSnap(before) ;
+	isDirty_=true ;
+	return p?"palanca derecha: fijada":"palanca izquierda: fijada" ;
+}
+
+// trk2als: Select + clic de una palanca: la caja donde estás, a la palanca
+// que muevas (lo manda AppWindow)
 void InstrumentView::StickClick(int p,int track) {
+	(void)p ; (void)track ;
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
-	if ((View::physMask_&(EPBM_B|EPBM_A))==(EPBM_B|EPBM_A)) {   // B + A + clic: fuera las curvas de esa palanca (en este clip)
-		baStick_=true ;
-		deleteStickLanes(p) ;
-		return ;
-	}
 	SampleInstrument *si=(SampleInstrument *)current_ ;
-	bool pads=isSynth() && gridMode_ && !outEdit_ && !envEdit_ && pageCount_>0 && page_[1]<pageCount_ && !strcmp(pageName_[page_[1]],"SAMPLER") ;
 	if (mapState_) return ;
-	if (pads && chanchoStickMode==0 && (chanchoStick[2*p]!=0 || chanchoStick[2*p+1]!=0)) {
-		ParamSnap before=snapNow() ;   // (fijar se deshace)
-		si->StickFix(p,track) ;
-		pushParamSnap(before) ;
-		DrawView() ;
-		return ;
-	}
 	// sin empujar: la caja donde estás (la iluminada: en el dibujo no es el
 	// foco de siempre), a la palanca que muevas
 	FourCC here=0 ;
@@ -5040,21 +5062,29 @@ void InstrumentView::StickClick(int p,int track) {
 // trk2als: deshacer los parámetros: la foto de todo el instrumento (y los
 // envíos de su pista)
 InstrumentView::ParamSnap InstrumentView::snapNow() {
+	int track=-1 ;
+	for (int k=0;k<SONG_CHANNEL_COUNT;k++)
+		if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_) { track=k ; break ; }
+	return snapOf(current_,track) ;
+}
+
+// la foto de un instrumento cualquiera (el que mueven las palancas puede no
+// ser el que se ve) y los envíos de su pista
+InstrumentView::ParamSnap InstrumentView::snapOf(I_Instrument *in,int track) {
 	ParamSnap s ;
-	s.instr=current_ ;
+	s.instr=in ;
 	s.track=-1 ;
 	s.send[0]=s.send[1]=0 ;
 	s.seq=0 ;
-	if (!current_) return s ;
-	IteratorPtr<Variable> it(current_->GetIterator()) ;
+	if (!in) return s ;
+	IteratorPtr<Variable> it(in->GetIterator()) ;
 	for (it->Begin();!it->IsDone();it->Next()) {
 		Variable &v=it->CurrentItem() ;
 		if (v.GetID()==(FourCC)SIP_S_ETAB) { s.vals.push_back("") ; continue ; }   // (qué pestaña se ve: no es un cambio)
 		const char *t=v.GetString() ;
 		s.vals.push_back(t?t:"") ;
 	}
-	for (int k=0;k<SONG_CHANNEL_COUNT;k++)
-		if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_) { s.track=k ; break ; }
+	s.track=(track>=0 && track<SONG_CHANNEL_COUNT)?track:-1 ;
 	if (s.track>=0) {
 		s.send[0]=Mixer::GetInstance()->GetSend(0,s.track) ;
 		s.send[1]=Mixer::GetInstance()->GetSend(1,s.track) ;
@@ -5275,7 +5305,7 @@ void InstrumentView::drawStickList(SampleInstrument *si,int X,int Y,int W,int H)
 	}
 	if (n<=0) {
 		DrawText(X+8,Y+60,"sin mapeos",fg,1) ;
-		DrawText(X+8,Y+92,"clic de una palanca sobre una caja",dim,1) ;
+		DrawText(X+8,Y+92,"SEL + clic de palanca en una caja",dim,1) ;
 		return ;
 	}
 	int track=-1 ;

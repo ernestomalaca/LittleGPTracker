@@ -477,6 +477,7 @@ void View::drawVUMeter(uint8_t leftBars, uint8_t rightBars, GUIPoint pos,
 std::string View::projectName_ ;
 unsigned short View::pressedButton_=0 ;
 unsigned short View::physMask_=0 ;
+bool View::selChord_=false ;
 
 // trk2als: la marquesina: quieto 1.5 s, el texto que no cabe avanza una letra
 // cada 250 ms (y da la vuelta)

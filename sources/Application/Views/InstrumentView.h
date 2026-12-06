@@ -175,7 +175,9 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	std::string stickParamName(SampleInstrument *si,FourCC id) ;
 	std::string stickParamValue(SampleInstrument *si,FourCC id,int v) ;
 public:
-	void StickClick(int p,int track) ;   // trk2als: el clic de una palanca (lo manda AppWindow)
+	void StickClick(int p,int track) ;   // trk2als: Select + clic de una palanca: mapear (lo manda AppWindow)
+	bool StickDelete(int p) ;            // B + A + clic: fuera sus curvas
+	const char *StickFixAny(int p,void *target,int track) ;   // (el aviso)   // clic con la palanca empujada: fijar (cualquier pantalla)
 	// trk2als: lo de mapear que también usa la mixer (los envíos)
 	static void DrawStickDialog(View &v,int state,int axis,const char *name,const char *line,const char *warn=0) ;
 	static std::string StickAlready(SampleInstrument *si,int axis,FourCC id) ;
@@ -340,6 +342,7 @@ private:
 	ParamSnap gestureSnap_ ;
 	bool stickGesture_ ;
 	ParamSnap snapNow() ;
+	ParamSnap snapOf(I_Instrument *in,int track) ;
 	bool sameSnap(const ParamSnap &a,const ParamSnap &b) ;
 	void restoreSnap(const ParamSnap &s) ;
 	void pushParamSnap(ParamSnap &s) ;

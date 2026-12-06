@@ -1326,7 +1326,7 @@ void ClipView::handleButton(unsigned short mask, bool pressed) {
     unsigned short v = View::pressedButton_;
     // Select tocado solo: de las notas a la última curva y de vuelta
     if (pressed) selTapC_ = (v == EPBM_SELECT && mask == EPBM_SELECT);
-    else if (selTapC_ && !(mask & EPBM_SELECT)) {
+    else if (selTapC_ && !(mask & EPBM_SELECT) && !View::selChord_) {
         selTapC_ = false;
         marking_ = false;
         curveToggle();
