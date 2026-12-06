@@ -426,6 +426,11 @@ SampleInstrument::SampleInstrument() {
 }
 
 SampleInstrument::~SampleInstrument() {
+	// trk2als: al cambiar de proyecto se borran los instrumentos; si las
+	// palancas lo seguían apuntando, el audio tocaba memoria ya liberada (crash
+	// al abrir otro proyecto)
+	if (chanchoStickTarget==(void *)this) chanchoStickTarget=0 ;
+	if (chanchoStickLast==(void *)this) chanchoStickLast=0 ;
 	for (int ch=0;ch<SI_VOICE_COUNT;ch++) {   // trk2als
 		delete stretch_[ch] ;
 		dropCache(renderParams_+ch) ;
@@ -2170,6 +2175,7 @@ int SampleInstrument::ModAmount(int k,int d) {
 
 volatile float chanchoStick[4]={0,0,0,0} ;
 void * volatile chanchoStickTarget=0 ;
+void * volatile chanchoStickLast=0 ;   // el que movían en el bloque anterior (para soltarlo)
 volatile int chanchoStickMode=0 ;
 volatile float chanchoStickSens=0.5f ;
 volatile int chanchoStickClick[2]={0,0} ;
@@ -2456,7 +2462,6 @@ void SampleInstrument::StickStay(int track,float dt) {
 // una vez por bloque, desde el mezclador (con su candado): suaviza las
 // palancas y deja listo lo que mueven en el instrumento seleccionado
 void chanchoStickAudioTick() {
-	static void *last=0 ;
 	static int epoch=0 ;
 	bool snap=(epoch!=chanchoStickEpoch) ;
 	epoch=chanchoStickEpoch ;
@@ -2471,8 +2476,9 @@ void chanchoStickAudioTick() {
 		s[k]=m ;
 	}
 	void *tg=chanchoStickTarget ;
+	void *last=chanchoStickLast ;
 	if (last && last!=tg) ((SampleInstrument *)last)->StickClear() ;
-	last=tg ;
+	chanchoStickLast=tg ;
 	if (tg) ((SampleInstrument *)tg)->StickApply(s) ;
 }
 
