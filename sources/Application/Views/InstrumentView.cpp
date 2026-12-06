@@ -1,4 +1,5 @@
 #include "InstrumentView.h"
+#include "MidiCapture.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Instruments/SF2Import.h"
 #include "Application/Instruments/SoundFontPreset.h"
@@ -7211,8 +7212,8 @@ void InstrumentView::stickRecEnd(size_t i,int pos) {
 		int v=0 ;
 		bool put=false ;
 		if (t.hadOld && t.old.ValueAt(at,v)) put=true ;
-		else if (chanchoStickMode!=1 && current_) {   // sin curva de antes: la caja
-			Variable *var=current_->FindVariable(t.id) ;
+		else if (chanchoStickMode!=1 && trackInstr(t.ch)) {   // sin curva de antes: la caja (del instrumento de esa pista)
+			Variable *var=trackInstr(t.ch)->FindVariable(t.id) ;
 			if (var) { v=var->GetInt() ; put=true ; }
 		}
 		if (put && at<c.Steps()*CLIP_TICKS) {
@@ -7257,14 +7258,40 @@ void InstrumentView::stickCapEnd(size_t i) {
 }
 
 void InstrumentView::stickTick() {
-	Player *player=Player::GetInstance() ;
 	bool mine=current_ && current_->GetType()==IT_SAMPLE && chanchoStickTarget==(void *)(SampleInstrument *)current_ ;
-	bool rec=player->IsAutoRec() ;
+	int ch=autoChannel() ;
+	stickTickFor(mine?(SampleInstrument *)current_:0,ch,stickRecOn(ch)) ;
+}
+
+// trk2als: se graba lo que mueven las palancas con la grabación de
+// automatización armada (Y + Start en el instrumento) o mientras se graba en
+// vivo un clip de esa pista (Y + Start en la Session)
+bool InstrumentView::stickRecOn(int ch) {
+	if (Player::GetInstance()->IsAutoRec()) return true ;
+	int rch=-1 ;
+	return ch>=0 && MidiCapture::RecState(&rch)==2 && rch==ch ;
+}
+
+// trk2als: en las demás pantallas (lo llama AppWindow): las palancas se
+// graban o se anotan para capturar igual, en la pista de ese instrumento
+void InstrumentView::StickTickBackground(void *target,int track) {
+	if (track<0 || track>=SONG_CHANNEL_COUNT) target=0 ;
+	stickTickFor((SampleInstrument *)target,track,stickRecOn(track)) ;
+}
+
+// el instrumento de una pista (o 0)
+I_Instrument *InstrumentView::trackInstr(int ch) {
+	if (ch<0 || ch>=SONG_CHANNEL_COUNT) return 0 ;
+	int id=viewData_->project_->GetTrackInstrument(ch) ;
+	return id>=0?viewData_->project_->GetInstrumentBank()->GetInstrument(id):0 ;
+}
+
+void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
+	Player *player=Player::GetInstance() ;
 	// los parámetros que alguna palanca está moviendo ahora (y con qué valor)
 	std::vector<FourCC> ids ;
 	std::vector<int> vals ;
 	std::vector<const SampleInstrument::StickMap *> maps ;
-	SampleInstrument *si=mine?(SampleInstrument *)current_:0 ;
 	if (si) {
 		const SampleInstrument::StickMap *mp=0 ;
 		int n=si->StickMaps(mp) ;
@@ -7284,7 +7311,6 @@ void InstrumentView::stickTick() {
 			maps.push_back(&mp[i]) ;
 		}
 	}
-	int ch=autoChannel() ;
 	int clip=(ch>=0)?autoClip(ch):-1 ;
 	int pos=(clip>=0)?player->ClipTickPos(ch):-1 ;
 	// --- grabando

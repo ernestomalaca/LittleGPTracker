@@ -233,6 +233,10 @@ void AppWindow::stickTick() {
     last = now;
     if (dt > 0.1f) dt = 0.1f;
     if (si && chanchoStickMode == 1 && !chanchoStickPaused) si->StickStay(ch, dt);
+    // trk2als: en las demás pantallas, lo que mueven las palancas también se
+    // graba (o se anota para capturar con la estrella)
+    if (_instrumentView && _currentView != (View *)_instrumentView && !_overlayOn)
+        _instrumentView->StickTickBackground(si, ch);
 }
 
 // trk2als: tema Lavanda (se cambia en config.xml)

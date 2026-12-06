@@ -177,7 +177,8 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 public:
 	void StickClick(int p,int track) ;   // trk2als: Select + clic de una palanca: mapear (lo manda AppWindow)
 	bool StickDelete(int p) ;            // B + A + clic: fuera sus curvas
-	const char *StickFixAny(int p,void *target,int track) ;   // (el aviso)   // clic con la palanca empujada: fijar (cualquier pantalla)
+	const char *StickFixAny(int p,void *target,int track) ;   // (el aviso)
+	void StickTickBackground(void *target,int track) ;   // las palancas en las demás pantallas: grabar o anotar para capturar   // clic con la palanca empujada: fijar (cualquier pantalla)
 	// trk2als: lo de mapear que también usa la mixer (los envíos)
 	static void DrawStickDialog(View &v,int state,int axis,const char *name,const char *line,const char *warn=0) ;
 	static std::string StickAlready(SampleInstrument *si,int axis,FourCC id) ;
@@ -371,6 +372,9 @@ private:
 	std::vector<CapSeg> stickCap_ ;
 	std::vector<int> stickCapLast_ ;
 	void stickTick() ;
+	void stickTickFor(SampleInstrument *si,int ch,bool rec) ;
+	bool stickRecOn(int ch) ;
+	I_Instrument *trackInstr(int ch) ;
 	void stickRecEnd(size_t i,int pos) ;
 	void stickCapEnd(size_t i) ;
 	bool stickMetaFor(SampleInstrument *si,const SampleInstrument::StickMap &m,CurveMeta &cm) ;
