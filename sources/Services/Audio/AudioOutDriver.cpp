@@ -93,9 +93,16 @@ void AudioLogFlush() {
 }
 static double g_busy = 0, g_busyCpu = 0, g_span = 0;
 
+// trk2als: lo que enseña la pantalla. Un bloque de 256 muestras dura 6 ms y
+// cualquier interrupción del sistema lo hace ver lento aunque no pase nada
+// (el pico saltaba sin razón). Se enseña el pico del último segundo del
+// promedio de 8 bloques seguidos (~46 ms); "MAX" solo si de verdad se quedó
+// sin audio la salida en ese segundo
+static int g_ring[8] = {0}, g_ringPos = 0, g_ringSum = 0, g_showWindow = 0;
+static volatile int g_show = 0;
 void GetAudioLoad(int &current, int &peak) {
     current = g_loadNow;
-    peak = g_loadPeak;
+    peak = g_show;
 }
 
 void AudioOutDriver::Trigger() {
@@ -170,10 +177,22 @@ void AudioOutDriver::loadStats(double before, double beforeCpu) {
             if (load > g_lateMax) g_lateMax = load;
         }
         if (load > g_loadWindow) g_loadWindow = load;
+        g_ringSum += load - g_ring[g_ringPos];
+        g_ring[g_ringPos] = load;
+        g_ringPos = (g_ringPos + 1) & 7;
+        if (g_ringSum / 8 > g_showWindow) g_showWindow = g_ringSum / 8;
         if (now - g_loadSince >= 1.0) {      // el pico del último segundo
             g_loadPeak = g_loadWindow;
             g_loadWindow = 0;
             g_loadSince = now;
+            {   // lo de la pantalla (ver GetAudioLoad)
+                static int underSeen = 0;
+                int u = AudioDriver::underruns_;
+                int show = g_showWindow > 99 ? 99 : g_showWindow;
+                g_show = (u != underSeen) ? 100 : show;
+                underSeen = u;
+                g_showWindow = 0;
+            }
             static int logIt = -1;          // TRK_LOADLOG=1: una línea por segundo
             if (logIt < 0) logIt = getenv("TRK_LOADLOG") ? 1 : 0;
             // (no se escribe desde aquí: escribir en la SD desde el hilo del

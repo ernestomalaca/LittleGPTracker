@@ -56,6 +56,10 @@ public:
 	static void *AcquireAny(const WarpCacheKey &k) ;
 	static void AddRef(void *h) ;
 	static void Release(void *h) ;
+	// trk2als: desde la pantalla, cada vuelta: copia lo pedido (el audio no copia)
+	static void Service() ;
+	// un sample se suelta: lo que esperaba copiarse de ahí se olvida
+	static void DataGone(const void *data) ;
 	static const short *Frames(void *h) ;   // intercalado, 'channels' por cuadro
 	static int Length(void *h) ;            // cuadros (con loop: hasta el fin de la vuelta)
 	static int LoopStart(void *h) ;

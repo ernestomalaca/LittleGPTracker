@@ -120,6 +120,10 @@ std::mutex mtx ;
 std::condition_variable cv ;
 std::vector<Entry *> entries ;
 std::deque<Entry *> pending ;
+// trk2als: pedidos nuevos cuyo pedazo de sample falta copiar. Se copia en el
+// hilo de la pantalla (WarpCache::Service): copiar varios MB desde el hilo del
+// audio hacía que ese bloque llegara tarde (el MAX al darle play)
+std::deque<Entry *> copyQueue ;
 size_t bytes=0 ;
 size_t budget=size_t(256)*1024*1024 ;
 unsigned long useClock=0 ;
@@ -545,7 +549,7 @@ void worker(int idx) {
 // hay algo que la música está esperando (un clip por entrar, un tempo nuevo)
 bool urgentWork() {
 	std::lock_guard<std::mutex> lk(mtx) ;
-	return !pending.empty() || busyWorkers>0 || !diskQueue.empty() ;
+	return !pending.empty() || busyWorkers>0 || !diskQueue.empty() || !copyQueue.empty() ;
 }
 
 // trk2als: primero la tarjeta, en su propio hilo: lo que ya estaba preparado
@@ -685,7 +689,6 @@ void *WarpCache::Acquire(const WarpCacheKey &k) {
 		return 0 ;
 	}
 	e->srcLo=lo ;
-	e->src.assign(k.data+size_t(lo)*k.channels,k.data+size_t(lo)*k.channels+n) ;
 	// trk2als: lo del mismo loop a otra velocidad que todavía no empieza ya
 	// no sirve (al mover el tempo de 1 en 1 se formaban todos los de en medio)
 	for (size_t i=0;i<pending.size();) {
@@ -702,21 +705,76 @@ void *WarpCache::Acquire(const WarpCacheKey &k) {
 		}
 		i++ ;
 	}
-	diskQueue.push_back(e) ;
-	diskQCv.notify_one() ;
-	if (!workerStarted) {
-		std::thread(diskLoader).detach() ;
-		// un hilo por núcleo libre (la RG353V tiene 4: el audio usa uno)
-		workerStarted=true ;
-		// la RG353V tiene 4 núcleos: uno para el audio, otro para la interfaz
-		unsigned n=std::thread::hardware_concurrency() ;
-		n=(n>2)?n-2:1 ;
-		if (n>2) n=2 ;
-		if (getenv("TRK_WORKERS")) n=atoi(getenv("TRK_WORKERS")) ;   // (pruebas)
-		if (n<1) n=1 ;
-		for (unsigned i=0;i<n;i++) std::thread(worker,int(i)).detach() ;
+	// (lo mismo con lo que todavía ni se copia)
+	for (size_t i=0;i<copyQueue.size();) {
+		Entry *o=copyQueue[i] ;
+		const WarpCacheKey &a=o->key ;
+		if (a.data==k.data && a.channels==k.channels && a.start==k.start &&
+		    a.loopStart==k.loopStart && a.loopEnd==k.loopEnd && a.loop==k.loop &&
+		    o->fingerprint==fp && o->refs.load()==0) {
+			copyQueue.erase(copyQueue.begin()+i) ;
+			for (size_t j=0;j<entries.size();j++) if (entries[j]==o) { entries.erase(entries.begin()+j) ; break ; }
+			delete o ;
+			continue ;
+		}
+		i++ ;
 	}
+	copyQueue.push_back(e) ;   // la copia la hace la pantalla (Service)
 	return 0 ;
+}
+
+// trk2als: desde el hilo de la pantalla (cada vuelta del ciclo principal):
+// copia el pedazo de sample de los pedidos nuevos y los manda a buscar en la
+// tarjeta o a estirar. La pantalla es la que suelta los samples, así que aquí
+// no pueden desaparecer a media copia (ver DataGone)
+void WarpCache::Service() {
+	for (;;) {
+		Entry *e ;
+		WarpCacheKey k ;
+		int lo ;
+		{
+			std::lock_guard<std::mutex> lk(mtx) ;
+			if (copyQueue.empty()) return ;
+			e=copyQueue.front() ;
+			copyQueue.pop_front() ;
+			k=e->key ;
+			lo=e->srcLo ;
+		}
+		// (fuera del candado: el audio no espera a la copia)
+		size_t n=size_t(k.loopEnd-lo)*k.channels ;
+		std::vector<short> src(k.data+size_t(lo)*k.channels,k.data+size_t(lo)*k.channels+n) ;
+		{
+			std::lock_guard<std::mutex> lk(mtx) ;
+			e->src.swap(src) ;
+			diskQueue.push_back(e) ;
+			if (!workerStarted) {
+				std::thread(diskLoader).detach() ;
+				workerStarted=true ;
+				// la RG353V tiene 4 núcleos: uno para el audio, otro para la interfaz
+				unsigned nw=std::thread::hardware_concurrency() ;
+				nw=(nw>2)?nw-2:1 ;
+				if (nw>2) nw=2 ;
+				if (getenv("TRK_WORKERS")) nw=atoi(getenv("TRK_WORKERS")) ;   // (pruebas)
+				if (nw<1) nw=1 ;
+				for (unsigned i=0;i<nw;i++) std::thread(worker,int(i)).detach() ;
+			}
+		}
+		diskQCv.notify_one() ;
+	}
+}
+
+// trk2als: un sample se suelta (o se cambia su memoria): lo que esperaba
+// copiarse de ahí ya no se pide
+void WarpCache::DataGone(const void *data) {
+	if (!data) return ;
+	std::lock_guard<std::mutex> lk(mtx) ;
+	for (size_t i=0;i<copyQueue.size();) {
+		Entry *o=copyQueue[i] ;
+		if ((const void *)o->key.data!=data || o->refs.load()>0) { i++ ; continue ; }
+		copyQueue.erase(copyQueue.begin()+i) ;
+		for (size_t j=0;j<entries.size();j++) if (entries[j]==o) { entries.erase(entries.begin()+j) ; break ; }
+		delete o ;
+	}
 }
 
 void WarpCache::AddRef(void *h) { if (h) ((Entry *)h)->refs++ ; }
@@ -950,6 +1008,8 @@ void WarpStretch::SetQuality(int,bool) {}
 void *WarpCache::Acquire(const WarpCacheKey &) { return 0 ; }
 bool WarpCache::Building(const WarpCacheKey &) { return false ; }
 void *WarpCache::AcquireAny(const WarpCacheKey &) { return 0 ; }
+void WarpCache::Service() {}
+void WarpCache::DataGone(const void *) {}
 int WarpPreview::Request(const char *,const char *,double,float,int) { return 0 ; }
 void WarpDisk::SetDir(const char *,int) {}
 int WarpDisk::Prepared(const char *,int) { return 0 ; }

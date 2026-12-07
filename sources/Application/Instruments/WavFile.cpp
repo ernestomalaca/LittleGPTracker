@@ -1,5 +1,6 @@
 
 #include "WavFile.h"
+#include "WarpStretch.h"
 #include "System/Console/Trace.h"
 #include "Foundation/Types/Types.h"
 #include "Services/Time/TimeService.h"
@@ -58,6 +59,7 @@ WavFile::~WavFile() {
 		file_->Close() ;
 		delete file_ ;
 	}
+	WarpCache::DataGone(samples_) ;   // trk2als
 	SAFE_FREE(samples_) ;
 	SAFE_FREE(readBuffer_) ;
 } ;
@@ -300,6 +302,7 @@ bool WavFile::GetBuffer(long start,long size) {
 
 	int sampleBufferSize=2*channelCount_*size ;
 	if (sampleBufferSize>sampleBufferSize_) {
+		WarpCache::DataGone(samples_) ;   // trk2als
 		SAFE_FREE(samples_) ;
 		samples_=(short *)SYS_MALLOC(sampleBufferSize) ;
 		sampleBufferSize_=sampleBufferSize ;

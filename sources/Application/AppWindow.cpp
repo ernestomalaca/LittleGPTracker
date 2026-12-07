@@ -1,5 +1,6 @@
 #include <unistd.h>
 #include "AppWindow.h"
+#include "Application/Instruments/WarpStretch.h"
 #include "Application/Commands/ApplicationCommandDispatcher.h"
 #include "Application/Commands/EventDispatcher.h"
 #include "Application/Instruments/SamplePool.h"
@@ -1099,6 +1100,7 @@ void AudioLogFlush();   // trk2als: AudioOutDriver.cpp
 
 void AppWindow::onUpdate() {
     AudioLogFlush();   // trk2als: las líneas del audio se escriben desde aquí, no desde su hilo
+    WarpCache::Service();   // trk2als: el pre-render pedido por el audio se copia aquí
     if (s_redrawPending && System::GetInstance()->GetClock() - s_lastEventRedraw >= 50) {
         s_redrawPending = false;
         s_lastEventRedraw = System::GetInstance()->GetClock();
