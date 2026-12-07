@@ -118,6 +118,39 @@ static bool find(const std::string &id, Dev &d) {
 	return false ;
 }
 
+// los controles que trae una tarjeta (al registro, una vez por nombre): para
+// saber si una interfaz USB tiene algo como un loopback que se pueda apagar
+static void logControls(int card, const std::string &name) {
+	static std::string done ;
+	if (done.find("|" + name + "|") != std::string::npos) return ;
+	done += "|" + name + "|" ;
+	snd_mixer_t *m = 0 ;
+	if (snd_mixer_open(&m, 0) < 0) return ;
+	char hw[16] ;
+	snprintf(hw, sizeof(hw), "hw:%d", card) ;
+	if (snd_mixer_attach(m, hw) < 0 || snd_mixer_selem_register(m, 0, 0) < 0 || snd_mixer_load(m) < 0) {
+		snd_mixer_close(m) ;
+		return ;
+	}
+	int k = 0 ;
+	for (snd_mixer_elem_t *e = snd_mixer_first_elem(m); e; e = snd_mixer_elem_next(e)) {
+		const char *en = snd_mixer_selem_get_name(e) ;
+		int sw = 0, sw2 = 0 ;
+		bool ps = snd_mixer_selem_has_playback_switch(e), cs = snd_mixer_selem_has_capture_switch(e) ;
+		if (ps) snd_mixer_selem_get_playback_switch(e, SND_MIXER_SCHN_FRONT_LEFT, &sw) ;
+		if (cs) snd_mixer_selem_get_capture_switch(e, SND_MIXER_SCHN_FRONT_LEFT, &sw2) ;
+		Trace::Log("AUDIO", "control de %s: '%s'%s%s%s%s%s", name.c_str(), en ? en : "?",
+		           snd_mixer_selem_has_playback_volume(e) ? " vol-salida" : "",
+		           snd_mixer_selem_has_capture_volume(e) ? " vol-entrada" : "",
+		           ps ? (sw ? " salida:on" : " salida:off") : "",
+		           cs ? (sw2 ? " entrada:on" : " entrada:off") : "",
+		           snd_mixer_selem_is_enumerated(e) ? " (lista)" : "") ;
+		k++ ;
+	}
+	if (!k) Trace::Log("AUDIO", "control de %s: ninguno", name.c_str()) ;
+	snd_mixer_close(m) ;
+}
+
 // el camino del micrófono del chip de la consola (rk817): apagado si no se usa
 static void consoleMic(int card, bool on) {
 	snd_mixer_t *m = 0 ;
@@ -282,6 +315,7 @@ static void *capThread(void *) {
 				continue ;
 			}
 			if (d.console) { consoleMic(d.card, true) ; mic = true ; }
+			else logControls(d.card, d.id) ;
 			card = d.card ;
 			char hw[32] ;
 			snprintf(hw, sizeof(hw), "plughw:%d,0", d.card) ;
