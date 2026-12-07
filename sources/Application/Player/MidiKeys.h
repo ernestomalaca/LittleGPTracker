@@ -31,10 +31,15 @@ public:
 	static void Connected(std::vector<std::string> &names) ;   // los que están ahora
 	// (cada cuadro) se escogió solo el primero que se conectó: true y su nombre
 	static bool TakeAutoPick(std::string &name) ;
+	// trk2als: (cada cuadro) se conectó o desconectó algo a media sesión:
+	// true y el aviso ("Minilab3 desconectado")
+	static bool TakeNotice(std::string &text) ;
 	// trk2als: lo que llega de la superficie de control (Launchpad): aparte,
 	// sin pasar por MIDI in
 	static bool PopSurface(MidiKeyEvent &e) ;
-	enum { EVENT_CODE = 0x4D49 } ;    // SDL_USEREVENT: hay MIDI en la cola
+	enum { EVENT_CODE = 0x4D49 } ;
+	// en la cola: se desconectó el MIDI in (se callan sus notas)
+	enum { GONE = 0xFF } ;    // SDL_USEREVENT: hay MIDI en la cola
 	// para el hilo
 	void run() ;
 private:

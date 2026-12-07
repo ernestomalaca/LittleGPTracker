@@ -81,7 +81,21 @@ void AppWindow::DispatchMidi() {
     // (aprender es solo con la página del controlador abierta)
     if (MidiMap::Learning() >= 0 && !(w->_currentView == (View *)w->_projectView && w->_projectView->CtlOpen()))
         MidiMap::Learn(-1);
+    // trk2als: las notas que el MIDI in tiene apretadas (pista, nota), para
+    // callarlas si se desconecta a media nota
+    static std::vector<std::pair<int, int> > held;
     while (MidiKeys::GetInstance()->Pop(e)) {
+        if (e.status == MidiKeys::GONE) {
+            for (size_t k = 0; k < held.size(); k++) {
+                MidiCapture::Note(held[k].first, held[k].second, 0);
+                player->LiveNoteOff(held[k].first, held[k].second);
+                if (w->_clipView && w->_currentView == (View *)w->_clipView)
+                    w->_clipView->MidiActivity(held[k].first, held[k].second, false);
+            }
+            if (!held.empty()) { notes = true; redraw = true; }
+            held.clear();
+            continue;
+        }
         unsigned char hi = e.status & 0xF0;
         {
             int act = -1, val = 0;
@@ -105,7 +119,10 @@ void AppWindow::DispatchMidi() {
             w->_clipView->MidiActivity(ch, e.d1, hi == 0x90 && e.d2 > 0);
             redraw = true;
         }
+        for (size_t k = 0; k < held.size(); k++)   // (la de esa tecla, en la pista que sea)
+            if (held[k].second == e.d1) { held.erase(held.begin() + k); break; }
         if (hi == 0x80) { player->LiveNoteOff(ch, e.d1); continue; }
+        held.push_back(std::make_pair(ch, (int)e.d1));
         int owner = project->GetTrackInstrument(ch);
         if (owner < 0) continue;   // pista de audio o sin instrumento
         I_Instrument *instr = project->GetInstrumentBank()->GetInstrument(owner);
@@ -1216,10 +1233,16 @@ void AppWindow::onUpdate() {
     if (_songView) _songView->LaunchpadTick();   // trk2als: las luces del Launchpad
     {   // trk2als: MIDI in: sin nada escogido, el primero que se conectó
         std::string mi;
+        std::string nt;
+        bool any = MidiKeys::TakeNotice(nt);   // trk2als: se conectó / desconectó a media sesión
         if (MidiKeys::TakeAutoPick(mi) && _currentView) {
             char m[64];
             snprintf(m, sizeof(m), "MIDI in: %s", mi.c_str());
             _currentView->SetNotification(m);
+            _currentView->SetDirty(true);
+            _isDirty = true;
+        } else if (any && _currentView) {
+            _currentView->SetNotification(nt.c_str());
             _currentView->SetDirty(true);
             _isDirty = true;
         }
