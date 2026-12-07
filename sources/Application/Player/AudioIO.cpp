@@ -625,7 +625,15 @@ std::string OutputAlsa() {   // (al arrancar, desde el driver)
 	}
 	outCard_ = -1 ;
 	outCurId_ = "" ;
-	if (!id.empty() && strcasecmp(id.c_str(), "NO")) say(id + " no está: suena la consola") ;
+	if (!id.empty() && strcasecmp(id.c_str(), "NO")) {
+		// al arrancar no está: se olvida (queda la consola, y así dice el menú);
+		// si se conecta después, se elige otra vez en Proyecto > Audio
+		say(id + " no está: suena la consola") ;
+		Trace::Log("AUDIO", "salida guardada %s no está: queda la consola", id.c_str()) ;
+		outWant_ = "" ;
+		outLoaded_ = true ;
+		Config::GetInstance()->SetPersistent("AUDIOOUT", "") ;
+	}
 	return "" ;
 }
 
