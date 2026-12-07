@@ -135,6 +135,7 @@ class View : public Observable {
     static int tocarOct_, tocarBank_, tocarLit_, tocarLast_;
     static bool tocarChord_;   // R2 sostenido: acordes
     static int tocarStrum_;    // rasgueo: 0 no, 1 poco, 2 medio, 3 mucho
+    static int noteVel_;       // la velocity de la última nota que se puso o editó en un clip (la usa el modo tocar)
     // el acorde (tríada de la escala) del botón k: sus 3 notas desde la octava;
     // 'name' (opcional) su nombre ("Cm"). false: no hay (kit, sin instrumento)
     static bool TocarTriad(ViewData *vd, int ch, int k, int out[3], char *name = 0);

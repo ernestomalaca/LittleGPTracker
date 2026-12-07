@@ -1456,8 +1456,8 @@ void AppWindow::tocarNoteOn(int k) {
     for (size_t j = 0; j < notes.size(); j++) {
         if (j == 0 || g == 0) {
             MixerService::GetInstance()->Lock();
-            MidiCapture::Note(ch, notes[j], 100);   // (para capturar y grabar, como el teclado MIDI)
-            Player::GetInstance()->LiveNoteOn(ch, instr, notes[j], 100);
+            MidiCapture::Note(ch, notes[j], View::noteVel_);   // (para capturar y grabar, como el teclado MIDI)
+            Player::GetInstance()->LiveNoteOn(ch, instr, notes[j], View::noteVel_);
             MixerService::GetInstance()->Unlock();
             _tocarNotes[k].push_back(notes[j]);
         } else {
@@ -1480,8 +1480,8 @@ void AppWindow::tocarTick() {
         StrumPend &sp = _strum[i];
         if (now < sp.due) { i++; continue; }
         MixerService::GetInstance()->Lock();
-        MidiCapture::Note(sp.ch, sp.note, 100);
-        Player::GetInstance()->LiveNoteOn(sp.ch, sp.in, sp.note, 100);
+        MidiCapture::Note(sp.ch, sp.note, View::noteVel_);
+        Player::GetInstance()->LiveNoteOn(sp.ch, sp.in, sp.note, View::noteVel_);
         MixerService::GetInstance()->Unlock();
         _tocarNotes[sp.k].push_back(sp.note);
         _strum.erase(_strum.begin() + i);

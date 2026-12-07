@@ -50,7 +50,6 @@ ClipView::ClipView(GUIWindow &w, ViewData *viewData) : View(w, viewData) {
     lastSurfT_ = 0;
     surfNoCursor_ = false;
     lastLen_ = 1;
-    lastVel_ = 100;
     aUsed_ = xUsed_ = bUsed_ = false;
     auditioning_ = false;
     audOffAt_ = 0; audNote_ = -1; audCh_ = 0;
@@ -236,7 +235,7 @@ void ClipView::putNote() {
     int i = noteAt(notes, cursorStep_, cursorPitch_);
     if (i >= 0) {   // ya está (al inicio o en cualquier parte de su largo): la elige, sin partirla
         lastLen_ = notes[i].len;
-        lastVel_ = notes[i].vel;
+        noteVel_ = notes[i].vel;
         audition(notes[i].start);
         return;
     }
@@ -254,7 +253,7 @@ void ClipView::putNote() {
     // la rejilla: el largo de la última que tocaste ya no se hereda
     n.len = 1;
     n.pitch = cursorPitch_;
-    n.vel = lastVel_;
+    n.vel = noteVel_;
     n.instr = instr;
     notes.push_back(n);
     writeNotes(notes);
@@ -852,7 +851,7 @@ void ClipView::changeVelocity(int d) {
         int step = (idx.size() == 1) ? d : int(floor(d * double(n.vel) / vmax + (d > 0 ? 0.5 : -0.5)));
         if (step == 0) step = d > 0 ? 1 : -1;
         n.vel = std::max(1, std::min(127, n.vel + step));
-        lastVel_ = n.vel;
+        noteVel_ = n.vel;
     }
     if (!marking_) cursorStep_ = notes[idx[0]].start;
     int shown = notes[idx[0]].vel;   // antes de guardar: al guardar se reordenan
@@ -1109,7 +1108,7 @@ void ClipView::audition(int step) {
     audCh_ = viewData_->songX_;
     audNote_ = cursorPitch_;
     MixerService::GetInstance()->Lock();
-    player->LiveNoteOn(audCh_, in, audNote_, lastVel_ > 0 ? lastVel_ : 100);
+    player->LiveNoteOn(audCh_, in, audNote_, noteVel_ > 0 ? noteVel_ : 100);
     MixerService::GetInstance()->Unlock();
     audOffAt_ = System::GetInstance()->GetClock() + 350;
 }

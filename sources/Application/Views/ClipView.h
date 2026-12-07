@@ -179,7 +179,7 @@ class ClipView : public View {
 
     int cursorStep_, cursorPitch_;
     int topPitch_;          // la fila de arriba
-    int lastLen_, lastVel_;
+    int lastLen_;   // (la velocity de la última nota: View::noteVel_)
     bool aUsed_, xUsed_, bUsed_;
     bool auditioning_;
     unsigned long audOffAt_;   // trk2als: la nota de prueba: cuándo se suelta

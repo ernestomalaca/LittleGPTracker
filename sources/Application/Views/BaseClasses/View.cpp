@@ -24,6 +24,7 @@ bool View::tocarOn_=false ;
 int View::tocarOct_=3, View::tocarBank_=0, View::tocarLit_=0, View::tocarLast_=-1 ;
 bool View::tocarChord_=false ;
 int View::tocarStrum_=0 ;
+int View::noteVel_=100 ;
 
 std::string View::TocarName(ViewData *vd, int pitch, bool withOct) {
 	if (!vd || !vd->project_) return "-" ;
