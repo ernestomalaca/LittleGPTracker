@@ -1895,7 +1895,9 @@ void Player::playClipStep(int channel) {
             int sw = project_->FindVariable(VAR_SWING)->GetInt();
             if (sw > 50) start += (sw - 50) / 50.0 * 6.0;
         }
-        double span = n.len * 6.0;
+        double full = n.len * 6.0;
+        double span = full - n.cut / 4.0;   // trk2als: lo grabado en vivo dura lo que se tocó
+        if (span < 0.5) span = 0.5;
         unsigned long startSlice = sliceCount_ + (unsigned long)start;
         // la voz: la que ya terminó o, si no hay, la que acaba antes
         // (las voces que diga la caja VOCES del Sampler; 1 = mono)
@@ -1929,7 +1931,7 @@ void Player::playClipStep(int channel) {
         if (v == 0) SampleInstrument::SetChannelEnded(mixer_->Phys(channel), endsHere);
         bool newInstrument = (v == 0) && (mixer_->GetLastInstrument(channel) != instrument);
         for (int h = 0; h < n.rat; h++) {
-            double at = start + span * h / n.rat;
+            double at = start + full * h / n.rat;
             int vel = n.vel;
             if (n.rat > 1 && n.ramp) {   // rampa: los golpes crecen o se apagan
                 float amt = 0.2f * (n.ramp > 0 ? n.ramp : -n.ramp);

@@ -167,6 +167,14 @@ void ClipBank::Save(TiXmlNode *node) {
 			offs+=h ;
 		}
 		if (!offs.empty()) e.SetAttribute("OFF",offs.c_str()) ;
+		std::string cuts ;   // trk2als: las más cortas que su paso: "lugar:1/24" ("3:18,7:20")
+		for (size_t k=0;k<c.notes.size();k++) {
+			if (c.notes[k].cut<=0) continue ;
+			char h[24] ;
+			sprintf(h,"%s%d:%d",cuts.empty()?"":",",int(k),c.notes[k].cut) ;
+			cuts+=h ;
+		}
+		if (!cuts.empty()) e.SetAttribute("CUT",cuts.c_str()) ;
 		// <LANE TARGET="SVOL" PAD="-1" POINTS="pos,valor,rampa;..."/>
 		for (size_t l=0;l<c.lanes.size();l++) {
 			const AutoLane &lane=c.lanes[l] ;
@@ -245,9 +253,22 @@ void ClipBank::Restore(TiXmlElement *element) {
 				o=nx+1 ;
 			}
 		}
+		std::vector<std::pair<int,int> > cuts ;
+		if (const char *o=e->Attribute("CUT")) {
+			while (*o) {
+				int at=atoi(o) ;
+				const char *colon=strchr(o,':') ;
+				if (!colon) break ;
+				cuts.push_back(std::make_pair(at,atoi(colon+1))) ;
+				const char *nx=strchr(o,',') ;
+				if (!nx) break ;
+				o=nx+1 ;
+			}
+		}
 		for (size_t k=0;k+14<=len;k+=14) {
 			ClipNote n ;
 			for (size_t j=0;j<offs.size();j++) if (offs[j]==int(k/14)) n.off=true ;
+			for (size_t j=0;j<cuts.size();j++) if (cuts[j].first==int(k/14)) n.cut=cuts[j].second<0?0:(cuts[j].second>23?23:cuts[j].second) ;
 			n.start=hexByte(hex+k) ;
 			n.tick=hexByte(hex+k+2) ;
 			n.len=hexByte(hex+k+4)+1 ;

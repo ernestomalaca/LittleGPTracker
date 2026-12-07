@@ -91,15 +91,16 @@ double guessTempo(const std::vector<double> &t,double lastEnd,int projTempo,doub
 	return bestT ;
 }
 
-void addNote(Clip &c,int step,int tick,int len,int pitch,int vel) {
+void addNote(Clip &c,int step,int tick,int len,int pitch,int vel,int cut=0) {
 	int total=c.Steps() ;
 	if (step<0 || step>=total) return ;
 	if (len<1) len=1 ;
-	if (step+len>total) len=total-step ;
+	if (step+len>total) { len=total-step ; cut=0 ; }
 	for (size_t k=0;k<c.notes.size();k++)   // la misma (paso y altura): gana la nueva
 		if (c.notes[k].start==step && c.notes[k].pitch==pitch) { c.notes.erase(c.notes.begin()+k) ; break ; }
 	ClipNote n ;
 	n.start=step ; n.tick=tick ; n.len=len ; n.pitch=pitch ; n.vel=vel<1?1:(vel>127?127:vel) ;
+	n.cut=cut<0?0:(cut>23?23:cut) ;
 	size_t at=0 ;
 	while (at<c.notes.size() && c.notes[at].start<=step) at++ ;
 	c.notes.insert(c.notes.begin()+at,n) ;
@@ -132,11 +133,11 @@ void overdubNotes(Clip &c,const std::vector<Hit> &hits,int id,int tempo,std::vec
 		splitPos(h.clipStep,step,tick) ;
 		if (step>=L0+L) step=L0+(step-L0)%L ;
 		double offSong=h.offSong>=0?h.offSong:h.song+(h.offMs-h.ms)*tempo/15000.0 ;
-		int len=int(floor(offSong-h.song+0.5)) ;
-		if (len<1) len=1 ;
-		if (len>L) len=L ;
+		int len, cut ;
+		SplitLen(offSong-h.song,len,cut) ;
+		if (len>L) { len=L ; cut=0 ; }
 		ClipNote n ;
-		n.start=step ; n.tick=tick ; n.len=len ; n.pitch=h.pitch ; n.vel=h.vel ;
+		n.start=step ; n.tick=tick ; n.len=len ; n.pitch=h.pitch ; n.vel=h.vel ; n.cut=cut ;
 		out.push_back(n) ;
 	}
 }
@@ -281,7 +282,9 @@ static bool buildNew(const std::vector<Hit> &hits,int &tempo,bool &guessed,Clip 
 		int step=st[i]-from ;
 		if (step<0 || step>=pages*P) continue ;
 		const Hit &h=hits[first+i] ;
-		addNote(c,step,tk[i],int(floor(len[i]+0.5)),h.pitch,h.vel) ;
+		int ln, cut ;
+		SplitLen(len[i],ln,cut) ;
+		addNote(c,step,tk[i],ln,h.pitch,h.vel,cut) ;
 	}
 	loopBars=pages ;
 	// trk2als: ¿cerró? (sin nada sonando: capturaste justo al terminar la
@@ -342,7 +345,7 @@ const char *MidiCapture::Capture(ViewData *d,int &beforeClip,Clip &before,int &p
 		std::vector<ClipNote> add ;
 		overdubNotes(c,hits,id,tempo,add) ;   // (lo mismo que se ve de silueta)
 		int n=int(add.size()) ;
-		for (size_t i=0;i<add.size();i++) addNote(c,add[i].start,add[i].tick,add[i].len,add[i].pitch,add[i].vel) ;
+		for (size_t i=0;i<add.size();i++) addNote(c,add[i].start,add[i].tick,add[i].len,add[i].pitch,add[i].vel,add[i].cut) ;
 		if (!n) { beforeClip=-1 ; return 0 ; }
 		snprintf(msg,sizeof(msg),n==1?"Capturada 1 nota en el clip":"Capturadas %d notas en el clip",n) ;
 		return msg ;
@@ -431,12 +434,13 @@ void loopOf(const Clip &c,int &L0,int &L) {
 }
 
 // el largo de la nota que empieza en 'step' (con su altura)
-void setLen(Clip &c,int step,int pitch,int len) {
-	if (len<1) len=1 ;
-	if (step+len>c.Steps()) len=c.Steps()-step ;
-	if (len<1) len=1 ;
+void setLen(Clip &c,int step,int pitch,double steps) {
+	int len, cut ;
+	SplitLen(steps,len,cut) ;   // (lo que se tocó, no redondeado a pasos)
+	if (step+len>c.Steps()) { len=c.Steps()-step ; cut=0 ; }
+	if (len<1) { len=1 ; cut=0 ; }
 	for (size_t k=0;k<c.notes.size();k++)
-		if (c.notes[k].start==step && c.notes[k].pitch==pitch) { c.notes[k].len=len ; return ; }
+		if (c.notes[k].start==step && c.notes[k].pitch==pitch) { c.notes[k].len=len ; c.notes[k].cut=cut ; return ; }
 }
 
 // las notas que llegaron (de la pista que graba) van al clip
@@ -468,7 +472,7 @@ void recProcess(ViewData *d) {
 			for (size_t k=rec.open.size();k>0;k--) {
 				RecOpen &o=rec.open[k-1] ;
 				if (o.pitch!=e.pitch) continue ;
-				int len=int(floor(rel-o.on+0.5)) ;
+				double len=rel-o.on ;
 				if (len>rec.L) len=rec.L ;
 				ms->Lock() ;
 				setLen(c,o.step,o.pitch,len) ;
@@ -486,7 +490,7 @@ void recClose(ViewData *d,double endRel) {
 	MixerService *ms=MixerService::GetInstance() ;
 	ms->Lock() ;
 	for (size_t k=0;k<rec.open.size();k++) {
-		int len=int(floor(endRel-rec.open[k].on+0.5)) ;
+		double len=endRel-rec.open[k].on ;
 		if (len>rec.L) len=rec.L ;
 		setLen(c,rec.open[k].step,rec.open[k].pitch,len) ;
 	}
@@ -695,7 +699,7 @@ bool MidiCapture::RecTick(ViewData *d,const char *&msg,int &beforeClip,Clip &bef
 	if (getenv("TRK_LOADLOG")) {
 		fprintf(stderr,"[GRABAR] %s (clip de %d compases)\n",recMsg,song->clips_->Get(rec.id).pages) ;
 		const Clip &c=song->clips_->Get(rec.id) ;
-		for (size_t k=0;k<c.notes.size();k++) fprintf(stderr,"[GRABAR]   paso %d+%d/24 largo %d nota %d vel %d\n",c.notes[k].start,c.notes[k].tick,c.notes[k].len,c.notes[k].pitch,c.notes[k].vel) ;
+		for (size_t k=0;k<c.notes.size();k++) fprintf(stderr,"[GRABAR]   paso %d+%d/24 largo %d-%d/24 nota %d vel %d\n",c.notes[k].start,c.notes[k].tick,c.notes[k].len,c.notes[k].cut,c.notes[k].pitch,c.notes[k].vel) ;
 	}
 	msg=recMsg ;
 	if (!rec.isNew) { beforeClip=rec.id ; before=rec.before ; }

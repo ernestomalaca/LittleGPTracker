@@ -20,6 +20,15 @@
 class TiXmlNode ;
 class TiXmlElement ;
 
+// trk2als: un largo en pasos (con fracción) a 'len' entero + lo que le falta
+// ('cut', en 1/24 de paso); al menos 1/8 de paso
+inline void SplitLen(double steps,int &len,int &cut) {
+	int t=int(steps*24+0.5) ;
+	if (t<3) t=3 ;
+	len=(t+23)/24 ;
+	cut=len*24-t ;
+}
+
 struct ClipNote {
 	int start ;   // paso (0 .. pasos del clip - 1)
 	int tick ;    // nudge 0..23 después de 'start'
@@ -29,10 +38,11 @@ struct ClipNote {
 	int rat ;     // subdivisiones 1..8
 	int ramp ;    // rampa de velocity de las subdivisiones -4..4
 	bool off ;    // desactivada (como en Live): se queda pero no suena
-	ClipNote():start(0),tick(0),len(1),pitch(60),vel(100),rat(1),ramp(0),off(false) {}
+	int cut ;     // trk2als: 1/24 de paso que le faltan para llegar a 'len' (lo grabado en vivo dura lo que se tocó)
+	ClipNote():start(0),tick(0),len(1),pitch(60),vel(100),rat(1),ramp(0),off(false),cut(0) {}
 	bool operator==(const ClipNote &o) const {
 		return start==o.start && tick==o.tick && len==o.len && pitch==o.pitch &&
-		       vel==o.vel && rat==o.rat && ramp==o.ramp && off==o.off ;
+		       vel==o.vel && rat==o.rat && ramp==o.ramp && off==o.off && cut==o.cut ;
 	}
 } ;
 

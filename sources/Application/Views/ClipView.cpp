@@ -121,6 +121,7 @@ void ClipView::readNotes(std::vector<Note> &out) {
         n.rat = cn.rat;
         n.ramp = cn.ramp;
         n.off = cn.off;
+        n.cut = cn.cut;
         out.push_back(n);
     }
     std::stable_sort(out.begin(), out.end(), byStart);
@@ -191,6 +192,7 @@ void ClipView::writeNotes(std::vector<Note> &notes) {
         cn.rat = n.rat < 1 ? 1 : (n.rat > 8 ? 8 : n.rat);
         cn.ramp = cn.rat > 1 ? n.ramp : 0;
         cn.off = n.off;
+        cn.cut = n.cut < 0 ? 0 : (n.cut > 23 ? 23 : n.cut);
         c.notes.push_back(cn);
     }
     notes = ok;
@@ -826,6 +828,9 @@ void ClipView::changeLength(int d) {
         int len = n.len + d;
         if (len < 1) len = 1;
         if (n.start + len > next) len = next - n.start;
+        // trk2als: una grabada más corta que su paso: el primer toque la deja
+        // de pasos enteros (al bajar, se queda en lo que dura ahora)
+        if (n.cut > 0) { if (d < 0) len = n.len; n.cut = 0; }
         n.len = len;
         lastLen_ = len;
     }
@@ -1765,6 +1770,11 @@ void ClipView::DrawView() {
             if (x + w > GRID_X + 16 * STEP_W) w = GRID_X + 16 * STEP_W - x;
             if (w < 3) w = 3;
         }
+        // trk2als: grabada más corta que su paso: la barrita, lo que dura
+        if (n.cut > 0 && n.start + n.len - 1 < p0 + 16) {
+            w -= n.cut * STEP_W / 24;
+            if (w < 3) w = 3;
+        }
         if (n.rat > 1) {   // subdividida: n golpecitos (con rampa, de distinta altura)
             int span = w + 2;
             for (int k = 0; k < n.rat; k++) {
@@ -1805,6 +1815,7 @@ void ClipView::DrawView() {
             int x = GRID_X + s0 * STEP_W + 1 + (n.start >= p0 ? n.tick * STEP_W / 24 : 0);
             int y = GRID_Y + r * RH + 1;
             int w = (s1 - s0) * STEP_W - 2;
+            if (n.cut > 0 && n.start + n.len - 1 < p0 + 16) w -= n.cut * STEP_W / 24;   // (lo que dura)
             if (x + w > GRID_X + 16 * STEP_W) w = GRID_X + 16 * STEP_W - x;
             if (w < 4) w = 4;
             FrameRect(x, y, w, RH - 2, Mix(bg, fg, 75), 3, 2);

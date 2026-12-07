@@ -30,7 +30,8 @@ class ClipView : public View {
         int rat;    // subdivisiones (1 = la nota entera)
         int ramp;   // rampa de velocity de las subdivisiones (-4..4)
         bool off;   // desactivada: se queda pero no suena
-        Note() : start(0), len(1), pitch(60), vel(100), instr(0xFF), tick(0), rat(1), ramp(0), off(false) {}
+        int cut;    // 1/24 de paso que le faltan a 'len' (lo grabado en vivo)
+        Note() : start(0), len(1), pitch(60), vel(100), instr(0xFF), tick(0), rat(1), ramp(0), off(false), cut(0) {}
     };
 
   private:
