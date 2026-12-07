@@ -376,12 +376,20 @@ short InputAt(unsigned pos) { return ring_[pos & (RING - 1)] ; }
 
 static volatile bool monOn_ = false ;
 
+// (se leen una vez: Config::GetValue anota cada lectura en el registro)
+static int monAllowed_ = -1 ;
 bool MonitorAllowed() {
-	const char *v = Config::GetInstance()->GetValue("MONITOR") ;
-	return !(v && !strcasecmp(v, "NO")) ;
+	if (monAllowed_ < 0) {
+		const char *v = Config::GetInstance()->GetValue("MONITOR") ;
+		monAllowed_ = (v && !strcasecmp(v, "NO")) ? 0 : 1 ;
+	}
+	return monAllowed_ == 1 ;
 }
 
-void SetMonitorAllowed(bool on) { Config::GetInstance()->SetPersistent("MONITOR", on ? "YES" : "NO") ; }
+void SetMonitorAllowed(bool on) {
+	monAllowed_ = on ? 1 : 0 ;
+	Config::GetInstance()->SetPersistent("MONITOR", on ? "YES" : "NO") ;
+}
 void SetMonitor(bool on) { monOn_ = on ; }
 
 void MonitorMix(short *out, int n, int stride, bool split) {
@@ -409,9 +417,15 @@ void MonitorMix(short *out, int n, int stride, bool split) {
 static int outCard_ = -2 ;      // la que está abierta (-1 = la de la consola / la de siempre; -3 = cerrada)
 static std::string outCurId_ ;  // su nombre ("" = la de la consola)
 
+static std::string outWant_ ;
+static bool outLoaded_ = false ;
 std::string OutputId() {
-	const char *v = Config::GetInstance()->GetValue("AUDIOOUT") ;
-	return v ? v : "" ;
+	if (!outLoaded_) {
+		outLoaded_ = true ;
+		const char *v = Config::GetInstance()->GetValue("AUDIOOUT") ;
+		outWant_ = v ? v : "" ;
+	}
+	return outWant_ ;
 }
 
 bool OutputOff() { return !strcasecmp(OutputId().c_str(), "NO") ; }
@@ -482,6 +496,8 @@ static void applyOutput(bool user) {
 }
 
 void SetOutput(const std::string &id) {
+	outWant_ = id ;
+	outLoaded_ = true ;
 	Config::GetInstance()->SetPersistent("AUDIOOUT", id.c_str()) ;
 	applyOutput(true) ;
 }
