@@ -13,6 +13,7 @@
 #include "System/System/System.h"
 #include <math.h>
 #include "Application/Mixer/AudioWatch.h"
+#include "Application/Player/AudioIO.h"
 #include <stdio.h>
 #undef fopen   // (el stub de TinyXML los redefine)
 #undef fclose
@@ -305,6 +306,8 @@ void AudioOutDriver::clipToMix() {
 			s2 += offset;
         };
     }
+    // trk2als: la entrada de audio, si se está escuchando (la pista armada)
+    AudioIO::MonitorMix(mixBuffer_, sampleCount_, interlaced ? 2 : 1, !interlaced);
 } ;
 
 int AudioOutDriver::GetPlayedBufferPercentage() {

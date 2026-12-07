@@ -35,6 +35,7 @@
 #include "Services/Audio/AudioOutDriver.h"
 #include "Application/Model/Config.h"
 #include "Application/Views/MidiCapture.h"
+#include "Application/Player/AudioIO.h"
 #include "Application/AppWindow.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -341,6 +342,237 @@ void SongView::OnAudioPicked(bool imported) {
     lastClip_ = (unsigned char)pickClip_;
     pickClip_ = pickCell_ = -1;
     isDirty_ = true;
+}
+
+/******************************************************
+ trk2als: grabar audio en la Session (la estrella en un slot vacío de una
+ pista de audio). El clip se arma al empezar: un .wav en silencio de los
+ compases del menú (o 16, libre) que se va llenando en memoria mientras se
+ graba; así puede entrar a sonar justo al terminar (se lanza en el último
+ compás) y sigue en loop. Al final se guarda el archivo.
+ ******************************************************/
+
+namespace {
+struct ARec {
+    int state;            // 0 nada, 1 esperando, 2 grabando
+    int ch, row, clip, sample;
+    bool libre, startKnown, startedTransport, launched;
+    double startSong;     // el paso de la canción donde empieza (el 1 de un compás)
+    double sps;           // muestras por paso
+    int bars;             // los compases que se graban (libre: hasta que lo cierres)
+    int total;            // muestras de esos compases
+    unsigned startPos;    // en el anillo de la entrada
+    int got;              // cuántas ya se copiaron al clip
+    double nowRel;
+    std::string name;
+    ARec() : state(0), ch(-1), row(-1), clip(-1), sample(-1), libre(false), startKnown(false),
+             startedTransport(false), launched(false), startSong(0), sps(0), bars(0), total(0),
+             startPos(0), got(0), nowRel(0) {}
+};
+ARec arec;
+}
+
+int SongView::AudioRecState(int *ch, int *row, int *frac) {
+    if (ch) *ch = arec.ch;
+    if (row) *row = arec.row;
+    if (frac) {
+        int f = arec.state == 2 && arec.total > 0 ? int((long long)arec.got * 1000 / arec.total) : 0;
+        *frac = f < 0 ? 0 : (f > 1000 ? 1000 : f);
+    }
+    return arec.state;
+}
+
+const char *SongView::audioRecStart(int ch, int row) {
+    static char msg[80];
+    Project *project = viewData_->project_;
+    Song *song = viewData_->song_;
+    Player *pl = Player::GetInstance();
+    if (!AudioIO::InputOn()) return "Sin entrada: elígela en Proyecto > Audio";
+    unsigned char &cell = song->data_[ch + SONG_CHANNEL_COUNT * row];
+    if (cell != 0xFF) return "Se graba en un slot vacío";
+    unsigned char clip = freeClip();
+    if (clip == 0xFF) return "No quedan clips libres";
+    int tempo = project->GetTempo();
+    if (tempo < 20) tempo = 120;
+    int bars = MidiCapture::RecBars();
+    bool libre = bars == 0;   // (hasta que lo cierres, 16 como mucho)
+    if (libre) bars = 16;
+    double sps = 44100.0 * 15.0 / tempo;   // un paso = 1/16
+    int total = int(bars * 16 * sps + 0.5);
+    // el archivo en silencio, ya del tamaño (el clip apunta a él desde ahora)
+    std::string dir = Path("samples:").GetPath();
+    while (!dir.empty() && dir[dir.size() - 1] == '/') dir.erase(dir.size() - 1);
+    AudioIO::MakeDir(dir);
+    SamplePool *sp = SamplePool::GetInstance();
+    char name[48];
+    std::string path;
+    for (int k = 1; k < 1000; k++) {
+        snprintf(name, sizeof(name), "grab%02d_%dbpm.wav", k, tempo);
+        path = dir + "/" + name;
+        if (sp->IndexOf(name) < 0 && !AudioIO::FileExists(path)) break;
+    }
+    {
+        std::vector<short> zero(total, 0);
+        if (!AudioIO::WriteWav(path, &zero[0], total)) return "No se pudo crear la grabación";
+    }
+    int idx = sp->LoadProjectSample(name);
+    SoundSource *src = idx >= 0 ? sp->GetSource(idx) : 0;
+    if (!src || src->GetChannelCount(-1) != 1 || src->GetSize(-1) < total || !src->GetSampleBuffer(-1))
+        return "No se pudo abrir la grabación";
+    I_Instrument *instr = project->GetInstrumentBank()->GetInstrument(clip);
+    if (!instr || instr->GetType() != IT_SAMPLE) return "No quedan clips libres";
+    SampleInstrument *si = (SampleInstrument *)instr;
+    MixerService::GetInstance()->Lock();
+    si->Purge();
+    si->AssignSample(idx);
+    si->FindVariable(SIP_LOOPBPM)->SetInt(tempo);
+    si->FindVariable(SIP_CLIP)->SetInt(1);
+    si->InitAudioClip();
+    si->FindVariable(SIP_WARP)->SetInt(0);   // (grabado a este tempo: tal cual)
+    cell = clip;
+    MixerService::GetInstance()->Unlock();
+    lastClip_ = clip;
+    arec = ARec();
+    arec.ch = ch;
+    arec.row = row;
+    arec.clip = clip;
+    arec.sample = idx;
+    arec.libre = libre;
+    arec.bars = bars;
+    arec.total = total;
+    arec.sps = sps;
+    arec.name = name;
+    double songNow, cs;
+    int playing;
+    if (pl->CapturePos(ch, songNow, playing, cs)) {   // sonando: desde el siguiente compás
+        double bar = floor(songNow / 16) * 16;
+        arec.startSong = (songNow - bar < 0.5) ? bar : bar + 16;
+        arec.startKnown = true;
+        snprintf(msg, sizeof(msg), libre ? "Graba audio libre desde el siguiente compás" : "Graba audio: %d compas%s", bars, bars == 1 ? "" : "es");
+    } else {   // parado: precuenta y desde el 1
+        pl->RequestCountIn(false);
+        pl->Transport();
+        arec.startedTransport = true;
+        snprintf(msg, sizeof(msg), libre ? "Precuenta: graba audio libre" : "Precuenta: graba audio %d compas%s", bars, bars == 1 ? "" : "es");
+    }
+    arec.state = 1;
+    Trace::Log("GRABAR", "audio: pista %d fila %d, %s, %d compases%s", ch, row, name, bars, libre ? " (libre)" : "");
+    isDirty_ = true;
+    return msg;
+}
+
+void SongView::audioRecCancel() {
+    Song *song = viewData_->song_;
+    unsigned char &cell = song->data_[arec.ch + SONG_CHANNEL_COUNT * arec.row];
+    MixerService::GetInstance()->Lock();
+    if (cell == arec.clip) cell = 0xFF;
+    I_Instrument *instr = viewData_->project_->GetInstrumentBank()->GetInstrument(arec.clip);
+    if (instr) instr->Purge();
+    MixerService::GetInstance()->Unlock();
+    arec.state = 0;
+    isDirty_ = true;
+}
+
+const char *SongView::audioRecPress() {
+    static char msg[64];
+    if (arec.state == 1) {
+        Player *pl = Player::GetInstance();
+        if (arec.startedTransport && pl->IsRunning()) pl->Transport();
+        audioRecCancel();
+        return "Grabación cancelada";
+    }
+    if (arec.state != 2) return 0;
+    // termina al terminar este compás
+    int endBars = int(floor(arec.nowRel / 16)) + 1;
+    if (endBars >= arec.bars) return "Termina al final";
+    arec.bars = endBars;
+    arec.total = int(endBars * 16 * arec.sps + 0.5);
+    SampleInstrument *si = (SampleInstrument *)viewData_->project_->GetInstrumentBank()->GetInstrument(arec.clip);
+    MixerService::GetInstance()->Lock();
+    si->FindVariable(SIP_FROMBAR)->SetInt(1);
+    si->FindVariable(SIP_LOOPBARS)->SetInt(endBars);
+    si->ApplyBarRegion();
+    MixerService::GetInstance()->Unlock();
+    snprintf(msg, sizeof(msg), "Termina en este compás: %d compas%s", endBars, endBars == 1 ? "" : "es");
+    return msg;
+}
+
+bool SongView::AudioRecTick(const char *&msg) {
+    static char out[80];
+    msg = 0;
+    if (!arec.state) return false;
+    Player *pl = Player::GetInstance();
+    Song *song = viewData_->song_;
+    if (song->data_[arec.ch + SONG_CHANNEL_COUNT * arec.row] != arec.clip) {   // se borró la celda
+        arec.state = 0;
+        msg = "Grabación detenida";
+        return true;
+    }
+    if (arec.state == 1 && pl->InCountIn()) return false;
+    double songNow, cs;
+    int playing;
+    bool run = pl->CapturePos(arec.ch, songNow, playing, cs);
+    SoundSource *src = SamplePool::GetInstance()->GetSource(arec.sample);
+    short *buf = src ? (short *)src->GetSampleBuffer(-1) : 0;
+    if (!buf) { audioRecCancel(); msg = "Grabación perdida"; return true; }
+    if (!run) {   // se paró la canción
+        if (arec.state == 1) { audioRecCancel(); return false; }
+    }
+    if (run && arec.state == 1) {
+        if (!arec.startKnown) {
+            if (arec.startedTransport && songNow >= 16) return false;
+            arec.startSong = floor((songNow + 0.01) / 16) * 16;
+            arec.startKnown = true;
+        }
+        if (songNow < arec.startSong) return false;
+        // dónde quedó el 1 en la entrada: lo de ahora, menos lo que ya pasó,
+        // menos lo que tarda en llegar (config AUDIOINLAT, ms; si no, ~12 ms)
+        const char *lv = Config::GetInstance()->GetValue("AUDIOINLAT");
+        int lat = lv ? atoi(lv) * 441 / 10 : 512;
+        arec.startPos = AudioIO::InputWritePos() - (unsigned)lat - (unsigned)((songNow - arec.startSong) * arec.sps);
+        arec.got = 0;
+        arec.state = 2;
+        Trace::Log("GRABAR", "audio: empieza en el paso %.0f (%.2f pasos tarde)", arec.startSong, songNow - arec.startSong);
+    }
+    if (arec.state != 2) return false;
+    if (run) arec.nowRel = songNow - arec.startSong;
+    // lo que entró, al clip (sin pasarse del final)
+    unsigned w = AudioIO::InputWritePos();
+    int avail = (int)(w - arec.startPos);
+    if (avail > arec.total) avail = arec.total;
+    for (; arec.got < avail; arec.got++) buf[arec.got] = AudioIO::InputAt(arec.startPos + arec.got);
+    // en el último compás se lanza: entra justo al terminar y sigue en loop
+    if (run && !arec.launched && arec.nowRel >= (arec.bars - 1) * 16 + 0.5) {
+        pl->LaunchClip(arec.ch, arec.row);
+        arec.launched = true;
+    }
+    bool done = arec.got >= arec.total;
+    if (!run && !done) {   // se paró: quedan los compases que alcanzó
+        int b = int(ceil(arec.got / (16 * arec.sps) - 0.01));
+        if (b < 1) b = 1;
+        arec.bars = b;
+        int t = int(b * 16 * arec.sps + 0.5);
+        for (int i = arec.got; i < t && i < src->GetSize(-1); i++) buf[i] = 0;
+        arec.total = t;
+        SampleInstrument *si = (SampleInstrument *)viewData_->project_->GetInstrumentBank()->GetInstrument(arec.clip);
+        MixerService::GetInstance()->Lock();
+        si->FindVariable(SIP_FROMBAR)->SetInt(1);
+        si->FindVariable(SIP_LOOPBARS)->SetInt(b);
+        si->ApplyBarRegion();
+        MixerService::GetInstance()->Unlock();
+        done = true;
+    }
+    if (!done) { isDirty_ = true; return false; }
+    // listo: al archivo (de los compases que quedaron)
+    std::string dir = Path("samples:").GetPath();
+    while (!dir.empty() && dir[dir.size() - 1] == '/') dir.erase(dir.size() - 1);
+    bool ok = AudioIO::WriteWav(dir + "/" + arec.name, buf, arec.total);
+    Trace::Log("GRABAR", "audio: %s, %d compases%s", arec.name.c_str(), arec.bars, ok ? "" : " (no se pudo guardar)");
+    snprintf(out, sizeof(out), ok ? "Grabado: %d compas%s" : "Grabado (no se pudo guardar el archivo)", arec.bars, arec.bars == 1 ? "" : "es");
+    arec.state = 0;
+    isDirty_ = true;
+    msg = out;
+    return true;
 }
 
 void SongView::updateChain(int offset) {
@@ -1863,7 +2095,11 @@ const char *SongView::RecToggleMsg() {
 // (el Launchpad: la celda que se tocó en la pista armada)
 void SongView::recAt(int ch, int row, char *out, int outLen) {
     const char *m;
-    if (MidiCapture::RecState()) {
+    if (AudioRecState()) {   // trk2als: grabando audio: otra vez = termina (o cancela)
+        m = audioRecPress();
+    } else if (!MidiCapture::RecState() && isAudioColumn(ch)) {
+        m = audioRecStart(ch, row);
+    } else if (MidiCapture::RecState()) {
         m = MidiCapture::RecPress(viewData_);
     } else {
         CaptureBegin();   // lo grabado (y la celda nueva) se deshace de un jalón
@@ -3357,6 +3593,7 @@ void SongView::drawBlockGrid() {
     bool lightBg = bg._r * 77 + bg._g * 151 + bg._b * 28 > 150 * 256;
     int recCh = -1, recRow = -1, recFrac = 0;
     int recState = MidiCapture::RecState(&recCh, &recRow, &recFrac);   // trk2als: grabando en vivo
+    if (!recState) recState = AudioRecState(&recCh, &recRow, &recFrac);   // (o audio)
     GUIColor cellBg = Mix(bg, fg, gridPct(lightBg, 6));
     GUIColor panel = Mix(bg, fg, gridPct(lightBg, 10));
 

@@ -39,6 +39,14 @@ enum { RING = 1 << 18 } ;            // ~6 s
 unsigned InputWritePos() ;
 short InputAt(unsigned pos) ;
 
+// --- monitoreo: la entrada se oye por la salida (la pista de audio armada)
+// config MONITOR: "NO" = nunca (p. ej. la interfaz ya se escucha sola)
+bool MonitorAllowed() ;
+void SetMonitorAllowed(bool on) ;
+void SetMonitor(bool on) ;            // (la pantalla, cada vuelta)
+// (el audio, cada bloque) suma la entrada a la salida: n cuadros estéreo
+void MonitorMix(short *out, int n, int stride, bool split) ;
+
 // --- salida
 std::string OutputId() ;             // "" = la de la consola; "NO" = desactivado
 std::string OutputName() ;

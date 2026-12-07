@@ -119,6 +119,11 @@ class SongView : public View, public LaunchHost, public SurfaceHost {
     bool baCutPending_;   // trk2als: B + A corta al soltar (o, con el clic de una palanca, borra sus curvas)
     int newSlotCell_;   // celda que muestra '+' mientras se tiene A
     void OnAudioPicked(bool imported);
+    // trk2als: grabar audio en un slot vacío de una pista de audio (la estrella).
+    // Cada vuelta (timer de 50 ms): copia lo que entró; true = terminó ahora
+    bool AudioRecTick(const char *&msg);
+    // 0 nada, 1 esperando (precuenta o el compás), 2 grabando; la celda; frac 0..1000
+    static int AudioRecState(int *ch = 0, int *row = 0, int *frac = 0);
     int pickClip_, pickCell_;
     int pendingTypeCh_, pendingType_; // .cambio que espera confirmación
     void launchTrackRemoved(int ch);   // trk2als: se borró una pista: lo lanzado se ajusta
@@ -138,6 +143,9 @@ class SongView : public View, public LaunchHost, public SurfaceHost {
     const char *RecToggleMsg();   // trk2als: la estrella (desde cualquier pantalla): grabar en la celda del cursor; el aviso
   private:
     void recAt(int ch, int row, char *out = 0, int outLen = 0);
+    const char *audioRecStart(int ch, int row);
+    const char *audioRecPress();
+    void audioRecCancel();
     void quantizeCell();   // trk2als: X + Y: cuantizar el clip
     void drawFollow(int x, int y, int room, int f, GUIColor c);
     void sceneLaunched();

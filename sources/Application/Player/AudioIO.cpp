@@ -296,6 +296,38 @@ float InputLevel() {
 unsigned InputWritePos() { return wpos_ ; }
 short InputAt(unsigned pos) { return ring_[pos & (RING - 1)] ; }
 
+// ------------------------------------------------------------------ monitoreo
+
+static volatile bool monOn_ = false ;
+
+bool MonitorAllowed() {
+	const char *v = Config::GetInstance()->GetValue("MONITOR") ;
+	return !(v && !strcasecmp(v, "NO")) ;
+}
+
+void SetMonitorAllowed(bool on) { Config::GetInstance()->SetPersistent("MONITOR", on ? "YES" : "NO") ; }
+void SetMonitor(bool on) { monOn_ = on ; }
+
+void MonitorMix(short *out, int n, int stride, bool split) {
+	static unsigned mpos = 0 ;
+	static bool was = false ;
+	if (!monOn_ || !inOn_) { was = false ; return ; }
+	unsigned w = wpos_ ;
+	unsigned lag = w - mpos ;
+	// lo más reciente que se pueda (un bloque y poquito atrás); si se fue
+	// muy lejos (o recién se prendió), se vuelve a poner ahí
+	if (!was || lag > (unsigned)(3 * n + 512) || lag < (unsigned)n) mpos = w - n - 128 ;
+	was = true ;
+	short *r = split ? out + n : out + 1 ;
+	for (int i = 0; i < n; i++) {
+		int v = ring_[(mpos + i) & (RING - 1)] ;
+		int a = out[i * stride] + v, b = r[i * stride] + v ;
+		out[i * stride] = (short)(a > 32767 ? 32767 : a < -32768 ? -32768 : a) ;
+		r[i * stride] = (short)(b > 32767 ? 32767 : b < -32768 ? -32768 : b) ;
+	}
+	mpos += n ;
+}
+
 // ------------------------------------------------------------------ salida
 
 static int outCard_ = -2 ;      // la que está abierta (-1 = la de la consola / la de siempre; -3 = cerrada)
@@ -454,6 +486,10 @@ std::string OutputAlsa() { return "" ; }
 void Tick() {}
 bool TakeNotice(std::string &) { return false ; }
 bool WriteWav(const std::string &, const short *, int) { return false ; }
+bool MonitorAllowed() { return false ; }
+void SetMonitorAllowed(bool) {}
+void SetMonitor(bool) {}
+void MonitorMix(short *, int, int, bool) {}
 bool FileExists(const std::string &) { return false ; }
 void MakeDir(const std::string &) {}
 }

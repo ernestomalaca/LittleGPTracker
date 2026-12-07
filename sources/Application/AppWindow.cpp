@@ -150,6 +150,24 @@ void AppWindow::AudioTick() {
     AppWindow *w = instance;
     AudioIO::Tick();
     if (!w || !w->_currentView) return;
+    {   // trk2als: la entrada se oye en la pista de audio armada (la del cursor) o la que graba
+        bool mon = false;
+        if (AudioIO::MonitorAllowed() && AudioIO::InputOn() && w->_viewData && w->_viewData->project_) {
+            int rch = -1;
+            mon = w->_viewData->project_->IsAudioChannel(w->_viewData->songX_) ||
+                  (SongView::AudioRecState(&rch) && rch >= 0);
+        }
+        AudioIO::SetMonitor(mon);
+    }
+    if (w->_songView && SongView::AudioRecState()) {   // trk2als: grabando audio en la Session
+        const char *m = 0;
+        bool fin = w->_songView->AudioRecTick(m);
+        if (fin && w->_songView) w->_songView->CaptureCommit();
+        if (m) w->_currentView->SetNotification(m);
+        w->_currentView->SetDirty(true);
+        w->_isDirty = true;
+        if (!w->_overlayOn) w->Redraw();
+    }
     if (w->_instrumentView && w->_instrumentView->KitRecording()) {   // grabando un one shot
         w->_instrumentView->KitRecTick();
         w->_isDirty = true;

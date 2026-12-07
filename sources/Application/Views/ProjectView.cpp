@@ -797,6 +797,7 @@ void ProjectView::buildMenu() {
     add(3, "Latencia", latVar_, MK_VAR, 0, 2, 1, 1);
     add(3, "Entrada", 0, MK_AUDIOIN, 0, 1, 1, 1);   // trk2als: de dónde se graba (todos los proyectos)
     add(3, "Salida", 0, MK_AUDIOOUT, 0, 1, 1, 1);   // trk2als: por dónde suena
+    add(3, "Monitoreo", 0, MK_MONITOR, 0, 1, 1, 1);   // trk2als: la entrada se oye en la pista de audio armada
     add(4, "Ableton Link", p->FindVariable(VAR_LINK), MK_VAR, 0, 2, 1, 1);
     add(4, "Desfase", p->FindVariable(VAR_LINKOFS), MK_VAR, -250, 250, 5, 25);
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
@@ -843,6 +844,7 @@ std::string ProjectView::menuValue(const MItem &it) {
     }
     if (it.kind == MK_AUDIOIN) return AudioIO::InputName();
     if (it.kind == MK_AUDIOOUT) return AudioIO::OutputName();
+    if (it.kind == MK_MONITOR) return AudioIO::MonitorAllowed() ? "pista armada" : "no";
     if (it.kind == MK_CTRL) {
         int n = MidiMap::Count();
         if (!n) return "sin asignar";
@@ -913,6 +915,11 @@ void ProjectView::menuChange(MItem &it, int delta) {
         if (k == (int)l.size()) k = 0;
         else k = (k + (delta > 0 ? 1 : (int)l.size() - 1)) % (int)l.size();
         MidiKeys::SetInput(l[k]);
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_MONITOR) {
+        AudioIO::SetMonitorAllowed(!AudioIO::MonitorAllowed());
         isDirty_ = true;
         return;
     }
@@ -1042,7 +1049,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         else if (mask == EPBM_A) {
             if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
             else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
-            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN || it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT) menuChange(it, 1);
+            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN || it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT || it.kind == MK_MONITOR) menuChange(it, 1);
         }
         return true;
     }
