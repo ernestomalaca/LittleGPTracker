@@ -1853,8 +1853,15 @@ void SongView::recToggle() {
     recAt(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
 }
 
+const char *SongView::RecToggleMsg() {
+    static char msg[96];
+    msg[0] = 0;
+    recAt(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_, msg, sizeof(msg));
+    return msg[0] ? msg : 0;
+}
+
 // (el Launchpad: la celda que se tocó en la pista armada)
-void SongView::recAt(int ch, int row) {
+void SongView::recAt(int ch, int row, char *out, int outLen) {
     const char *m;
     if (MidiCapture::RecState()) {
         m = MidiCapture::RecPress(viewData_);
@@ -1866,6 +1873,7 @@ void SongView::recAt(int ch, int row) {
     takeSesSnap(sesNow_);   // (la celda nueva no va sola a la historia)
     sesNowValid_ = true;
     if (m) View::SetNotification(m);
+    if (m && out) snprintf(out, outLen, "%s", m);
     isDirty_ = true;
 }
 
@@ -2908,7 +2916,7 @@ void SongView::DrawView() {
             drawHelpBar("suelta A:pegar;flechas:acomodar;B:cancelar");
         else
             drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
-                                    : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                                    : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
         return;
     }
 
@@ -3055,7 +3063,7 @@ void SongView::DrawView() {
         drawHelpBar("A:lanzar la escena;Y+^v:vueltas;Y+<:y se detiene;Y+>:sin stop;SEL+START:detener todo;B+Y:vueltas sí / no;>:a las pistas");
     else
     drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
-                            : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;Y+START:grabar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                            : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
 };
 
 /******************************************************
@@ -3287,6 +3295,8 @@ std::string SongView::blockState() {
     int t = player->IsRunning() ? int(player->GetPlayTime()) : -1;
     snprintf(b, sizeof(b), "%s|%d|%d|%d", lt, t, player->Clipped() ? 1 : 0, noticeOn() ? 1 : 0);
     st += b;
+    snprintf(b, sizeof(b), "|T%d,%d,%d,%d,%d", View::tocarOn_ ? 1 : 0, View::tocarLit_, View::tocarOct_, View::tocarBank_, viewData_->songX_);   // trk2als: modo tocar
+    st += b;
     int fn, fl;   // la escena que sigue sola: su parpadeo
     if (player->SceneFollow(fn, fl)) {
         snprintf(b, sizeof(b), "|f%d,%d,%d", fn, fl, followBlink(fl) ? 1 : 0);
@@ -3403,6 +3413,8 @@ void SongView::drawBlockGrid() {
         FillRect(x, HY, COLW - GAP, 3, tc);
         GUIColor ncol = here ? bg : (player->IsChannelMuted(i) ? dim : fg);
         DrawText(x + 5, HY + 5, trackKind(project, i), ncol, 1);
+        if (View::tocarOn_ && i == viewData_->songX_)   // trk2als: modo tocar: la pista armada
+            FillRect(x + COLW - GAP - 30, HY + 5, 14, 14, GUIColor(0xFF, 0x2A, 0x2A), 7);
         if (player->IsChannelMuted(i)) DrawText(x + COLW - GAP - 12, HY + 7, "M", ColorOf(CD_MUTE), 0);
         else if (soloed_[i]) DrawText(x + COLW - GAP - 12, HY + 7, "S", hi2, 0);   // trk2als: en solo
         bool anySurf = false;   // (cualquier superficie conectada: el Launchpad o el Mikro)
@@ -3633,6 +3645,50 @@ void SongView::drawBlockGrid() {
                         i == viewData_->songX_ && j == viewData_->songY_;
             if (sel) FrameRect(x - 2, y - 2, w + 4, h + 4, hi2, 4, 3);
             if (here) FrameRect(x - 3, y - 3, w + 6, h + 6, cur, 5, 3);
+        }
+    }
+
+    // trk2als: modo tocar: abajo, qué toca cada botón (cruceta y A B X Y,
+    // el mismo dibujo: abajo, izquierda, arriba, derecha)
+    if (View::tocarOn_ && trackCount > 0) {
+        GUIColor red(0xFF, 0x2A, 0x2A);
+        int px = X0, pw = XEND - X0, ph = 100, py = GBOT - ph - 4;
+        FillRect(px, py, pw, ph, bg, 8);
+        FrameRect(px, py, pw, ph, red, 8, 2);
+        DrawText(px + 12, py + 8, "TOCAR", red, 1);
+        int ch = viewData_->songX_;
+        bool kit = false;
+        View::TocarNote(viewData_, ch, 0, &kit);
+        char l2[32], l3[32];
+        if (kit) {
+            snprintf(l2, sizeof(l2), "kit");
+            snprintf(l3, sizeof(l3), "pads %d-%d", View::tocarBank_ * 8 + 1, View::tocarBank_ * 8 + 8);
+        } else {
+            int sc = project->GetScale();
+            if (sc <= 0) sc = 1;
+            snprintf(l2, sizeof(l2), "%s %s", scaleNotes[((project->GetScaleRoot() % 12) + 12) % 12], sc < scaleCount ? scaleNames[sc] : "");
+            snprintf(l3, sizeof(l3), "octava %d", View::tocarOct_);
+        }
+        DrawText(px + 12, py + 40, l2, fg, 1);
+        DrawText(px + 12, py + 70, l3, fg, 1);
+        static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        static const int dxs[4] = {0, -1, 0, 1}, dys[4] = {1, 0, -1, 0};
+        GUIColor keyOff = Mix(bg, fg, 28), keyOn(0xF2, 0xE8, 0xD5);
+        for (int g = 0; g < 2; g++) {
+            int cx = px + pw * (g ? 84 : 58) / 100, cy = py + 51;
+            for (int j = 0; j < 4; j++) {
+                int k = g * 4 + j;
+                int kx = cx + dxs[j] * 46 - 22, ky = cy + dys[j] * 32 - 14;
+                bool on = (View::tocarLit_ >> k) & 1;
+                FillRect(kx, ky, 44, 28, on ? keyOn : keyOff, 5);
+                int n = View::TocarNote(viewData_, ch, k);
+                char lab[8];
+                if (n < 0) strcpy(lab, "-");
+                else if (kit) snprintf(lab, sizeof(lab), "%d", View::tocarBank_ * 8 + k + 1);
+                else snprintf(lab, sizeof(lab), "%s", nn[n % 12]);
+                int tw = int(strlen(lab)) * 16;
+                DrawText(kx + 22 - tw / 2, ky + 6, lab, on ? GUIColor(0x14, 0x14, 0x14) : fg, 1);
+            }
         }
     }
 

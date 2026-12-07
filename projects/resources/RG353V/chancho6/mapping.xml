@@ -24,9 +24,9 @@
 	<MAP src="but:0:4" dst="/event/lshoulder" />
 	<MAP src="but:0:5" dst="/event/rshoulder" />
 
-	<!-- L2 + R2 juntos: prenden y apagan la ayuda. R2 solo captura -->
+	<!-- L2 + R2 juntos: modo tocar. Select + R2: la ayuda. L2 sola: pre-escucha -->
 	<MAP src="but:0:6" dst="/event/l2" />
 	<MAP src="but:0:7" dst="/event/r2" />
-	<!-- el botón del frente (el 10, confirmado con Detectar botones): captura, como R2 -->
-	<MAP src="but:0:10" dst="/event/r2" />
+	<!-- el botón del frente (el 10, la estrella): grabar; Select + estrella: capturar -->
+	<MAP src="but:0:10" dst="/event/help" />
 </MAPPINGS>

@@ -98,7 +98,16 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     bool _bGesture;      // B se sostuvo antes de Select/Start
     bool _selectFirst;   // Select se sostuvo antes que B
     void joyButton(unsigned short v, bool pressed, bool repeat);
-    void captureNow();   // trk2als: R2 o Y + Select
+    void captureNow();   // trk2als: Select + estrella
+    void recordNow();    // trk2als: la estrella: grabar (lo de Y + Start)
+    // trk2als: modo tocar (L2 + R2)
+    void tocarToggle();
+    bool tocarButton(unsigned short v, bool pressed, bool repeat);
+    int tocarChannel();
+    void tocarNoteOn(int k);
+    void tocarNoteOff(int k);
+    void tocarAllOff();
+    int _tocarCh[8], _tocarNote[8];
     void midiAction(int action, int value);   // trk2als: el controlador (Proyecto > Controlador)
     unsigned short joyLegacy(unsigned short phys);
     void joyStep(unsigned short dir);

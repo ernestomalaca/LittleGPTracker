@@ -14,8 +14,35 @@
 #include "Application/Views/MidiCapture.h"
 #include "Application/Views/ModalDialogs/MessageBox.h"
 #include "Application/Model/Scale.h"
+#include "Application/Instruments/SampleInstrument.h"
+#include "Application/Views/ViewData.h"
 
 bool View::initPrivate_=false ;
+
+// trk2als: modo tocar
+bool View::tocarOn_=false ;
+int View::tocarOct_=3, View::tocarBank_=0, View::tocarLit_=0, View::tocarLast_=-1 ;
+
+int View::TocarNote(ViewData *vd, int ch, int k, bool *kit) {
+	if (kit) *kit=false ;
+	if (!vd || !vd->project_ || k<0 || k>7 || ch<0 || ch>=SONG_CHANNEL_COUNT) return -1 ;
+	Project *p=vd->project_ ;
+	int owner=p->GetTrackInstrument(ch) ;
+	if (owner<0) return -1 ;
+	I_Instrument *in=p->GetInstrumentBank()->GetInstrument(owner) ;
+	if (!in) return -1 ;
+	if (in->GetType()==IT_SAMPLE && ((SampleInstrument *)in)->IsKit()) {   // los pads 1..8 (o 9..16)
+		if (kit) *kit=true ;
+		int n=((SampleInstrument *)in)->KitBase()+tocarBank_*8+k ;
+		return n>127?127:n ;
+	}
+	// melódico: los grados de la escala del proyecto desde la raíz (en Off, la mayor)
+	int scale=p->GetScale() ;
+	if (scale<=0) scale=1 ;
+	int root=((p->GetScaleRoot()%12)+12)%12 ;
+	int base=12*(tocarOct_+2)+root ;   // (C3 = 60)
+	return ScaleShift(scale,root,base,k) ;
+}
 
 int View::margin_=0 ;
 int View::songRowCount_; //=21 sets screen height among other things

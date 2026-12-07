@@ -128,6 +128,13 @@ class View : public Observable {
     // trk2als: B + A sostenidos + el clic de una palanca: fuera las curvas que
     // mueve esa palanca (y lo que B + A iba a hacer al soltar ya no). 0 = aquí no
     virtual const char *StickBA(int p) { (void)p; return 0; }
+    // trk2als: modo tocar (L2 + R2): la cruceta y A B X Y tocan la pista del
+    // cursor. Botón k: 0..3 = cruceta abajo, izquierda, arriba, derecha; 4..7 =
+    // B, Y, X, A (el mismo dibujo). Octava (melódico) o banco de pads (kit)
+    static bool tocarOn_;
+    static int tocarOct_, tocarBank_, tocarLit_, tocarLast_;
+    // la nota que toca el botón k en la pista ch (-1: nada); kit: si es un kit
+    static int TocarNote(ViewData *vd, int ch, int k, bool *kit = 0);
     static bool selChord_;   // trk2als: Select se usó con el clic de una palanca: al soltarlo no es un toque
 
     void SetDirty(bool dirty);

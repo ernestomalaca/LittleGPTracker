@@ -301,6 +301,9 @@ private:
 	int autoChannel() ;            // la pista dueña de este instrumento
 	int autoClip(int ch) ;         // el clip que suena en ella (o el de la celda)
 	void toggleAutoRec() ;
+public:
+	void ToggleAutoRec() { toggleAutoRec() ; }   // trk2als: la estrella
+private:
 	void beginTouch() ;
 	void recordTouch() ;
 	void takeOver() ;

@@ -134,7 +134,10 @@ class SongView : public View, public LaunchHost, public SurfaceHost {
     bool followEdit(int &f, unsigned int mask);
     void followNotice(int f);
     void recToggle();      // trk2als: Y + Start: grabar en vivo
-    void recAt(int ch, int row);
+  public:
+    const char *RecToggleMsg();   // trk2als: la estrella (desde cualquier pantalla): grabar en la celda del cursor; el aviso
+  private:
+    void recAt(int ch, int row, char *out = 0, int outLen = 0);
     void quantizeCell();   // trk2als: X + Y: cuantizar el clip
     void drawFollow(int x, int y, int room, int f, GUIColor c);
     void sceneLaunched();

@@ -350,6 +350,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
         _helpMask = 0;
         _r2Solo = false;
         _l2Solo = false;
+        for (int k = 0; k < 8; k++) _tocarCh[k] = _tocarNote[k] = -1;
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
         MidiOut::Start();   // trk2als: el MIDI que sale (reloj)
@@ -951,21 +952,43 @@ bool AppWindow::onEvent(GUIEvent &event) {
     case ET_PADBUTTONDOWN: {
         _lastInput = System::GetInstance()->GetClock();
         View::lastInputMs_ = _lastInput;
-        // trk2als: L2+R2 juntos o el botón del frente prenden y apagan la
-        // ayuda; esos botones no llegan a las pantallas
+        // trk2als: los gatillos y la estrella (el botón del frente) no llegan
+        // a las pantallas:
+        //   estrella: grabar (lo de Y + Start)   Select + estrella: capturar
+        //   L2 + R2: modo tocar   Select + R2: la ayuda   L2 sola: pre-escucha
+        //   R2 sola: libre
         if (v & ((1 << EPBT_L2) | (1 << EPBT_R2) | (1 << EPBT_HELP))) {
             bool again = (_helpMask & v) != 0;
-            // R2 solo (sin L2 en ningún momento): captura al soltarlo
-            if (v & (1 << EPBT_R2)) { if (!again) _r2Solo = !(_helpMask & (1 << EPBT_L2)) && !_overlayOn; }
+            bool sel = (_mask & EPBM_SELECT) != 0;
+            if (v & (1 << EPBT_R2)) { if (!again) _r2Solo = !(_helpMask & (1 << EPBT_L2)) && !_overlayOn && !sel; }
             else _r2Solo = false;
-            if (v & (1 << EPBT_L2)) { if (!again) _l2Solo = !(_helpMask & (1 << EPBT_R2)) && !_overlayOn; }
+            if (v & (1 << EPBT_L2)) { if (!again) _l2Solo = !(_helpMask & (1 << EPBT_R2)) && !_overlayOn && !sel; }
             else _l2Solo = false;
             _helpMask |= v;
             bool combo = (_helpMask & (1 << EPBT_L2)) && (_helpMask & (1 << EPBT_R2));
-            if (!again && (combo || (v & (1 << EPBT_HELP)))) {
-                if (_overlayOn) hideHelp();
-                else if (_currentView && _currentView != _nullView && !_currentView->HasModal() &&
-                         SupportsShapes() && !_currentView->GetHelpItems().empty()) showHelp();
+            if (again) break;
+            if (_overlayOn && (v & ((1 << EPBT_HELP) | (1 << EPBT_R2)))) {   // (la ayuda abierta: cierra)
+                hideHelp();
+                _isDirty = true;
+                break;
+            }
+            if (combo) {
+                _r2Solo = _l2Solo = false;
+                if (_currentView && !_currentView->HasModal()) tocarToggle();
+                _isDirty = true;
+                break;
+            }
+            if ((v & (1 << EPBT_R2)) && sel) {   // Select + R2: la ayuda
+                View::selChord_ = true;
+                _r2Solo = false;
+                if (_currentView && _currentView != _nullView && !_currentView->HasModal() &&
+                    SupportsShapes() && !_currentView->GetHelpItems().empty()) showHelp();
+                _isDirty = true;
+                break;
+            }
+            if (v & (1 << EPBT_HELP)) {
+                if (sel) { View::selChord_ = true; if (_currentView && !_currentView->HasModal()) captureNow(); }
+                else recordNow();
                 _isDirty = true;
             }
             break;
@@ -989,10 +1012,7 @@ bool AppWindow::onEvent(GUIEvent &event) {
         View::lastInputMs_ = _lastInput;
         if (v & ((1 << EPBT_L2) | (1 << EPBT_R2) | (1 << EPBT_HELP))) {
             _helpMask &= ~v;
-            if ((v & (1 << EPBT_R2)) && _r2Solo) {
-                _r2Solo = false;
-                if (!_overlayOn && _instrumentView && _currentView && !_currentView->HasModal()) captureNow();
-            }
+            if ((v & (1 << EPBT_R2)) && _r2Solo) _r2Solo = false;   // (R2 sola: libre por ahora)
             // trk2als: L2 solo: las pre-escuchas, prendidas o apagadas (se recuerda)
             if ((v & (1 << EPBT_L2)) && _l2Solo) {
                 _l2Solo = false;
@@ -1317,6 +1337,144 @@ void AppWindow::AutoRecFromSurface() {
 
 // trk2als: capturar (R2 o Y + Select): lo último que hiciste: notas tocadas
 // (se vuelven clip) o un parámetro movido (su curva)
+// trk2als: la estrella: grabar. En el instrumento, la grabación de la
+// automatización; en las demás pantallas, grabar en vivo en la celda del
+// cursor de la Session (otra vez: termina en el siguiente compás)
+void AppWindow::recordNow() {
+    if (!_currentView || _currentView->HasModal() || _overlayOn) return;
+    const char *m = 0;
+    if (_currentView == (View *)_instrumentView) _instrumentView->ToggleAutoRec();
+    else if (_songView) m = _songView->RecToggleMsg();
+    if (m) _currentView->SetNotification(m);
+    _currentView->SetDirty(true);
+    _isDirty = true;
+}
+
+// trk2als: modo tocar: L2 + R2 lo prende y lo apaga
+void AppWindow::tocarToggle() {
+    View::tocarOn_ = !View::tocarOn_;
+    if (!View::tocarOn_) tocarAllOff();
+    View::tocarLit_ = 0;
+    View::tocarLast_ = -1;
+    _currentView->SetNotification(View::tocarOn_ ? "tocar: cruceta y A B X Y" : "tocar: apagado");
+    _currentView->SetDirty(true);
+}
+
+// la pista que se toca: la del cursor (en el instrumento, la suya); grabando
+// en vivo, la que graba (como el teclado MIDI)
+int AppWindow::tocarChannel() {
+    ViewData *d = _viewData;
+    Project *project = d->project_;
+    int ch = d->songX_;
+    if (_currentView == (View *)_instrumentView) {
+        for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
+            if (project->GetTrackInstrument(k) == d->currentInstrument_) { ch = k; break; }
+    }
+    int recCh;
+    if (MidiCapture::RecState(&recCh)) ch = recCh;
+    return ch;
+}
+
+void AppWindow::tocarNoteOn(int k) {
+    tocarNoteOff(k);
+    ViewData *d = _viewData;
+    Project *project = d->project_;
+    int ch = tocarChannel();
+    if (ch < 0 || ch >= SONG_CHANNEL_COUNT || !project->TrackExists(ch)) return;
+    int owner = project->GetTrackInstrument(ch);
+    if (owner < 0) { _currentView->SetNotification("esta pista no tiene instrumento"); return; }
+    I_Instrument *instr = project->GetInstrumentBank()->GetInstrument(owner);
+    int note = View::TocarNote(d, ch, k);
+    if (!instr || note < 0) return;
+    MixerService::GetInstance()->Lock();
+    MidiCapture::Note(ch, note, 100);   // (para capturar y grabar, como el teclado MIDI)
+    Player::GetInstance()->LiveNoteOn(ch, instr, note, 100);
+    MixerService::GetInstance()->Unlock();
+    _tocarCh[k] = ch;
+    _tocarNote[k] = note;
+    View::tocarLit_ |= 1 << k;
+    View::tocarLast_ = note;
+    static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    bool kit;
+    View::TocarNote(d, ch, k, &kit);
+    char b[24];
+    if (kit) snprintf(b, sizeof(b), "pad %d", View::tocarBank_ * 8 + k + 1);
+    else snprintf(b, sizeof(b), "%s%d", nn[note % 12], note / 12 - 2);
+    _currentView->SetNotification(b);
+    _currentView->SetDirty(true);
+}
+
+void AppWindow::tocarNoteOff(int k) {
+    if (k < 0 || k > 7 || _tocarCh[k] < 0) return;
+    MixerService::GetInstance()->Lock();
+    MidiCapture::Note(_tocarCh[k], _tocarNote[k], 0);
+    Player::GetInstance()->LiveNoteOff(_tocarCh[k], _tocarNote[k]);
+    MixerService::GetInstance()->Unlock();
+    _tocarCh[k] = _tocarNote[k] = -1;
+    View::tocarLit_ &= ~(1 << k);
+    if (_currentView) _currentView->SetDirty(true);
+}
+
+void AppWindow::tocarAllOff() {
+    for (int k = 0; k < 8; k++) tocarNoteOff(k);
+}
+
+// la cruceta y A B X Y tocan (abajo, izquierda, arriba, derecha: notas 1-4 y
+// 5-8); L1 / R1: octava (o pads 1-8 / 9-16 en un kit); Select + ← →: pista
+// anterior / siguiente. Lo demás (Start, Select + ↑ ↓, Select + L / R...)
+// sigue como siempre
+bool AppWindow::tocarButton(unsigned short v, bool pressed, bool repeat) {
+    if (!View::tocarOn_) return false;
+    unsigned short phys = _mask;
+    static const unsigned short order[8] = {EPBM_DOWN, EPBM_LEFT, EPBM_UP, EPBM_RIGHT, EPBM_B, EPBM_Y, EPBM_X, EPBM_A};
+    int k = -1;
+    for (int i = 0; i < 8; i++) if (order[i] == v) k = i;
+    if (!pressed) {   // soltar siempre apaga lo suyo
+        if (k >= 0 && _tocarCh[k] >= 0) { tocarNoteOff(k); return true; }
+        return k >= 0 || v == EPBM_L || v == EPBM_R ? !(phys & EPBM_SELECT) : false;
+    }
+    if (phys & EPBM_SELECT) {
+        if (v == EPBM_LEFT || v == EPBM_RIGHT) {
+            if (repeat) return true;
+            ViewData *d = _viewData;
+            int n = d->project_->TrackCount(), x = d->songX_ + (v == EPBM_RIGHT ? 1 : -1);
+            if (x >= 0 && x < n) {
+                tocarAllOff();
+                d->songX_ = x;
+                if (_currentView == (View *)_mixerView) d->mixerCol_ = x;
+                char b[40];
+                snprintf(b, sizeof(b), "tocar: pista %d", x + 1);
+                _currentView->SetNotification(b);
+                _currentView->SetDirty(true);
+            }
+            return true;
+        }
+        return false;   // Select + ↑ ↓ (pantallas), Select + L / R (deshacer)...
+    }
+    if (v == EPBM_L || v == EPBM_R) {
+        if (repeat) return true;
+        bool kit = false;
+        View::TocarNote(_viewData, tocarChannel(), 0, &kit);
+        char b[32];
+        if (kit) {
+            View::tocarBank_ = v == EPBM_R ? 1 : 0;
+            snprintf(b, sizeof(b), "pads %d-%d", View::tocarBank_ * 8 + 1, View::tocarBank_ * 8 + 8);
+        } else {
+            int o = View::tocarOct_ + (v == EPBM_R ? 1 : -1);
+            if (o < 0) o = 0;
+            if (o > 7) o = 7;
+            View::tocarOct_ = o;
+            snprintf(b, sizeof(b), "octava %d", o);
+        }
+        _currentView->SetNotification(b);
+        _currentView->SetDirty(true);
+        return true;
+    }
+    if (k < 0) return false;
+    if (!repeat) tocarNoteOn(k);
+    return true;
+}
+
 void AppWindow::captureNow() {
     if (!_instrumentView || !_currentView) return;
     const char *m = 0;
@@ -1357,6 +1515,7 @@ void AppWindow::joyButton(unsigned short v, bool pressed, bool repeat) {
         _currentView->ProcessButton(phys & ~EPBM_SELECT, pressed);
         return;
     }
+    if (tocarButton(v, pressed, repeat)) { _isDirty = true; return; }   // trk2als: modo tocar
     if (_currentView->InterceptButton(phys, v, pressed, repeat)) {   // trk2als
         _isDirty = true;
         if (!pressed && v == EPBM_B) _bGesture = false;
@@ -1849,7 +2008,7 @@ void AppWindow::showHelp() {
         _overlay.push_back(t);
     }
     t.scale = 1;   // con la letra de siempre (la chica no tiene tildes)
-    t.x = X + 24; t.y = Y + h - 28; t.text = ToLatin1("L2+R2 o cualquier botón la cierra"); t.color = dim;
+    t.x = X + 24; t.y = Y + h - 28; t.text = ToLatin1("SEL+R2 o cualquier botón la cierra"); t.color = dim;
     _overlay.push_back(t);
     _overlayOn = true;
     _overlayDirty = true;

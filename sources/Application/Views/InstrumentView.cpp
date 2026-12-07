@@ -2746,25 +2746,25 @@ void InstrumentView::drawWaveform() {
 		} else if (waveEdit_ && canMark()) {
 			gh="<>:mover el cursor;L/R:de rebanada en rebanada;A:pone o agarra la marca;A+<>:mueve la marca (suena);B+A:borra la marca;SEL,B:marcar varias;B+L/R:inicio / fin aquí;B+^v:zoom;START:tocar todo;L+START:rebanar al vuelo;^v:otro dibujo;SEL:a las cajas;SEL+L/R:deshacer / rehacer" ;
 		} else if (waveEdit_) {
-			gh="L/R:elige la bandera;<>:mueve la bandera;A+<>:fade o envolvente;A+^v:sustain;B+<>:salto grande;B+^v:zoom;B+A:bandera a su lugar;^v:otro dibujo;START:play / stop;R2:capturar lo movido;SEL:a las cajas;SEL+L/R:deshacer / rehacer;SEL+<>:otra pantalla" ;
+			gh="L/R:elige la bandera;<>:mueve la bandera;A+<>:fade o envolvente;A+^v:sustain;B+<>:salto grande;B+^v:zoom;B+A:bandera a su lugar;^v:otro dibujo;START:play / stop;SEL+*:capturar lo movido;SEL:a las cajas;SEL+L/R:deshacer / rehacer;SEL+<>:otra pantalla" ;
 		} else if (zoneEdit_) {
 			gh="<>:de zona en zona (suena);A:tocarla otra vez;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (synthEdit_) {
-			gh="L/R:otro motor;<>:timbre;A+<>:morph;A+^v:armonia;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
+			gh="L/R:otro motor;<>:timbre;A+<>:morph;A+^v:armonia;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;SEL+*:capturar lo movido;*:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (palEdit_) {
 			gh="L/R:otro renglón;<>:hasta;A+<>:desde;A+^v:otra palanca o eje;X+<>:invierte;B+A:quita el mapeo;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (modEdit_) {
 			gh="L/R:otra fuente;<>:cantidad;A+<>:ritmo;A+^v:destino;B+A:quitar ese destino;X+<>:forma;^v:otro dibujo;START:play / stop;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (outEdit_) {
-			gh="<>:volumen;A+<>:paneo;A+^v:transporte;L/R:voces;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
+			gh="<>:volumen;A+<>:paneo;A+^v:transporte;L/R:voces;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;SEL+*:capturar lo movido;*:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (filtEdit_) {
 			gh=rec ? "<>:corte (se graba);A+<>:corte, fino;A+^v:resonancia;L/R:tipo: LP, BP, HP;^v:otro dibujo;Y+START:dejar de grabar;SEL:a las cajas"
-			       : "<>:corte;A+<>:corte, fino;A+^v:resonancia;L/R:tipo: LP, BP, HP;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
+			       : "<>:corte;A+<>:corte, fino;A+^v:resonancia;L/R:tipo: LP, BP, HP;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;SEL+*:capturar lo movido;*:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else if (envEdit_) {
-			gh="L/R:elige la parte;<>:su tiempo;A+<>:su tiempo, fino;A+^v:sustain;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;R2:capturar lo movido;Y+START:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
+			gh="L/R:elige la parte;<>:su tiempo;A+<>:su tiempo, fino;A+^v:sustain;^v:otro dibujo;START:play / stop;A+L:su curva en el clip;SEL+*:capturar lo movido;*:grabar;SEL:a las cajas;SEL+<>:otra pantalla" ;
 		} else {
 			gh=rec ? "flechas:mover la cruz;A+<>:mantenida, se graba;L/R:otra pestaña;Y+START:dejar de grabar;SEL:al dibujo"
-			       : "flechas:mover la cruz;A+<>:cambia el valor;A+^v:lo cambia de a mucho;L/R:otra pestaña;A+L:su curva en el clip;B+A:de fábrica / sin curva;R2:capturar lo movido;Y+START:grabar;SEL:al dibujo;SEL+<>:otra pantalla" ;
+			       : "flechas:mover la cruz;A+<>:cambia el valor;A+^v:lo cambia de a mucho;L/R:otra pestaña;A+L:su curva en el clip;B+A:de fábrica / sin curva;SEL+*:capturar lo movido;*:grabar;SEL:al dibujo;SEL+<>:otra pantalla" ;
 		}
 		drawHelpBar(gh) ;
 		drawAutoMarks() ;
@@ -2780,7 +2780,7 @@ void InstrumentView::drawWaveform() {
 	if (!helpText_ && GetFocus() && !GetFocus()->IsStatic() &&
 	    automatable(((UIIntVarField *)GetFocus())->GetVariableID()))
 		help=Player::GetInstance()->AutoRecState() ? "A sostenido+<>:grabar;Y+START:dejar de grabar"
-		                                        : "A+<>:valor;R2:capturar;Y+START:grabar;B+A:borrarla" ;
+		                                        : "A+<>:valor;SEL+*:capturar;*:grabar;B+A:borrarla" ;
 	drawHelpBar(help) ;
 	drawAutoMarks() ;   // trk2als
 }
