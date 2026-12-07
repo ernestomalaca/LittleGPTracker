@@ -49,8 +49,15 @@ short InputAt(unsigned pos) ;
 
 // --- monitoreo: la entrada se oye por la salida (la pista de audio armada)
 // config MONITOR: "NO" = nunca (p. ej. la interfaz ya se escucha sola)
-bool MonitorAllowed() ;
-void SetMonitorAllowed(bool on) ;
+// config MONITOR: NO = nunca, YES = la pista de audio armada (y la que graba),
+// ALWAYS = siempre (aunque cambies de pista)
+enum { MON_NO = 0, MON_ARMED = 1, MON_ALWAYS = 2 } ;
+int MonitorMode() ;
+void SetMonitorMode(int m) ;
+bool MonitorAllowed() ;               // (no está en "no")
+// el micro de la consola por la bocina se acopla: sin audífonos no se oye
+bool InputIsConsoleMic() ;
+bool Headphones() ;                   // (de 'Playback Path' del chip; si no se sabe, true)
 void SetMonitor(bool on) ;            // (la pantalla, cada vuelta)
 // (el audio, cada bloque) suma la entrada a la salida: n cuadros estéreo
 void MonitorMix(short *out, int n, int stride, bool split) ;

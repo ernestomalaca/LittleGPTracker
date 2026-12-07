@@ -152,11 +152,20 @@ void AppWindow::AudioTick() {
     if (!w || !w->_currentView) return;
     {   // trk2als: la entrada se oye en la pista de audio armada (la del cursor) o la que graba
         bool mon = false;
-        if (AudioIO::MonitorAllowed() && AudioIO::InputOn() && w->_viewData && w->_viewData->project_) {
+        int mode = AudioIO::MonitorMode();
+        if (mode != AudioIO::MON_NO && AudioIO::InputOn() && w->_viewData && w->_viewData->project_) {
             int rch = -1;
-            mon = w->_viewData->project_->IsAudioChannel(w->_viewData->songX_) ||
+            mon = mode == AudioIO::MON_ALWAYS || w->_viewData->project_->IsAudioChannel(w->_viewData->songX_) ||
                   (SongView::AudioRecState(&rch) && rch >= 0);
         }
+        // el micro de la consola sin audífonos: por la bocina se acoplaría
+        static bool saidSpk = false;
+        bool spk = mon && AudioIO::InputIsConsoleMic() && !AudioIO::Headphones();
+        if (spk) {
+            mon = false;
+            if (!saidSpk) w->_currentView->SetNotification("sin audífonos: el micro no se oye");
+        }
+        saidSpk = spk;
         AudioIO::SetMonitor(mon);
     }
     {   // trk2als: el medidor de la entrada (Proyecto > Audio, la pista de audio armada, el pad del kit)

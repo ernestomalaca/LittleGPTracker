@@ -840,7 +840,10 @@ std::string ProjectView::menuValue(const MItem &it) {
     }
     if (it.kind == MK_AUDIOIN) return AudioIO::InputName();
     if (it.kind == MK_AUDIOOUT) return AudioIO::OutputName();
-    if (it.kind == MK_MONITOR) return AudioIO::MonitorAllowed() ? "pista armada" : "no";
+    if (it.kind == MK_MONITOR) {
+        int m = AudioIO::MonitorMode();
+        return m == AudioIO::MON_NO ? "no" : m == AudioIO::MON_ALWAYS ? "entrada" : "pista armada";
+    }
     if (it.kind == MK_AUDIOGAIN) { snprintf(b, sizeof(b), "%+d dB", AudioIO::InputGain()); return b; }
     if (it.kind == MK_CTRL) {
         int n = MidiMap::Count();
@@ -921,7 +924,7 @@ void ProjectView::menuChange(MItem &it, int delta) {
         return;
     }
     if (it.kind == MK_MONITOR) {
-        AudioIO::SetMonitorAllowed(!AudioIO::MonitorAllowed());
+        AudioIO::SetMonitorMode((AudioIO::MonitorMode() + (delta > 0 ? 1 : 2)) % 3);   // no, pista armada, entrada
         isDirty_ = true;
         return;
     }

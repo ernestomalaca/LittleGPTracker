@@ -428,19 +428,79 @@ short InputAt(unsigned pos) { return ring_[pos & (RING - 1)] ; }
 static volatile bool monOn_ = false ;
 
 // (se leen una vez: Config::GetValue anota cada lectura en el registro)
-static int monAllowed_ = -1 ;
-bool MonitorAllowed() {
-	if (monAllowed_ < 0) {
+static int monMode_ = -1 ;
+int MonitorMode() {
+	if (monMode_ < 0) {
 		const char *v = Config::GetInstance()->GetValue("MONITOR") ;
-		monAllowed_ = (v && !strcasecmp(v, "NO")) ? 0 : 1 ;
+		monMode_ = !v ? MON_ARMED : !strcasecmp(v, "NO") ? MON_NO : !strcasecmp(v, "ALWAYS") ? MON_ALWAYS : MON_ARMED ;
 	}
-	return monAllowed_ == 1 ;
+	return monMode_ ;
 }
 
-void SetMonitorAllowed(bool on) {
-	monAllowed_ = on ? 1 : 0 ;
-	Config::GetInstance()->SetPersistent("MONITOR", on ? "YES" : "NO") ;
+void SetMonitorMode(int m) {
+	monMode_ = (m < 0 || m > 2) ? MON_ARMED : m ;
+	Config::GetInstance()->SetPersistent("MONITOR", monMode_ == MON_NO ? "NO" : monMode_ == MON_ALWAYS ? "ALWAYS" : "YES") ;
 }
+
+bool MonitorAllowed() { return MonitorMode() != MON_NO ; }
+
+bool InputIsConsoleMic() { return inOn_ && micCard_ >= 0 ; }
+
+// los audífonos: la ruta de salida del chip ('Playback Path': SPK, HP, SPK_HP...)
+static volatile bool hp_ = true ;
+static std::string hpPath_ ;
+static void readHeadphones() {
+	{   // (para saber cómo avisa esta consola de los audífonos: se anota si cambia)
+		static std::string lastExt ;
+		std::string ext ;
+		for (int k = 0; k < 4; k++) {
+			char p[64], b[128] ;
+			snprintf(p, sizeof(p), "/sys/class/extcon/extcon%d/state", k) ;
+			int fd = open(p, O_RDONLY) ;
+			if (fd < 0) continue ;
+			int n = read(fd, b, sizeof(b) - 1) ;
+			close(fd) ;
+			if (n > 0) { b[n] = 0 ; for (int i = 0; i < n; i++) if (b[i] == '\n') b[i] = ' ' ; ext += b ; }
+		}
+		if (ext != lastExt) {
+			lastExt = ext ;
+			Trace::Log("AUDIO", "extcon: %s", ext.empty() ? "-" : ext.c_str()) ;
+		}
+	}
+	std::vector<Dev> l ;
+	List(l) ;
+	int card = -1 ;
+	for (size_t k = 0; k < l.size(); k++) if (l[k].console) card = l[k].card ;
+	if (card < 0) return ;
+	snd_mixer_t *m = 0 ;
+	if (snd_mixer_open(&m, 0) < 0) return ;
+	char hw[16] ;
+	snprintf(hw, sizeof(hw), "hw:%d", card) ;
+	if (snd_mixer_attach(m, hw) < 0 || snd_mixer_selem_register(m, 0, 0) < 0 || snd_mixer_load(m) < 0) {
+		snd_mixer_close(m) ;
+		return ;
+	}
+	snd_mixer_selem_id_t *sid ;
+	snd_mixer_selem_id_alloca(&sid) ;
+	snd_mixer_selem_id_set_name(sid, "Playback Path") ;
+	snd_mixer_elem_t *e = snd_mixer_find_selem(m, sid) ;
+	if (e && snd_mixer_selem_is_enumerated(e)) {
+		unsigned item = 0 ;
+		char name[32] ;
+		if (snd_mixer_selem_get_enum_item(e, SND_MIXER_SCHN_MONO, &item) >= 0 &&
+		    snd_mixer_selem_get_enum_item_name(e, item, sizeof(name), name) >= 0) {
+			std::string p = name ;
+			if (p != hpPath_) {
+				hpPath_ = p ;
+				Trace::Log("AUDIO", "ruta de salida del chip: %s", name) ;
+			}
+			hp_ = strstr(name, "HP") != 0 ;   // (HP, HP_NO_MIC, SPK_HP...)
+		}
+	}
+	snd_mixer_close(m) ;
+}
+
+bool Headphones() { return hp_ ; }
 void SetMonitor(bool on) { monOn_ = on ; }
 
 void MonitorMix(short *out, int n, int stride, bool split) {
@@ -559,6 +619,7 @@ void Tick() {
 	if (t - last < 500) return ;
 	last = t ;
 	if (outCard_ != -2) applyOutput(false) ;   // (-2: el driver aún no abre)
+	if (InputIsConsoleMic()) readHeadphones() ;   // (solo importa con el micro de la consola)
 	// la entrada: si se fue (o no está), queda sin entrada
 	std::string in = InputId() ;
 	if (!in.empty()) {
@@ -634,8 +695,11 @@ std::string OutputAlsa() { return "" ; }
 void Tick() {}
 bool TakeNotice(std::string &) { return false ; }
 bool WriteWav(const std::string &, const short *, int) { return false ; }
+int MonitorMode() { return 0 ; }
+void SetMonitorMode(int) {}
 bool MonitorAllowed() { return false ; }
-void SetMonitorAllowed(bool) {}
+bool InputIsConsoleMic() { return false ; }
+bool Headphones() { return true ; }
 void SetMonitor(bool) {}
 void MonitorMix(short *, int, int, bool) {}
 bool FileExists(const std::string &) { return false ; }
