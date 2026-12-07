@@ -193,7 +193,7 @@ void AppWindow::AudioTick() {
         w->_isDirty = true;
         if (!w->_overlayOn) w->Redraw();
     }
-    if (w->_instrumentView && w->_instrumentView->KitRecording()) {   // grabando un one shot
+    if (w->_instrumentView && (w->_instrumentView->KitRecording() || w->_instrumentView->KitTrimPlaying())) {   // grabando un one shot (o oyendo el recorte)
         w->_instrumentView->KitRecTick();
         w->_isDirty = true;
         if (!w->_overlayOn) w->Redraw();

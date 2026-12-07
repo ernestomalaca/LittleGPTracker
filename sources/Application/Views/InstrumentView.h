@@ -242,6 +242,23 @@ private:
 	unsigned kitRecPos_ ;
 	std::vector<short> kitRecData_ ;
 	void kitRecFinish() ;
+	void kitRecCancel() ;
+	// trk2als: recortar la toma (pantalla completa): de dónde a dónde va al pad
+	bool kitTrim_ ;
+	std::vector<short> kitTrimData_ ;
+	std::vector<int> kitTrimHits_ ;
+	int kitTrimS_, kitTrimE_ ;     // la región (muestras de la toma)
+	int kitTrimSel_ ;              // 0 = la bandera del inicio, 1 = la del final
+	int kitTrimFrom_ ;             // de dónde suena la escucha
+	bool kitTrimB_ ;               // B sola (al soltarla descarta)
+	void kitTrimStart(const std::vector<int> &hits) ;
+	void kitTrimDiscard(const char *msg) ;
+	bool kitTrimCommit() ;
+	void kitTrimPlay(int from) ;
+	void kitTrimMove(int dir, bool jump) ;
+	bool processKitTake(unsigned short mask, bool pressed) ;
+	void drawKitTake() ;
+	void takeHint(int &x, int y, const char *key, const char *what) ;
 	// los golpes de una grabación (donde puede empezar el pad), por sample
 	std::vector<int> kitHits_ ;
 	int kitHitsIndex_, kitHitsSize_ ;
@@ -273,6 +290,7 @@ public:
 	bool KitRecToggle() ;
 	void KitRecTick() ;        // (el timer del audio, cada 50 ms)
 	bool KitRecording() const { return kitRec_ ; }
+	bool KitTrimPlaying() ;    // (la escucha del recorte: su rayita camina)
 	bool KitShown() const { return kitMode_ && gridMode_ ; }
 	void OnBrowserClosed(bool kit) ;   // trk2als: se cerró un navegador que lanza
 	// trk2als: los sonidos lanzados desde aquí (entran en el 1)

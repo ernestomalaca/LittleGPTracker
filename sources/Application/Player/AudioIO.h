@@ -62,6 +62,14 @@ void SetMonitor(bool on) ;            // (la pantalla, cada vuelta)
 // (el audio, cada bloque) suma la entrada a la salida: n cuadros estéreo
 void MonitorMix(short *out, int n, int stride, bool split) ;
 
+// --- la escucha de un recorte (el one shot recién grabado): suena una vez
+// por la salida, mono. 'data' tiene que seguir vivo hasta PreviewStop (con
+// el candado del mezclador, para soltarlo sin que el audio lo esté leyendo)
+void PreviewPlay(const short *data, int n) ;
+void PreviewStop() ;
+bool PreviewPlaying() ;
+int PreviewPos() ;
+
 // --- salida
 std::string OutputId() ;             // "" = la de la consola; "NO" = desactivado
 std::string OutputName() ;

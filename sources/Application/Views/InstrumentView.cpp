@@ -501,6 +501,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	manualPending_=false ;
 	kitWfIndex_=-1 ; kitWfSize_=0 ;
 	kitRec_=false ; kitRecNote_=-1 ; kitRecPos_=0 ; kitHitsIndex_=-1 ; kitHitsSize_=0 ;
+	kitTrim_=false ; kitTrimS_=kitTrimE_=0 ; kitTrimSel_=0 ; kitTrimFrom_=0 ; kitTrimB_=false ;
 	padHoldAt_=0 ; padPlus_=false ; kitLitShown_=0 ; padEdit_=false ; boxMode_=false ; curveFromDraw_=0 ; zoneEdit_=false ; zoneSel_=-1 ;
 	drawRep_=0 ; drawRepMask_=0 ;
 	waveEdit_=false ;
@@ -1518,6 +1519,12 @@ void InstrumentView::warpToNext(int offset) {
 static FourCC focusID(FieldView &fv) ;
 
 void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
+	// trk2als: grabando o recortando un one shot: la pantalla es solo eso
+	if (kitRec_ || kitTrim_) {
+		if (processKitTake(mask,pressed)) kitTrack() ;   // (lo que entró al pad se puede deshacer)
+		isDirty_=true ;
+		return ;
+	}
 	if (!pressed && baFieldPending_ && !(View::physMask_&EPBM_A)) {   // soltaste A: lo de B + A sobre la caja
 		baFieldPending_=false ;
 		if (baStick_) {}   // (fue B + A + clic de una palanca)
@@ -2183,6 +2190,7 @@ void InstrumentView::DrawView() {
         (void)X ; (void)Y ; (void)W ; (void)H ;   // (los puntitos: ahora lo dice la fila de pestañas)
     }
     if (mapState_) drawStickMapDialog() ;   // trk2als: mapear a una palanca
+    if (kitRec_ || kitTrim_) drawKitTake() ;   // trk2als: grabando / recortando un one shot
 } ;
 
 /************************************************************
@@ -6651,9 +6659,12 @@ bool InstrumentView::processKit(unsigned short mask) {
 
 /************************************************************
  trk2als: grabar un one shot en un pad (la estrella en el kit)
- La toma sale de la entrada de audio (Proyecto > Audio), hasta 8 s; se
- guarda completa en samples/grabNN.wav y el pad empieza en el primer golpe.
- L + <> brinca de golpe en golpe.
+ La toma sale de la entrada de audio (Proyecto > Audio), hasta 8 s (B la
+ descarta). Al terminar, una pantalla para recortarla: L / R eligen la
+ bandera del inicio o la del final, <> la mueven poco a poco, B + <> de golpe
+ en golpe (y va sonando); START la oye, A la manda al pad (solo la región, a
+ samples/grabNN.wav; se deshace como todo en el kit), B la descarta y la
+ estrella graba otra vez.
  ************************************************************/
 
 bool InstrumentView::isRecording(const std::string &wav) {
@@ -6709,6 +6720,7 @@ const std::vector<int> &InstrumentView::padHits(int note) {
 bool InstrumentView::KitRecToggle() {
 	if (!kitMode_ || !current_ || current_->GetType()!=IT_SAMPLE) return false ;
 	if (kitRec_) { kitRecFinish() ; return true ; }
+	if (kitTrim_) kitTrimDiscard(0) ;   // otra vez: lo recortado se olvida
 	if (!AudioIO::InputOn()) {
 		View::SetNotification("Sin entrada: elígela en Proyecto > Audio") ;
 		return true ;
@@ -6718,7 +6730,6 @@ bool InstrumentView::KitRecToggle() {
 	kitRecPos_=AudioIO::InputWritePos()-2205 ;   // (50 ms antes: que no se pierda el ataque)
 	kitRecData_.clear() ;
 	kitRecData_.reserve(8*44100) ;
-	View::SetNotification("grabando · * para") ;
 	isDirty_=true ;
 	return true ;
 }
@@ -6730,9 +6741,6 @@ void InstrumentView::KitRecTick() {
 	const size_t MAX=8*44100 ;
 	while (kitRecPos_!=w && kitRecData_.size()<MAX) kitRecData_.push_back(AudioIO::InputAt(kitRecPos_++)) ;
 	if (kitRecData_.size()>=MAX || !AudioIO::InputOn()) { kitRecFinish() ; return ; }
-	char m[48] ;
-	snprintf(m,sizeof(m),"grabando %.1f s",kitRecData_.size()/44100.0) ;
-	View::SetNotification(m) ;
 	isDirty_=true ;
 }
 
@@ -6755,6 +6763,130 @@ void InstrumentView::kitRecFinish() {
 		kitRecData_.clear() ;
 		return ;
 	}
+	kitTrimStart(hits) ;
+}
+
+void InstrumentView::kitRecCancel() {
+	kitRec_=false ;
+	kitRecData_.clear() ;
+	std::vector<short>().swap(kitRecData_) ;
+	View::SetNotification("grabación descartada") ;
+	isDirty_=true ;
+}
+
+// la toma ya está: a recortarla. El inicio en el primer golpe; el final
+// antes del golpe siguiente o, si hubo uno solo, donde se apaga
+void InstrumentView::kitTrimStart(const std::vector<int> &hits) {
+	kitTrimData_.swap(kitRecData_) ;
+	std::vector<short>().swap(kitRecData_) ;
+	kitTrimHits_=hits ;
+	int len=(int)kitTrimData_.size() ;
+	const short *d=&kitTrimData_[0] ;
+	int s=hits[0], e=len ;
+	if (hits.size()>1) e=hits[1] ;
+	else {
+		int pk=0 ;
+		for (int i=0;i<len;i++) { int v=d[i]<0?-d[i]:d[i] ; if (v>pk) pk=v ; }
+		int thr=std::max(300,pk/50), last=s ;
+		for (int i=len-1;i>s;i--) { int v=d[i]<0?-d[i]:d[i] ; if (v>=thr) { last=i ; break ; } }
+		e=std::min(len,last+4410) ;   // (y 100 ms de cola)
+	}
+	if (e-s<441) e=std::min(len,s+441) ;
+	kitTrimS_=s ; kitTrimE_=e ; kitTrimSel_=0 ; kitTrimB_=false ;
+	kitTrim_=true ;
+	isDirty_=true ;
+	Trace::Log("GRABAR","one shot: %.1f s, %d golpes",len/44100.0,(int)hits.size()) ;
+	kitTrimPlay(kitTrimS_) ;
+}
+
+bool InstrumentView::KitTrimPlaying() {
+	return kitTrim_ && AudioIO::PreviewPlaying() ;
+}
+
+// suena de 'from' hasta el final de la región
+void InstrumentView::kitTrimPlay(int from) {
+	if (!kitTrim_) return ;
+	if (from<kitTrimS_) from=kitTrimS_ ;
+	if (from>=kitTrimE_) return ;
+	MixerService::GetInstance()->Lock() ;
+	kitTrimFrom_=from ;
+	AudioIO::PreviewPlay(&kitTrimData_[from],kitTrimE_-from) ;
+	MixerService::GetInstance()->Unlock() ;
+}
+
+void InstrumentView::kitTrimDiscard(const char *msg) {
+	MixerService::GetInstance()->Lock() ;
+	AudioIO::PreviewStop() ;   // (que el audio ya no lea la toma)
+	MixerService::GetInstance()->Unlock() ;
+	kitTrim_=false ;
+	kitTrimB_=false ;
+	std::vector<short>().swap(kitTrimData_) ;
+	kitTrimHits_.clear() ;
+	if (msg) View::SetNotification(msg) ;
+	isDirty_=true ;
+}
+
+// mueve la bandera elegida: poco a poco, o de golpe en golpe (y suena)
+void InstrumentView::kitTrimMove(int dir,bool jump) {
+	int len=(int)kitTrimData_.size() ;
+	const int MIN=441 ;   // (10 ms de sonido, por lo menos)
+	const std::vector<int> &h=kitTrimHits_ ;
+	if (kitTrimSel_==0) {
+		int s=kitTrimS_ ;
+		if (jump) {
+			int to=-1 ;
+			if (dir>0) { for (size_t i=0;i<h.size();i++) if (h[i]>s) { to=h[i] ; break ; } }
+			else { for (size_t i=h.size();i-->0;) if (h[i]<s) { to=h[i] ; break ; } if (to<0 && s>0) to=0 ; }
+			if (to<0) return ;
+			s=to ;
+			if (s>kitTrimE_-MIN) {   // pasó al final: el final, al golpe que sigue
+				int e=len ;
+				for (size_t i=0;i<h.size();i++) if (h[i]>s+MIN) { e=h[i] ; break ; }
+				if (e-s<MIN) return ;
+				kitTrimE_=e ;
+			}
+		} else {
+			int step=std::max(220,len/300) ;
+			s+=dir*step ;
+			if (s<0) s=0 ;
+			if (s>kitTrimE_-MIN) s=kitTrimE_-MIN ;
+		}
+		kitTrimS_=s ;
+		kitTrimPlay(kitTrimS_) ;
+	} else {
+		int e=kitTrimE_ ;
+		if (jump) {
+			int to=-1 ;
+			if (dir>0) {
+				for (size_t i=0;i<h.size();i++) if (h[i]>e) { to=h[i] ; break ; }
+				if (to<0 && e<len) to=len ;
+			} else {
+				if (e>=len && !h.empty() && h.back()<e) to=h.back() ;
+				for (size_t i=h.size();to<0 && i-->0;) if (h[i]<e) to=h[i] ;
+			}
+			if (to<0 || to<kitTrimS_+MIN) return ;
+			e=to ;
+		} else {
+			int step=std::max(220,len/300) ;
+			e+=dir*step ;
+			if (e>len) e=len ;
+			if (e<kitTrimS_+MIN) e=kitTrimS_+MIN ;
+		}
+		kitTrimE_=e ;
+		kitTrimPlay(kitTrimE_-17640) ;   // (los últimos 0.4 s: dónde se corta)
+	}
+	isDirty_=true ;
+}
+
+// A: la región al pad (su propio archivo, con fades cortitos para que no truene)
+bool InstrumentView::kitTrimCommit() {
+	if (!kitTrim_ || !current_ || current_->GetType()!=IT_SAMPLE || !kitMode_) { kitTrimDiscard(0) ; return false ; }
+	int n=kitTrimE_-kitTrimS_ ;
+	std::vector<short> out(kitTrimData_.begin()+kitTrimS_,kitTrimData_.begin()+kitTrimE_) ;
+	int fi=std::min(32,n/4), fo=std::min(220,n/4) ;
+	for (int i=0;i<fi;i++) out[i]=short(out[i]*i/fi) ;
+	for (int i=0;i<fo;i++) out[n-1-i]=short(out[n-1-i]*i/fo) ;
+	kitTrimDiscard(0) ;
 	// el archivo: samples/grabNN.wav (el primer nombre libre)
 	std::string dir=Path("samples:").GetPath() ;
 	while (!dir.empty() && dir[dir.size()-1]=='/') dir.erase(dir.size()-1) ;
@@ -6767,35 +6899,140 @@ void InstrumentView::kitRecFinish() {
 		path=dir+"/"+name ;
 		if (sp->IndexOf(name)<0 && !AudioIO::FileExists(path)) break ;
 	}
-	if (!AudioIO::WriteWav(path,&kitRecData_[0],(int)kitRecData_.size())) {
+	if (!AudioIO::WriteWav(path,&out[0],n)) {
 		View::SetNotification("no se pudo guardar la grabación") ;
-		kitRecData_.clear() ;
-		return ;
+		return false ;
 	}
-	int size=(int)kitRecData_.size() ;
-	kitRecData_.clear() ;
-	std::vector<short>().swap(kitRecData_) ;
 	int idx=sp->LoadProjectSample(name) ;
-	if (idx<0) { View::SetNotification("no se pudo abrir la grabación") ; return ; }
+	if (idx<0) { View::SetNotification("no se pudo abrir la grabación") ; return false ; }
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	MixerService::GetInstance()->Lock() ;
 	padBusy_=true ;
 	si->SetPadSample(kitRecNote_,name) ;
-	PadParams p ;   // un pad nuevo: todo en cero, empezando en el primer golpe
-	p.startSmp=hits[0] ;
-	p.start=int((long long)hits[0]*100/size) ;
-	if (p.start>99) p.start=99 ;
+	PadParams p ;   // un pad nuevo: todo en cero (el archivo ya es el recorte)
 	si->SetPad(kitRecNote_,p) ;
 	padBusy_=false ;
 	MixerService::GetInstance()->Unlock() ;
 	refreshKit() ;
 	loadPadVars() ;
-	char m[64] ;
-	if (hits.size()>1) snprintf(m,sizeof(m),"grabado: %d golpes (L+<> elige)",(int)hits.size()) ;
-	else snprintf(m,sizeof(m),"grabado") ;
+	char m[48] ;
+	snprintf(m,sizeof(m),"al pad: %.2f s",n/44100.0) ;
 	View::SetNotification(m) ;
-	Trace::Log("GRABAR","%s: %.1f s, %d golpes",name,size/44100.0,(int)hits.size()) ;
+	Trace::Log("GRABAR","%s: %.2f s al pad",name,n/44100.0) ;
 	if (padNote()==kitRecNote_) previewPad() ;
+	return true ;
+}
+
+// los botones mientras se graba o se recorta; true si el kit cambió
+bool InstrumentView::processKitTake(unsigned short mask,bool pressed) {
+	if (kitRec_) {   // grabando: B la descarta (la estrella la termina)
+		if (pressed && mask==EPBM_B) kitRecCancel() ;
+		return false ;
+	}
+	if (!pressed) {   // soltaste B sin haberla usado con otra cosa: descartar
+		if (kitTrimB_ && !(View::physMask_&EPBM_B)) { kitTrimB_=false ; kitTrimDiscard("grabación descartada") ; }
+		return false ;
+	}
+	if (mask==EPBM_B) { kitTrimB_=true ; return false ; }
+	kitTrimB_=false ;
+	switch (mask) {
+		case EPBM_L: kitTrimSel_=0 ; kitTrimPlay(kitTrimS_) ; break ;
+		case EPBM_R: kitTrimSel_=1 ; kitTrimPlay(kitTrimE_-17640) ; break ;
+		case EPBM_LEFT: kitTrimMove(-1,false) ; break ;
+		case EPBM_RIGHT: kitTrimMove(1,false) ; break ;
+		case EPBM_B|EPBM_LEFT: kitTrimMove(-1,true) ; break ;
+		case EPBM_B|EPBM_RIGHT: kitTrimMove(1,true) ; break ;
+		case EPBM_START:
+			if (AudioIO::PreviewPlaying()) {
+				MixerService::GetInstance()->Lock() ; AudioIO::PreviewStop() ; MixerService::GetInstance()->Unlock() ;
+			} else kitTrimPlay(kitTrimS_) ;
+			break ;
+		case EPBM_A: return kitTrimCommit() ;
+		default: break ;
+	}
+	return false ;
+}
+
+// la pantalla de la toma: grabando (8 s a lo ancho) o recortando (la toma a lo ancho)
+// "TECLA lo que hace", y x queda para el siguiente
+void InstrumentView::takeHint(int &x,int y,const char *key,const char *what) {
+	DrawText(x,y,key,ColorOf(CD_HILITE1),1) ;
+	x+=16*int(strlen(key))+8 ;
+	DrawText(x,y,what,ColorOf(CD_NORMAL),1) ;
+	x+=16*int(strlen(what))+20 ;
+}
+
+void InstrumentView::drawKitTake() {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL), hi=ColorOf(CD_HILITE1) ;
+	GUIColor red(255,90,90) ;
+	FillRect(0,32,640,448,bg) ;
+	char t[48] ;
+	snprintf(t,sizeof(t),"PAD %d",kitRecNote_-((SampleInstrument *)current_)->KitBase()+1) ;
+	drawTopBar(TAB_INST,t) ;
+	const int X0=20, W=600, TOP=56, MID=196, HH=128 ;
+	const short *d=kitRec_?(kitRecData_.empty()?0:&kitRecData_[0]):(kitTrimData_.empty()?0:&kitTrimData_[0]) ;
+	int n=kitRec_?(int)kitRecData_.size():(int)kitTrimData_.size() ;
+	int total=kitRec_?8*44100:std::max(1,n) ;
+	const int NB=W/3 ;
+	int sx=X0+int((long long)W*kitTrimS_/total), ex=X0+int((long long)W*kitTrimE_/total) ;
+	if (kitTrim_) FillRect(sx,TOP,std::max(1,ex-sx),2*HH+8,Mix(bg,fg,10)) ;
+	for (int b=0;b<NB && d;b++) {
+		int from=int((long long)total*b/NB), to=int((long long)total*(b+1)/NB) ;
+		if (from>=n) break ;
+		if (to>n) to=n ;
+		int peak=0 ;
+		for (int i=from;i<to;i+=4) { int v=d[i]<0?-d[i]:d[i] ; if (v>peak) peak=v ; }
+		int h=peak*HH/32768+1 ;
+		int x=X0+b*3 ;
+		GUIColor c=kitRec_?red:((from>=kitTrimS_ && from<kitTrimE_)?Mix(bg,fg,85):Mix(bg,fg,28)) ;
+		FillRect(x,MID-h,2,2*h,c) ;
+	}
+	if (kitRec_) {
+		int px=X0+int((long long)W*n/total) ;
+		FillRect(px,TOP,2,2*HH+8,fg) ;
+		char sec[16] ;
+		snprintf(sec,sizeof(sec),"%.1f s",n/44100.0) ;
+		DrawText(X0,352,sec,fg,2) ;
+		int bx=X0+170, bw=W-170-48 ;
+		FillRect(bx,364,bw,8,Mix(bg,fg,25)) ;
+		FillRect(bx,364,int((long long)bw*n/total),8,red) ;
+		DrawText(X0+W-40,360,"8 s",Mix(bg,fg,50),1) ;
+		int x=X0 ;
+		takeHint(x,412,"*","parar") ;
+		takeHint(x,412,"B","descartar") ;
+		return ;
+	}
+	// los golpes encontrados
+	for (size_t i=0;i<kitTrimHits_.size();i++) {
+		int hx=X0+int((long long)W*kitTrimHits_[i]/total) ;
+		for (int q=0;q<7;q++) FillRect(hx-q,TOP+2*HH+22-q,2*q+1,1,Mix(bg,fg,55)) ;
+	}
+	// las banderas (la elegida, prendida)
+	GUIColor cs=(kitTrimSel_==0)?hi:Mix(bg,fg,60), ce=(kitTrimSel_==1)?hi:Mix(bg,fg,60) ;
+	int fy=TOP-6, fh=2*HH+14 ;
+	FillRect(sx-1,fy,3,fh,cs) ;
+	for (int q=0;q<18;q++) { int w=(q<9)?2*q+2:2*(18-q) ; FillRect(sx,fy+q,w,1,cs) ; }
+	FillRect(ex-2,fy,3,fh,ce) ;
+	for (int q=0;q<18;q++) { int w=(q<9)?2*q+2:2*(18-q) ; FillRect(ex-w,fy+q,w,1,ce) ; }
+	// lo que va sonando
+	if (AudioIO::PreviewPlaying()) {
+		int p=kitTrimFrom_+AudioIO::PreviewPos() ;
+		int px=X0+int((long long)W*p/total) ;
+		FillRect(px,TOP,2,2*HH+8,fg) ;
+	}
+	char len[24] ;
+	snprintf(len,sizeof(len),"%.2f s",(kitTrimE_-kitTrimS_)/44100.0) ;
+	DrawText(X0,346,len,fg,1) ;
+	int x=X0 ;
+	takeHint(x,384,"L/R","bandera") ;
+	takeHint(x,384,"<>","mover") ;
+	takeHint(x,384,"B+<>","golpe") ;
+	x=X0 ;
+	takeHint(x,414,"A","al pad") ;
+	takeHint(x,414,"B","descartar") ;
+	takeHint(x,414,"START","oír") ;
+	x=X0 ;
+	takeHint(x,444,"*","grabar otra vez") ;
 }
 
 // regresó el navegador: lo importado va al pad

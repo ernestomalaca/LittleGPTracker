@@ -4,6 +4,36 @@
 
 bool (*AudioOutSwitch)(const char *alsaDev) = 0 ;
 
+// --- la escucha de un recorte (mono, una vez): la suma el audio a la salida
+namespace AudioIO {
+static const short * volatile pvData_ = 0 ;
+static volatile int pvLen_ = 0, pvPos_ = 0 ;
+void PreviewPlay(const short *data, int n) {
+	pvLen_ = 0 ;
+	__sync_synchronize() ;
+	pvData_ = data ; pvPos_ = 0 ;
+	__sync_synchronize() ;
+	pvLen_ = (data && n > 0) ? n : 0 ;
+}
+void PreviewStop() { pvLen_ = 0 ; __sync_synchronize() ; }
+bool PreviewPlaying() { return pvLen_ > 0 && pvPos_ < pvLen_ ; }
+int PreviewPos() { return pvPos_ ; }
+static void previewMix(short *out, int n, int stride, bool split) {
+	int len = pvLen_ ;
+	const short *d = pvData_ ;
+	if (len <= 0 || !d) return ;
+	int pos = pvPos_ ;
+	short *r = split ? out + n : out + 1 ;
+	for (int i = 0; i < n && pos < len; i++, pos++) {
+		int v = d[pos] ;
+		int a = out[i * stride] + v, b = r[i * stride] + v ;
+		out[i * stride] = (short)(a > 32767 ? 32767 : a < -32768 ? -32768 : a) ;
+		r[i * stride] = (short)(b > 32767 ? 32767 : b < -32768 ? -32768 : b) ;
+	}
+	pvPos_ = pos ;
+}
+}
+
 #if defined(__linux__)
 #include <alsa/asoundlib.h>
 #include <pthread.h>
@@ -506,6 +536,7 @@ void SetMonitor(bool on) { monOn_ = on ; }
 void MonitorMix(short *out, int n, int stride, bool split) {
 	static unsigned mpos = 0 ;
 	static bool was = false ;
+	previewMix(out, n, stride, split) ;
 	if (!monOn_ || !inOn_) { was = false ; return ; }
 	unsigned w = wpos_ ;
 	unsigned lag = w - mpos ;
@@ -701,7 +732,7 @@ bool MonitorAllowed() { return false ; }
 bool InputIsConsoleMic() { return false ; }
 bool Headphones() { return true ; }
 void SetMonitor(bool) {}
-void MonitorMix(short *, int, int, bool) {}
+void MonitorMix(short *out, int n, int stride, bool split) { previewMix(out, n, stride, split) ; }
 bool FileExists(const std::string &) { return false ; }
 void MakeDir(const std::string &) {}
 void RemoveFile(const std::string &) {}
