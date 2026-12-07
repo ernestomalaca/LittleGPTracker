@@ -1237,6 +1237,8 @@ void AppWindow::onUpdate() {
                     if (inInstr && chanchoStickTarget) _instrumentView->StickClick(p, stickTrack_);
                     else if (_currentView == (View *)_mixerView) _mixerView->StickClick(p);
                     else _currentView->SetNotification("mapear: en el instrumento o la mixer");
+                } else if (const char *bm = _currentView->StickBA(p)) {   // B + A sostenidos (Session, clip)
+                    _currentView->SetNotification(bm);
                 } else if (inInstr && _instrumentView->StickDelete(p)) {
                 } else {
                     const char *m = _instrumentView->StickFixAny(p, chanchoStickTarget, stickTrack_);

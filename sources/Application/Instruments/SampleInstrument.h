@@ -266,6 +266,7 @@ public:
        enum { STICK_MAPS=12, STICK_PER_AXIS=3 } ;   // (3 por eje: más ya no se distingue al oído)
        void StickSync() ;                          // (interfaz) relee los mapeos si cambiaron
        int StickMaps(const StickMap *&m) ;         // los vigentes
+       int DeleteStickLanes(int p,class Clip &c) ;   // trk2als: las curvas que mueve la palanca p, fuera de ese clip (cuántas)
        void StickSetMaps(const StickMap *m,int n) ;   // (interfaz) los escribe
        void StickApply(const float *s) ;           // (audio) una vez por bloque
        void StickClear() ;

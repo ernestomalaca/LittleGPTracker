@@ -1,5 +1,7 @@
 #include "SampleInstrument.h"
 #include "Sticks.h"
+#include "Application/Model/Clip.h"
+#include "Application/Mixer/MixerService.h"
 #include "Application/Model/Mixer.h"
 #include <algorithm>
 #include <ctype.h>
@@ -4612,4 +4614,23 @@ void SampleInstrument::ensureZones() {
 	if (!zs) zs="" ;
 	if ((*zs || !zonesStr_.empty()) &&
 	    (zonesStr_!=zs || zonesPoolSize_!=SamplePool::GetInstance()->GetNameListSize())) rebuildZones() ;
+}
+
+// trk2als: B + A + el clic de una palanca (en la Session o el clip): las
+// curvas de los parámetros que mueve esa palanca, fuera de ese clip
+int SampleInstrument::DeleteStickLanes(int p,Clip &c) {
+	const StickMap *mp=0 ;
+	int n=StickMaps(mp) ;
+	std::vector<unsigned int> ids ;
+	for (int i=0;i<n;i++) {
+		if (mp[i].axis/2!=p || !c.FindLane(mp[i].id,-1)) continue ;
+		bool dup=false ;
+		for (size_t k=0;k<ids.size();k++) if (ids[k]==(unsigned int)mp[i].id) dup=true ;
+		if (!dup) ids.push_back(mp[i].id) ;
+	}
+	if (ids.empty()) return 0 ;
+	MixerService::GetInstance()->Lock() ;
+	for (size_t k=0;k<ids.size();k++) c.RemoveLane(ids[k],-1) ;
+	MixerService::GetInstance()->Unlock() ;
+	return int(ids.size()) ;
 }

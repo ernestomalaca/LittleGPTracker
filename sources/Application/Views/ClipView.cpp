@@ -3270,3 +3270,23 @@ int ClipView::surfaceOp(int op, int arg) {
     default: return 0;
     }
 }
+
+// trk2als: B + A sostenidos + el clic de una palanca: en vez de cortar la
+// nota (o lo marcado de la curva), fuera las curvas que mueve esa palanca en
+// este clip (Select + L las regresa)
+const char *ClipView::StickBA(int p) {
+    if (!baPending_ && !curveBAPending_) return 0;
+    baPending_ = curveBAPending_ = curveBPending_ = false;
+    static char m[64];
+    isDirty_ = true;
+    int owner = viewData_->project_->GetTrackInstrument(viewData_->songX_);
+    I_Instrument *in = owner >= 0 ? viewData_->project_->GetInstrumentBank()->GetInstrument(owner) : 0;
+    if (!in || in->GetType() != IT_SAMPLE) return "aquí no hay curvas de palanca";
+    Snap before;
+    takeSnap(before);
+    int n = ((SampleInstrument *)in)->DeleteStickLanes(p, clip());
+    if (n) { undo_.push_back(before); redo_.clear(); }
+    if (!n) snprintf(m, sizeof(m), "palanca %s: no hay curvas que borrar", p ? "derecha" : "izquierda");
+    else snprintf(m, sizeof(m), "palanca %s: %d curva%s borrada%s", p ? "derecha" : "izquierda", n, n == 1 ? "" : "s", n == 1 ? "" : "s");
+    return m;
+}

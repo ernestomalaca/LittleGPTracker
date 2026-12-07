@@ -38,6 +38,7 @@ class ClipView : public View {
     int pages();                    // filas de la chain con phrase (desde la 0)
     int total() { return pages() * 16; }
     Clip &clip();
+    const char *StickBA(int p);
     void readNotes(std::vector<Note> &out);
     void writeNotes(std::vector<Note> &notes);
     int noteAt(std::vector<Note> &notes, int step, int pitch);   // la que suena ahí

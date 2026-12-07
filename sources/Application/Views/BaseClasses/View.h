@@ -125,6 +125,9 @@ class View : public Observable {
     void FitScaleAnswer(bool yes);
     static unsigned short pressedButton_;
     static unsigned short physMask_;   // los botones de verdad (antes de traducirlos a LGPT)
+    // trk2als: B + A sostenidos + el clic de una palanca: fuera las curvas que
+    // mueve esa palanca (y lo que B + A iba a hacer al soltar ya no). 0 = aquí no
+    virtual const char *StickBA(int p) { (void)p; return 0; }
     static bool selChord_;   // trk2als: Select se usó con el clic de una palanca: al soltarlo no es un toque
 
     void SetDirty(bool dirty);

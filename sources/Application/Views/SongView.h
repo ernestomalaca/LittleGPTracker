@@ -16,6 +16,7 @@ class SongView;
 
 class SongView : public View, public LaunchHost, public SurfaceHost {
   public:
+    const char *StickBA(int p);
     SongView(GUIWindow &w, ViewData *viewData, const char *song);
     ~SongView();
 
@@ -115,6 +116,7 @@ class SongView : public View, public LaunchHost, public SurfaceHost {
     bool isLoadedClip(int i);
     std::string clipLabel(unsigned char id);
     std::vector<unsigned char> audioClips();
+    bool baCutPending_;   // trk2als: B + A corta al soltar (o, con el clic de una palanca, borra sus curvas)
     int newSlotCell_;   // celda que muestra '+' mientras se tiene A
     void OnAudioPicked(bool imported);
     int pickClip_, pickCell_;

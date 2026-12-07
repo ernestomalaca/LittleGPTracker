@@ -81,6 +81,7 @@ SongView::SongView(GUIWindow &w, ViewData *viewData, const char *song)
     launcher_ = new SoundLauncher(viewData_, this);
     pickClip_ = pickCell_ = -1;
     newSlotCell_ = -1;
+    baCutPending_ = false;
     pendingType_ = 0;
     songname_ = song;
     View::projectName_ = ProjectNiceName(songname_);
@@ -1744,6 +1745,17 @@ void SongView::handleButtonMask(unsigned short mask, bool pressed) {
         }
     }
 
+    // trk2als: B + A: se corta al soltar cualquiera de los dos, si no vino
+    // otra cosa (otro botón lo cancela)
+    if (baCutPending_) {
+        if (pressed && (mask & ~(EPBM_A | EPBM_B))) baCutPending_ = false;
+        else if (!pressed && (!(mask & EPBM_A) || !(mask & EPBM_B))) {
+            baCutPending_ = false;
+            cutPosition();
+            isDirty_ = true;
+            return;
+        }
+    }
     if (!pressed) {
         // trk2als: como el manual de LSDJ: B + Select / B + Start valen
         // mientras se sostienen; soltando B primero, se quedan (hasta
@@ -1984,8 +1996,10 @@ void SongView::processNormalButtonMask(unsigned int mask) {
         if (mask & EPBM_UP)
             updateSongOffset(-SongView::jumpLength_);
         // trk2als: (B + ← → cambiaba entre song y live; ahora siempre es como Live)
-        if ((mask & EPBM_A) && (!(mask & EPBM_R)))
-            cutPosition();
+        // trk2als: B + A corta al soltar (antes al apretar A): si mientras
+        // tanto se presiona el botón de una palanca, en vez de cortar se
+        // borran sus curvas en ese clip
+        if ((mask & EPBM_A) && (!(mask & EPBM_R)) && !baCutPending_) baCutPending_ = true;
         if ((mask & EPBM_X) && !(mask & (EPBM_A | EPBM_Y)))   // trk2als: B + X: el clip desactivado / activado
             toggleClipOff();
         if (mask & EPBM_L) {
@@ -4012,4 +4026,23 @@ int SongView::SurfNewClip(int track, int row) {
 
 void SongView::SurfHistoryInstr(int track) {
     if (!sesUndo_.empty()) snapInstr(sesUndo_.back(), track);
+}
+
+// trk2als: B + A sostenidos en un clip MIDI + el clic de una palanca: las
+// curvas que mueve esa palanca, fuera de ese clip (el clip se queda)
+const char *SongView::StickBA(int p) {
+    if (!baCutPending_) return 0;
+    baCutPending_ = false;
+    static char m[64];
+    int ch = viewData_->songX_, row = viewData_->songY_ + viewData_->songOffset_;
+    unsigned char d = viewData_->song_->data_[ch + SONG_CHANNEL_COUNT * row];
+    isDirty_ = true;
+    if (d == 0xFF || isAudioColumn(ch)) return "aquí no hay clip";
+    int owner = viewData_->project_->GetTrackInstrument(ch);
+    I_Instrument *in = owner >= 0 ? viewData_->project_->GetInstrumentBank()->GetInstrument(owner) : 0;
+    if (!in || in->GetType() != IT_SAMPLE) return "aquí no hay curvas de palanca";
+    int n = ((SampleInstrument *)in)->DeleteStickLanes(p, viewData_->song_->clips_->Get(d));
+    if (!n) snprintf(m, sizeof(m), "palanca %s: no hay curvas que borrar", p ? "derecha" : "izquierda");
+    else snprintf(m, sizeof(m), "palanca %s: %d curva%s borrada%s", p ? "derecha" : "izquierda", n, n == 1 ? "" : "s", n == 1 ? "" : "s");
+    return m;
 }
