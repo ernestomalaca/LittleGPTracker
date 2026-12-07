@@ -133,6 +133,11 @@ class View : public Observable {
     // B, Y, X, A (el mismo dibujo). Octava (melódico) o banco de pads (kit)
     static bool tocarOn_;
     static int tocarOct_, tocarBank_, tocarLit_, tocarLast_;
+    static bool tocarChord_;   // R2 sostenido: acordes
+    static int tocarStrum_;    // rasgueo: 0 no, 1 poco, 2 medio, 3 mucho
+    // el acorde (tríada de la escala) del botón k: sus 3 notas desde la octava;
+    // 'name' (opcional) su nombre ("Cm"). false: no hay (kit, sin instrumento)
+    static bool TocarTriad(ViewData *vd, int ch, int k, int out[3], char *name = 0);
     // la nota que toca el botón k en la pista ch (-1: nada); kit: si es un kit
     static int TocarNote(ViewData *vd, int ch, int k, bool *kit = 0);
     static bool selChord_;   // trk2als: Select se usó con el clic de una palanca: al soltarlo no es un toque

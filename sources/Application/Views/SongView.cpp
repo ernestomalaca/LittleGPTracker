@@ -3295,7 +3295,7 @@ std::string SongView::blockState() {
     int t = player->IsRunning() ? int(player->GetPlayTime()) : -1;
     snprintf(b, sizeof(b), "%s|%d|%d|%d", lt, t, player->Clipped() ? 1 : 0, noticeOn() ? 1 : 0);
     st += b;
-    snprintf(b, sizeof(b), "|T%d,%d,%d,%d,%d", View::tocarOn_ ? 1 : 0, View::tocarLit_, View::tocarOct_, View::tocarBank_, viewData_->songX_);   // trk2als: modo tocar
+    snprintf(b, sizeof(b), "|T%d,%d,%d,%d,%d,%d,%d", View::tocarOn_ ? 1 : 0, View::tocarLit_, View::tocarOct_, View::tocarBank_, viewData_->songX_, View::tocarChord_ ? 1 : 0, View::tocarStrum_);   // trk2als: modo tocar
     st += b;
     int fn, fl;   // la escena que sigue sola: su parpadeo
     if (player->SceneFollow(fn, fl)) {
@@ -3651,14 +3651,15 @@ void SongView::drawBlockGrid() {
     // trk2als: modo tocar: abajo, qué toca cada botón (cruceta y A B X Y,
     // el mismo dibujo: abajo, izquierda, arriba, derecha)
     if (View::tocarOn_ && trackCount > 0) {
-        GUIColor red(0xFF, 0x2A, 0x2A);
-        int px = X0, pw = XEND - X0, ph = 100, py = GBOT - ph - 4;
-        FillRect(px, py, pw, ph, bg, 8);
-        FrameRect(px, py, pw, ph, red, 8, 2);
-        DrawText(px + 12, py + 8, "TOCAR", red, 1);
         int ch = viewData_->songX_;
         bool kit = false;
         View::TocarNote(viewData_, ch, 0, &kit);
+        bool chords = View::tocarChord_ && !kit;   // R2 sostenido: los acordes
+        GUIColor red = chords ? GUIColor(0xFF, 0xC8, 0x3C) : GUIColor(0xFF, 0x2A, 0x2A);
+        int px = X0, pw = XEND - X0, ph = 100, py = GBOT - ph - 4;
+        FillRect(px, py, pw, ph, bg, 8);
+        FrameRect(px, py, pw, ph, red, 8, 2);
+        DrawText(px + 12, py + 8, chords ? "ACORDES" : "TOCAR", red, 1);
         char l2[32], l3[32];
         if (kit) {
             snprintf(l2, sizeof(l2), "kit");
@@ -3668,6 +3669,8 @@ void SongView::drawBlockGrid() {
             if (sc <= 0) sc = 1;
             snprintf(l2, sizeof(l2), "%s %s", scaleNotes[((project->GetScaleRoot() % 12) + 12) % 12], sc < scaleCount ? scaleNames[sc] : "");
             snprintf(l3, sizeof(l3), "octava %d", View::tocarOct_);
+            static const char *sn[4] = {"no", "poco", "medio", "mucho"};
+            if (chords) { snprintf(l2, sizeof(l2), "rasgueo"); snprintf(l3, sizeof(l3), "%s", sn[View::tocarStrum_ & 3]); }
         }
         DrawText(px + 12, py + 40, l2, fg, 1);
         DrawText(px + 12, py + 70, l3, fg, 1);
@@ -3675,19 +3678,21 @@ void SongView::drawBlockGrid() {
         static const int dxs[4] = {0, -1, 0, 1}, dys[4] = {1, 0, -1, 0};
         GUIColor keyOff = Mix(bg, fg, 28), keyOn(0xF2, 0xE8, 0xD5);
         for (int g = 0; g < 2; g++) {
-            int cx = px + pw * (g ? 84 : 58) / 100, cy = py + 51;
+            int cx = px + pw * (g ? 84 : 57) / 100, cy = py + 51;
             for (int j = 0; j < 4; j++) {
                 int k = g * 4 + j;
-                int kx = cx + dxs[j] * 46 - 22, ky = cy + dys[j] * 32 - 14;
+                int kx = cx + dxs[j] * 49 - 24, ky = cy + dys[j] * 32 - 14;
                 bool on = (View::tocarLit_ >> k) & 1;
-                FillRect(kx, ky, 44, 28, on ? keyOn : keyOff, 5);
+                FillRect(kx, ky, 48, 28, on ? keyOn : keyOff, 5);
                 int n = View::TocarNote(viewData_, ch, k);
-                char lab[8];
-                if (n < 0) strcpy(lab, "-");
+                char lab[12];
+                int tri[3];
+                if (chords && View::TocarTriad(viewData_, ch, k, tri, lab)) {}
+                else if (n < 0) strcpy(lab, "-");
                 else if (kit) snprintf(lab, sizeof(lab), "%d", View::tocarBank_ * 8 + k + 1);
                 else snprintf(lab, sizeof(lab), "%s", nn[n % 12]);
-                int tw = int(strlen(lab)) * 16;
-                DrawText(kx + 22 - tw / 2, ky + 6, lab, on ? GUIColor(0x14, 0x14, 0x14) : fg, 1);
+                int tw = TextLen(lab) * 16;
+                DrawText(kx + 24 - tw / 2, ky + 6, lab, on ? GUIColor(0x14, 0x14, 0x14) : fg, 1);
             }
         }
     }

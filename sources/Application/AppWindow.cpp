@@ -350,7 +350,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
         _helpMask = 0;
         _r2Solo = false;
         _l2Solo = false;
-        for (int k = 0; k < 8; k++) _tocarCh[k] = _tocarNote[k] = -1;
+        for (int k = 0; k < 8; k++) _tocarCh[k] = -1;
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
         MidiOut::Start();   // trk2als: el MIDI que sale (reloj)
@@ -972,8 +972,13 @@ bool AppWindow::onEvent(GUIEvent &event) {
                 _isDirty = true;
                 break;
             }
+            if ((v & (1 << EPBT_R2)) && View::tocarOn_ && !sel && !combo) {   // modo tocar: R2 sostenido = acordes
+                View::tocarChord_ = true;
+                if (_currentView) _currentView->SetDirty(true);
+            }
             if (combo) {
                 _r2Solo = _l2Solo = false;
+                View::tocarChord_ = false;
                 if (_currentView && !_currentView->HasModal()) tocarToggle();
                 _isDirty = true;
                 break;
@@ -1013,6 +1018,10 @@ bool AppWindow::onEvent(GUIEvent &event) {
         if (v & ((1 << EPBT_L2) | (1 << EPBT_R2) | (1 << EPBT_HELP))) {
             _helpMask &= ~v;
             if ((v & (1 << EPBT_R2)) && _r2Solo) _r2Solo = false;   // (R2 sola: libre por ahora)
+            if ((v & (1 << EPBT_R2)) && View::tocarChord_) {   // soltó R2: notas otra vez
+                View::tocarChord_ = false;
+                if (_currentView) _currentView->SetDirty(true);
+            }
             // trk2als: L2 solo: las pre-escuchas, prendidas o apagadas (se recuerda)
             if ((v & (1 << EPBT_L2)) && _l2Solo) {
                 _l2Solo = false;
@@ -1236,6 +1245,7 @@ void AppWindow::onUpdate() {
             volSaveLv_ = -1;
         }
     }
+    tocarTick();   // trk2als: el rasgueo
     if ((animTick++ % 2) == 0) {  // every 2nd call, roughly 25Hz at 50Hz main loop
         stickTick();
         if (_currentView) {
@@ -1356,6 +1366,8 @@ void AppWindow::tocarToggle() {
     if (!View::tocarOn_) tocarAllOff();
     View::tocarLit_ = 0;
     View::tocarLast_ = -1;
+    View::tocarChord_ = false;
+    _tocarPrev.clear();
     _currentView->SetNotification(View::tocarOn_ ? "tocar: cruceta y A B X Y" : "tocar: apagado");
     _currentView->SetDirty(true);
 }
@@ -1375,6 +1387,37 @@ int AppWindow::tocarChannel() {
     return ch;
 }
 
+static const char *tocarNN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+// conducir las voces: de las inversiones cerradas del acorde (cerca de su
+// octava), la que mueve menos las voces desde el acorde anterior; las notas
+// comunes se quedan quietas. Sin acorde anterior: en su lugar
+static void voiceLead(const int tri[3], const std::vector<int> &prev, int out[3]) {
+    for (int j = 0; j < 3; j++) out[j] = tri[j];
+    if (prev.size() != 3) return;
+    int pcs[3] = {tri[0] % 12, tri[1] % 12, tri[2] % 12};
+    int center = tri[0] + 4;   // (que no se vaya subiendo o bajando)
+    double best = 1e9;
+    for (int inv = 0; inv < 3; inv++) {
+        for (int o = -2; o <= 2; o++) {
+            int c[3];
+            int lowPc = pcs[inv];
+            c[0] = (tri[0] / 12) * 12 + lowPc + 12 * o;
+            for (int j = 1; j < 3; j++) {
+                int pc = pcs[(inv + j) % 3];
+                int n = c[j - 1] - (c[j - 1] % 12) + pc;
+                while (n <= c[j - 1]) n += 12;
+                c[j] = n;
+            }
+            if (c[0] < tri[0] - 12 || c[2] > tri[0] + 19) continue;
+            double cost = 0, mean = 0;
+            for (int j = 0; j < 3; j++) { cost += abs(c[j] - prev[j]); mean += c[j] / 3.0; }
+            cost += 0.35 * fabs(mean - center);
+            if (cost < best) { best = cost; for (int j = 0; j < 3; j++) out[j] = c[j]; }
+        }
+    }
+}
+
 void AppWindow::tocarNoteOn(int k) {
     tocarNoteOff(k);
     ViewData *d = _viewData;
@@ -1384,33 +1427,81 @@ void AppWindow::tocarNoteOn(int k) {
     int owner = project->GetTrackInstrument(ch);
     if (owner < 0) { _currentView->SetNotification("esta pista no tiene instrumento"); return; }
     I_Instrument *instr = project->GetInstrumentBank()->GetInstrument(owner);
-    int note = View::TocarNote(d, ch, k);
-    if (!instr || note < 0) return;
-    MixerService::GetInstance()->Lock();
-    MidiCapture::Note(ch, note, 100);   // (para capturar y grabar, como el teclado MIDI)
-    Player::GetInstance()->LiveNoteOn(ch, instr, note, 100);
-    MixerService::GetInstance()->Unlock();
+    if (!instr) return;
+    char b[48];
+    std::vector<int> notes;
+    int tri[3];
+    char cname[12];
+    if (View::tocarChord_ && View::TocarTriad(d, ch, k, tri, cname)) {   // R2: el acorde, con las voces conducidas
+        int v[3];
+        voiceLead(tri, _tocarPrev, v);
+        _tocarPrev.assign(v, v + 3);
+        for (int j = 0; j < 3; j++) notes.push_back(v[j]);
+        snprintf(b, sizeof(b), "%s  %s%d %s%d %s%d", cname, tocarNN[v[0] % 12], v[0] / 12 - 2,
+                 tocarNN[v[1] % 12], v[1] / 12 - 2, tocarNN[v[2] % 12], v[2] / 12 - 2);
+    } else {
+        bool kit;
+        int note = View::TocarNote(d, ch, k, &kit);
+        if (note < 0) return;
+        notes.push_back(note);
+        if (kit) snprintf(b, sizeof(b), "pad %d", View::tocarBank_ * 8 + k + 1);
+        else snprintf(b, sizeof(b), "%s%d", tocarNN[note % 12], note / 12 - 2);
+    }
+    // el rasgueo: de la grave a la aguda, una tras otra (poco, medio, mucho)
+    static const int gap[4] = {0, 20, 40, 60};
+    int g = (notes.size() > 1) ? gap[View::tocarStrum_ & 3] : 0;
+    unsigned long now = System::GetInstance()->GetClock();
     _tocarCh[k] = ch;
-    _tocarNote[k] = note;
+    for (size_t j = 0; j < notes.size(); j++) {
+        if (j == 0 || g == 0) {
+            MixerService::GetInstance()->Lock();
+            MidiCapture::Note(ch, notes[j], 100);   // (para capturar y grabar, como el teclado MIDI)
+            Player::GetInstance()->LiveNoteOn(ch, instr, notes[j], 100);
+            MixerService::GetInstance()->Unlock();
+            _tocarNotes[k].push_back(notes[j]);
+        } else {
+            StrumPend sp;
+            sp.k = k; sp.ch = ch; sp.note = notes[j]; sp.in = instr; sp.due = now + g * j;
+            _strum.push_back(sp);
+        }
+    }
     View::tocarLit_ |= 1 << k;
-    View::tocarLast_ = note;
-    static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    bool kit;
-    View::TocarNote(d, ch, k, &kit);
-    char b[24];
-    if (kit) snprintf(b, sizeof(b), "pad %d", View::tocarBank_ * 8 + k + 1);
-    else snprintf(b, sizeof(b), "%s%d", nn[note % 12], note / 12 - 2);
+    View::tocarLast_ = notes[0];
     _currentView->SetNotification(b);
     _currentView->SetDirty(true);
 }
 
+// las notas del rasgueo que ya tocan (cada vuelta del ciclo, ~20 ms)
+void AppWindow::tocarTick() {
+    if (_strum.empty()) return;
+    unsigned long now = System::GetInstance()->GetClock();
+    for (size_t i = 0; i < _strum.size();) {
+        StrumPend &sp = _strum[i];
+        if (now < sp.due) { i++; continue; }
+        MixerService::GetInstance()->Lock();
+        MidiCapture::Note(sp.ch, sp.note, 100);
+        Player::GetInstance()->LiveNoteOn(sp.ch, sp.in, sp.note, 100);
+        MixerService::GetInstance()->Unlock();
+        _tocarNotes[sp.k].push_back(sp.note);
+        _strum.erase(_strum.begin() + i);
+    }
+}
+
 void AppWindow::tocarNoteOff(int k) {
-    if (k < 0 || k > 7 || _tocarCh[k] < 0) return;
-    MixerService::GetInstance()->Lock();
-    MidiCapture::Note(_tocarCh[k], _tocarNote[k], 0);
-    Player::GetInstance()->LiveNoteOff(_tocarCh[k], _tocarNote[k]);
-    MixerService::GetInstance()->Unlock();
-    _tocarCh[k] = _tocarNote[k] = -1;
+    if (k < 0 || k > 7) return;
+    for (size_t i = 0; i < _strum.size();)   // lo que no alcanzó a sonar, ya no
+        if (_strum[i].k == k) _strum.erase(_strum.begin() + i);
+        else i++;
+    if (_tocarCh[k] >= 0 && !_tocarNotes[k].empty()) {
+        MixerService::GetInstance()->Lock();
+        for (size_t j = 0; j < _tocarNotes[k].size(); j++) {
+            MidiCapture::Note(_tocarCh[k], _tocarNotes[k][j], 0);
+            Player::GetInstance()->LiveNoteOff(_tocarCh[k], _tocarNotes[k][j]);
+        }
+        MixerService::GetInstance()->Unlock();
+    }
+    _tocarNotes[k].clear();
+    _tocarCh[k] = -1;
     View::tocarLit_ &= ~(1 << k);
     if (_currentView) _currentView->SetDirty(true);
 }
@@ -1420,26 +1511,43 @@ void AppWindow::tocarAllOff() {
 }
 
 // la cruceta y A B X Y tocan (abajo, izquierda, arriba, derecha: notas 1-4 y
-// 5-8); L1 / R1: octava (o pads 1-8 / 9-16 en un kit); Select + ← →: pista
-// anterior / siguiente. Lo demás (Start, Select + ↑ ↓, Select + L / R...)
-// sigue como siempre
+// 5-8; con R2 sostenido, sus acordes); L1 / R1: octava (o pads 1-8 / 9-16 en
+// un kit); Select + ← →: pista anterior / siguiente; R2 + Select: rasgueo
+// (no, poco, medio, mucho). Mientras está prendido, los atajos con A B X Y no
+// llegan a las pantallas (pegar, mute...); Start solo, Select + ↑ ↓ y
+// Select + L / R siguen como siempre
 bool AppWindow::tocarButton(unsigned short v, bool pressed, bool repeat) {
     if (!View::tocarOn_) return false;
     unsigned short phys = _mask;
+    const unsigned short face = EPBM_A | EPBM_B | EPBM_X | EPBM_Y;
     static const unsigned short order[8] = {EPBM_DOWN, EPBM_LEFT, EPBM_UP, EPBM_RIGHT, EPBM_B, EPBM_Y, EPBM_X, EPBM_A};
     int k = -1;
     for (int i = 0; i < 8; i++) if (order[i] == v) k = i;
     if (!pressed) {   // soltar siempre apaga lo suyo
         if (k >= 0 && _tocarCh[k] >= 0) { tocarNoteOff(k); return true; }
-        return k >= 0 || v == EPBM_L || v == EPBM_R ? !(phys & EPBM_SELECT) : false;
+        if (k >= 0 && (v & face)) return true;
+        return (k >= 0 || v == EPBM_L || v == EPBM_R) ? !(phys & EPBM_SELECT) : false;
     }
+    if (v == EPBM_SELECT && View::tocarChord_) {   // R2 + Select: el rasgueo
+        if (repeat) return true;
+        View::selChord_ = true;
+        View::tocarStrum_ = (View::tocarStrum_ + 1) & 3;
+        static const char *sn[4] = {"rasgueo: no", "rasgueo: poco", "rasgueo: medio", "rasgueo: mucho"};
+        _currentView->SetNotification(sn[View::tocarStrum_]);
+        _currentView->SetDirty(true);
+        return true;
+    }
+    // con algo de A B X Y apretado, Select y Start no hacen sus atajos
+    if ((v == EPBM_SELECT || v == EPBM_START) && (phys & face)) return true;
     if (phys & EPBM_SELECT) {
+        if (v & face) return true;   // (Select + A pegaba, Select + B marcaba...)
         if (v == EPBM_LEFT || v == EPBM_RIGHT) {
             if (repeat) return true;
             ViewData *d = _viewData;
             int n = d->project_->TrackCount(), x = d->songX_ + (v == EPBM_RIGHT ? 1 : -1);
             if (x >= 0 && x < n) {
                 tocarAllOff();
+                _tocarPrev.clear();
                 d->songX_ = x;
                 if (_currentView == (View *)_mixerView) d->mixerCol_ = x;
                 char b[40];
@@ -1464,6 +1572,7 @@ bool AppWindow::tocarButton(unsigned short v, bool pressed, bool repeat) {
             if (o < 0) o = 0;
             if (o > 7) o = 7;
             View::tocarOct_ = o;
+            _tocarPrev.clear();   // (el acorde siguiente, en su lugar en la octava nueva)
             snprintf(b, sizeof(b), "octava %d", o);
         }
         _currentView->SetNotification(b);

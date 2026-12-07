@@ -107,7 +107,12 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     void tocarNoteOn(int k);
     void tocarNoteOff(int k);
     void tocarAllOff();
-    int _tocarCh[8], _tocarNote[8];
+    void tocarTick();   // el rasgueo: las notas que faltan del acorde
+    int _tocarCh[8];
+    std::vector<int> _tocarNotes[8];   // lo que suena de cada botón (una nota o el acorde)
+    struct StrumPend { int k, ch, note; I_Instrument *in; unsigned long due; };
+    std::vector<StrumPend> _strum;
+    std::vector<int> _tocarPrev;       // el último acorde (para conducir las voces)
     void midiAction(int action, int value);   // trk2als: el controlador (Proyecto > Controlador)
     unsigned short joyLegacy(unsigned short phys);
     void joyStep(unsigned short dir);
