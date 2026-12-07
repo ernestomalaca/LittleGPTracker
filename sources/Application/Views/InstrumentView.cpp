@@ -1,3 +1,4 @@
+#include "Application/Player/AudioIO.h"
 #include "InstrumentView.h"
 #include "MidiCapture.h"
 #include "Application/Mixer/MixerService.h"
@@ -499,6 +500,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	markTap_=false ;
 	manualPending_=false ;
 	kitWfIndex_=-1 ; kitWfSize_=0 ;
+	kitRec_=false ; kitRecNote_=-1 ; kitRecPos_=0 ; kitHitsIndex_=-1 ; kitHitsSize_=0 ;
 	padHoldAt_=0 ; padPlus_=false ; kitLitShown_=0 ; padEdit_=false ; boxMode_=false ; curveFromDraw_=0 ; zoneEdit_=false ; zoneSel_=-1 ;
 	drawRep_=0 ; drawRepMask_=0 ;
 	waveEdit_=false ;
@@ -6267,6 +6269,7 @@ void InstrumentView::kitSync() {
 	p.gain=padGainVar_.GetInt() ; p.tune=padTuneVar_.GetInt() ; p.pan=padPanVar_.GetInt() ;
 	p.decay=padDecayVar_.GetInt() ; p.choke=padChokeVar_.GetInt() ; p.start=padStartVar_.GetInt() ;
 	PadParams q=si->GetPad(note) ;
+	if (p.start!=q.start) p.startSmp=0 ;   // (la caja de inicio manda otra vez)
 	if (p.gain!=q.gain || p.tune!=q.tune || p.pan!=q.pan || p.decay!=q.decay ||
 	    p.choke!=q.choke || p.start!=q.start) {
 		si->SetPad(note,p) ;
@@ -6414,8 +6417,20 @@ bool InstrumentView::padShortcut(unsigned short mask) {
 		p.choke=std::max(0,std::min(16,p.choke+d)) ;
 		if (p.choke) snprintf(msg,sizeof(msg),"choke %d",p.choke) ;
 		else strcpy(msg,"choke: no") ;
+	} else if (isRecording(si->PadSample(note)) && padHits(note).size()>0) {
+		// trk2als: una grabación: el inicio brinca de golpe en golpe
+		const std::vector<int> &h=padHits(note) ;
+		int cur=p.startSmp ;
+		int k=0 ;   // el golpe donde está (o el más cercano antes)
+		for (size_t i=0;i<h.size();i++) if (h[i]<=cur) k=(int)i ;
+		k=std::max(0,std::min((int)h.size()-1,k+d)) ;
+		p.startSmp=h[k] ;
+		p.start=kitHitsSize_>0?int((long long)h[k]*100/kitHitsSize_):0 ;
+		if (p.start>99) p.start=99 ;
+		snprintf(msg,sizeof(msg),"golpe %d de %d",k+1,(int)h.size()) ;
 	} else {
 		p.start=std::max(0,std::min(99,p.start+d)) ;
+		p.startSmp=0 ;
 		snprintf(msg,sizeof(msg),"inicio %d%%",p.start) ;
 	}
 	si->SetPad(note,p) ;
@@ -6519,6 +6534,9 @@ bool InstrumentView::processKit(unsigned short mask) {
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	int note=padNote() ;
 	if (!gridMode_ && padShortcut(mask)) return true ;
+	// trk2als: sobre los pads, L + izq/der mueve el inicio (en una grabación, de golpe en golpe)
+	if (gridMode_ && id==IV_PADSEL && (mask==(EPBM_L|EPBM_LEFT) || mask==(EPBM_L|EPBM_RIGHT)))
+		return padShortcut(mask) ;
 	// con cajas: sobre un pad, A + flechas es "la clavija" (lo que más se le
 	// mueve a un golpe): A + arriba/abajo el volumen, A + izq/der el largo
 	if (gridMode_ && id==IV_PADSEL) {
@@ -6629,6 +6647,155 @@ bool InstrumentView::processKit(unsigned short mask) {
 		return true ;
 	}
 	return false ;
+}
+
+/************************************************************
+ trk2als: grabar un one shot en un pad (la estrella en el kit)
+ La toma sale de la entrada de audio (Proyecto > Audio), hasta 8 s; se
+ guarda completa en samples/grabNN.wav y el pad empieza en el primer golpe.
+ L + <> brinca de golpe en golpe.
+ ************************************************************/
+
+bool InstrumentView::isRecording(const std::string &wav) {
+	return wav.compare(0,4,"grab")==0 ;
+}
+
+// los golpes: donde la energía sube de golpe (cuadros de 256 muestras)
+void InstrumentView::findHits(const short *d,int size,int ch,std::vector<int> &out) {
+	out.clear() ;
+	const int F=256 ;
+	int nf=size/F ;
+	if (nf<1) return ;
+	std::vector<int> e(nf) ;
+	int gpk=0 ;
+	for (int f=0;f<nf;f++) {
+		int pk=0 ;
+		for (int i=f*F;i<(f+1)*F;i++) { int v=d[i*ch] ; if (v<0) v=-v ; if (v>pk) pk=v ; }
+		e[f]=pk ;
+		if (pk>gpk) gpk=pk ;
+	}
+	int thr=std::max(1000,gpk*12/100) ;
+	int last=-100000 ;
+	for (int f=0;f<nf;f++) {
+		int before=std::max(200,std::max(f>0?e[f-1]:0,f>1?e[f-2]:0)) ;
+		if (e[f]<thr || e[f]<2*before) continue ;
+		if ((f-last)*F<44100*7/100) continue ;   // (70 ms entre golpes)
+		last=f ;
+		// dónde empieza de verdad: la primera muestra fuerte, un poquito antes
+		int from=std::max(0,(f-1)*F), want=std::max(thr/2,e[f]/4), at=f*F ;
+		for (int i=from;i<(f+1)*F && i<size;i++) { int v=d[i*ch] ; if (v<0) v=-v ; if (v>=want) { at=i ; break ; } }
+		at=std::max(0,at-64) ;
+		out.push_back(at) ;
+	}
+}
+
+const std::vector<int> &InstrumentView::padHits(int note) {
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	std::string wav=si->PadSample(note) ;
+	SamplePool *sp=SamplePool::GetInstance() ;
+	int index=wav.empty()?-1:sp->IndexOf(wav.c_str()) ;
+	SoundSource *src=(index>=0)?sp->GetSource(index):0 ;
+	int size=src?src->GetSize(-1):0 ;
+	if (index!=kitHitsIndex_ || size!=kitHitsSize_) {
+		kitHits_.clear() ;
+		short *data=src?(short *)src->GetSampleBuffer(-1):0 ;
+		int ch=src?src->GetChannelCount(-1):0 ;
+		if (data && size>0 && ch>0) findHits(data,size,ch,kitHits_) ;
+		kitHitsIndex_=index ; kitHitsSize_=size ;
+	}
+	return kitHits_ ;
+}
+
+bool InstrumentView::KitRecToggle() {
+	if (!kitMode_ || !current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	if (kitRec_) { kitRecFinish() ; return true ; }
+	if (!AudioIO::InputOn()) {
+		View::SetNotification("Sin entrada: elígela en Proyecto > Audio") ;
+		return true ;
+	}
+	kitRec_=true ;
+	kitRecNote_=padNote() ;
+	kitRecPos_=AudioIO::InputWritePos()-2205 ;   // (50 ms antes: que no se pierda el ataque)
+	kitRecData_.clear() ;
+	kitRecData_.reserve(8*44100) ;
+	View::SetNotification("grabando · * para") ;
+	isDirty_=true ;
+	return true ;
+}
+
+void InstrumentView::KitRecTick() {
+	if (!kitRec_) return ;
+	unsigned w=AudioIO::InputWritePos() ;
+	if (w-kitRecPos_>(unsigned)AudioIO::RING) kitRecPos_=w-AudioIO::RING/2 ;   // (no debería: se quedó atrás)
+	const size_t MAX=8*44100 ;
+	while (kitRecPos_!=w && kitRecData_.size()<MAX) kitRecData_.push_back(AudioIO::InputAt(kitRecPos_++)) ;
+	if (kitRecData_.size()>=MAX || !AudioIO::InputOn()) { kitRecFinish() ; return ; }
+	char m[48] ;
+	snprintf(m,sizeof(m),"grabando %.1f s",kitRecData_.size()/44100.0) ;
+	View::SetNotification(m) ;
+	isDirty_=true ;
+}
+
+void InstrumentView::kitRecFinish() {
+	if (!kitRec_) return ;
+	kitRec_=false ;
+	KitRecTick() ;   // (lo último que llegó; kitRec_ ya es false: no se repite)
+	unsigned w=AudioIO::InputWritePos() ;
+	while (kitRecPos_!=w && kitRecData_.size()<(size_t)8*44100) kitRecData_.push_back(AudioIO::InputAt(kitRecPos_++)) ;
+	isDirty_=true ;
+	if (!current_ || current_->GetType()!=IT_SAMPLE || kitRecData_.size()<4410) {
+		View::SetNotification("grabación muy corta") ;
+		kitRecData_.clear() ;
+		return ;
+	}
+	std::vector<int> hits ;
+	findHits(&kitRecData_[0],(int)kitRecData_.size(),1,hits) ;
+	if (hits.empty()) {
+		View::SetNotification("no se oyó nada: revisa la entrada") ;
+		kitRecData_.clear() ;
+		return ;
+	}
+	// el archivo: samples/grabNN.wav (el primer nombre libre)
+	std::string dir=Path("samples:").GetPath() ;
+	while (!dir.empty() && dir[dir.size()-1]=='/') dir.erase(dir.size()-1) ;
+	AudioIO::MakeDir(dir) ;
+	SamplePool *sp=SamplePool::GetInstance() ;
+	char name[32] ;
+	std::string path ;
+	for (int k=1;k<1000;k++) {
+		snprintf(name,sizeof(name),"grab%02d.wav",k) ;
+		path=dir+"/"+name ;
+		if (sp->IndexOf(name)<0 && !AudioIO::FileExists(path)) break ;
+	}
+	if (!AudioIO::WriteWav(path,&kitRecData_[0],(int)kitRecData_.size())) {
+		View::SetNotification("no se pudo guardar la grabación") ;
+		kitRecData_.clear() ;
+		return ;
+	}
+	int size=(int)kitRecData_.size() ;
+	kitRecData_.clear() ;
+	std::vector<short>().swap(kitRecData_) ;
+	int idx=sp->LoadProjectSample(name) ;
+	if (idx<0) { View::SetNotification("no se pudo abrir la grabación") ; return ; }
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	MixerService::GetInstance()->Lock() ;
+	padBusy_=true ;
+	si->SetPadSample(kitRecNote_,name) ;
+	PadParams p ;   // un pad nuevo: todo en cero, empezando en el primer golpe
+	p.startSmp=hits[0] ;
+	p.start=int((long long)hits[0]*100/size) ;
+	if (p.start>99) p.start=99 ;
+	si->SetPad(kitRecNote_,p) ;
+	padBusy_=false ;
+	MixerService::GetInstance()->Unlock() ;
+	refreshKit() ;
+	loadPadVars() ;
+	char m[64] ;
+	if (hits.size()>1) snprintf(m,sizeof(m),"grabado: %d golpes (L+<> elige)",(int)hits.size()) ;
+	else snprintf(m,sizeof(m),"grabado") ;
+	View::SetNotification(m) ;
+	Trace::Log("GRABAR","%s: %.1f s, %d golpes",name,size/44100.0,(int)hits.size()) ;
+	if (padNote()==kitRecNote_) previewPad() ;
 }
 
 // regresó el navegador: lo importado va al pad
@@ -6753,6 +6920,10 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 			std::string ab=padAbbrev(name) ;
 			DrawText(x+(PW-16*int(ab.size()))/2+1,y+(PH-16)/2,ab.c_str(),lit?bg:fg,1) ;
 		}
+		if (kitRec_ && note==kitRecNote_) {   // trk2als: grabando en este pad
+			FillRect(x,y,PW,PH,GUIColor(90,34,34),5) ;
+			FillRect(x+PW/2-11,y+PH/2-11,22,22,GUIColor(255,90,90),11) ;
+		}
 		if (on) FrameRect(x,y,PW,PH,fg,5,3) ;
 		if (on && onGrid) FrameRect(x-4,y-4,PW+8,PH+8,fg,8,2) ;
 		// el +: en un pad vacío con la cruz encima, o con A sostenida (cambiar el sonido)
@@ -6783,6 +6954,24 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 	char info[96] ;
 	snprintf(info,sizeof(info),"%s",wav.empty()?padNoteName(note).c_str():si->PadName(note).c_str()) ;
 	topInfo_=info ;
+	if (kitRec_ && note==kitRecNote_) {   // trk2als: grabando: la toma va entrando (8 s a lo ancho)
+		GUIColor red(255,90,90) ;
+		int ix=WX+8, iw=WW-16, mid=WY+WH/2 ;
+		int n=(int)kitRecData_.size(), total=8*44100 ;
+		int nb=iw/4 ;
+		for (int b=0;b<nb;b++) {
+			int from=int((long long)total*b/nb), to=int((long long)total*(b+1)/nb) ;
+			if (from>=n) break ;
+			if (to>n) to=n ;
+			int peak=0 ;
+			for (int i=from;i<to;i+=8) { int v=kitRecData_[i] ; if (v<0) v=-v ; if (v>peak) peak=v ; }
+			int h=peak*(WH-24)/2/32768+1 ;
+			FillRect(ix+b*4,mid-h,2,2*h,red) ;
+		}
+		int px=ix+int((long long)iw*n/total) ;
+		FillRect(px,WY+10,2,WH-20,fg) ;
+		return ;
+	}
 	if (wav.empty()) {
 		if (onGrid) DrawText(WX+16,WY+WH/2-8,"A: elegir sonido",Mix(bg,fg,50),1) ;
 		return ;
@@ -6808,6 +6997,14 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 	PadParams p=si->GetPad(note) ;
 	int ix=WX+8, iw=WW-16, mid=WY+WH/2 ;
 	int ax=ix+iw*p.start/100 ;   // el inicio
+	if (p.startSmp>0) ax=ix+int((long long)iw*p.startSmp/size) ;
+	if (isRecording(wav)) {   // trk2als: los golpes que encontró (donde puede empezar)
+		const std::vector<int> &h=padHits(note) ;
+		for (size_t i=0;i<h.size();i++) {
+			int hx=ix+int((long long)iw*h[i]/size) ;
+			for (int q=0;q<7;q++) FillRect(hx-q,WY+WH-6-q,2*q+1,1,Mix(bg,fg,55)) ;
+		}
+	}
 	for (int b=0;b<NB;b++) {
 		int x=ix+b*5 ;
 		int h=kitWf_[b]*(WH-24)/2/255+1 ;

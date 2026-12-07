@@ -236,6 +236,18 @@ private:
 	bool boxMode_ ;   // Sampler: Select abrió las cajas (si no, se está en el dibujo)
 	unsigned char kitWf_[80] ;   // la onda del pad elegido
 	int kitWfIndex_, kitWfSize_ ;
+	// trk2als: grabando un one shot: la toma (mono, 44100), del pad kitRecNote_
+	bool kitRec_ ;
+	int kitRecNote_ ;
+	unsigned kitRecPos_ ;
+	std::vector<short> kitRecData_ ;
+	void kitRecFinish() ;
+	// los golpes de una grabación (donde puede empezar el pad), por sample
+	std::vector<int> kitHits_ ;
+	int kitHitsIndex_, kitHitsSize_ ;
+	const std::vector<int> &padHits(int note) ;
+	static void findHits(const short *d, int size, int ch, std::vector<int> &out) ;
+	static bool isRecording(const std::string &wav) ;   // "grab01.wav"...
 	unsigned long padHoldAt_ ;   // A apretada en un pad (sostenida: sale el +)
 	bool padPlus_ ;
 	bool padEdit_ ;              // kit, pestaña PAD: Select desbloqueó las cajas del pad
@@ -256,6 +268,11 @@ public:
 	void OnPresetFolder(const std::string &folder) ;
 	void OnPadImport(bool ok) ;
 	void OnKitLoad(const std::string &name) ;
+	// trk2als: grabar un one shot en el pad elegido (la estrella en el kit):
+	// false si no es un kit (la estrella hace lo de siempre)
+	bool KitRecToggle() ;
+	void KitRecTick() ;        // (el timer del audio, cada 50 ms)
+	bool KitRecording() const { return kitRec_ ; }
 	void OnBrowserClosed(bool kit) ;   // trk2als: se cerró un navegador que lanza
 	// trk2als: los sonidos lanzados desde aquí (entran en el 1)
 	virtual void LaunchBefore(int instrument, int track, bool firstOfVisit) ;

@@ -162,7 +162,8 @@ struct PadParams {
 	int start ;    // % del sample (0..99)
 	int mute ;     // 1 = el pad no suena en los clips
 	int end ;      // % del sample donde termina (1..100)
-	PadParams():gain(0),tune(0),pan(0),decay(0),choke(0),start(0),mute(0),end(100) {}
+	int startSmp ; // trk2als: el inicio exacto en muestras (0 = el de start); lo usa el golpe elegido de una grabación
+	PadParams():gain(0),tune(0),pan(0),decay(0),choke(0),start(0),mute(0),end(100),startSmp(0) {}
 } ;
 #define SIP_S_ZONES MAKE_FOURCC('S', 'Z', 'O', 'N')   // trk2als: zonas "lo,hi,raíz,cents,loopIni,loopFin,sample;..."
 #define SIP_CLIP MAKE_FOURCC('C', 'L', 'I', 'P')      // trk2als: 1 = es un loop de pista de audio (cargado desde la Song)

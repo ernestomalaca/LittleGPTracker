@@ -150,6 +150,11 @@ void AppWindow::AudioTick() {
     AppWindow *w = instance;
     AudioIO::Tick();
     if (!w || !w->_currentView) return;
+    if (w->_instrumentView && w->_instrumentView->KitRecording()) {   // grabando un one shot
+        w->_instrumentView->KitRecTick();
+        w->_isDirty = true;
+        if (!w->_overlayOn) w->Redraw();
+    }
     std::string an;
     static unsigned long offSaid = 0;
     unsigned long now = System::GetInstance()->GetClock();
@@ -407,7 +412,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
         AudioIO::Start();   // trk2als: la entrada de audio (Proyecto > Audio)
-        SDL_AddTimer(500, audioTickTimer, 0);
+        SDL_AddTimer(50, audioTickTimer, 0);   // (AudioIO::Tick revisa cada medio segundo)
         MidiOut::Start();   // trk2als: el MIDI que sale (reloj)
         Surfaces::StartAll();   // trk2als: superficies que no son MIDI (Maschine Mikro, por USB HID)
         {   // trk2als: los botones de volumen de la consola (y el volumen de la vez pasada)
@@ -1058,6 +1063,8 @@ bool AppWindow::onEvent(GUIEvent &event) {
             }
             if (v & (1 << EPBT_HELP)) {
                 if (sel) { View::selChord_ = true; if (_currentView && !_currentView->HasModal()) captureNow(); }
+                else if (_currentView == (View *)_instrumentView && !_currentView->HasModal() &&
+                         _instrumentView->KitRecToggle()) {}   // trk2als: en un kit: un one shot en el pad
                 else recordNow();
                 _isDirty = true;
             }

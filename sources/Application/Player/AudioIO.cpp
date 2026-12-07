@@ -15,6 +15,8 @@ bool (*AudioOutSwitch)(const char *alsaDev) = 0 ;
 #include <time.h>
 #include <fcntl.h>
 #include <ctype.h>
+#include <sys/stat.h>
+#include <stdlib.h>
 
 namespace AudioIO {
 
@@ -37,6 +39,12 @@ static void say(const std::string &s) {
 
 void List(std::vector<Dev> &out) {
 	out.clear() ;
+	// para probar sin consola: TRK_AUDIOIN=un .raw (s16 mono 44100) es la entrada "prueba"
+	if (getenv("TRK_AUDIOIN")) {
+		Dev d ;
+		d.card = 99 ; d.id = "prueba" ; d.name = "prueba" ; d.in = true ; d.out = false ; d.console = false ;
+		out.push_back(d) ;
+	}
 	// (con open/read: fopen aquí es el del sistema de archivos de LGPT)
 	int fd = open("/proc/asound/cards", O_RDONLY) ;
 	if (fd < 0) return ;
@@ -148,6 +156,35 @@ static void *capThread(void *) {
 			if (want.empty() || inGone_ || !find(want, d) || !d.in) {
 				inOn_ = false ;
 				usleep(150000) ;
+				continue ;
+			}
+			if (d.card == 99 && getenv("TRK_AUDIOIN")) {   // (la de prueba: un archivo, a tiempo real)
+				int fd = open(getenv("TRK_AUDIOIN"), O_RDONLY) ;
+				if (fd < 0) { usleep(500000) ; continue ; }
+				inOn_ = true ;
+				Trace::Log("AUDIO", "entrada: prueba (%s)", getenv("TRK_AUDIOIN")) ;
+				short mono[N] ;
+				for (;;) {
+					pthread_mutex_lock(&lk_) ;
+					bool same = inGen_ == gen ;
+					pthread_mutex_unlock(&lk_) ;
+					if (!same) break ;
+					int r = read(fd, mono, sizeof(mono)) ;
+					if (r < (int)sizeof(mono)) { lseek(fd, 0, SEEK_SET) ; continue ; }
+					unsigned w = wpos_ ;
+					int pk = 0 ;
+					for (int i = 0; i < N; i++) {
+						ring_[(w + i) & (RING - 1)] = mono[i] ;
+						int v = mono[i] < 0 ? -mono[i] : mono[i] ;
+						if (v > pk) pk = v ;
+					}
+					__sync_synchronize() ;
+					wpos_ = w + N ;
+					if (pk > peak_) peak_ = pk ;
+					usleep(N * 1000000 / 44100) ;
+				}
+				close(fd) ;
+				inOn_ = false ;
 				continue ;
 			}
 			if (d.console) { consoleMic(d.card, true) ; mic = true ; }
@@ -360,6 +397,32 @@ void Tick() {
 	}
 }
 
+bool WriteWav(const std::string &path, const short *data, int frames) {
+	int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644) ;
+	if (fd < 0) return false ;
+	unsigned char h[44] ;
+	unsigned bytes = (unsigned)frames * 2 ;
+	struct W { static void u32(unsigned char *p, unsigned v) { p[0] = v ; p[1] = v >> 8 ; p[2] = v >> 16 ; p[3] = v >> 24 ; }
+	           static void u16(unsigned char *p, unsigned v) { p[0] = v ; p[1] = v >> 8 ; } } ;
+	memcpy(h, "RIFF", 4) ; W::u32(h + 4, 36 + bytes) ; memcpy(h + 8, "WAVEfmt ", 8) ;
+	W::u32(h + 16, 16) ; W::u16(h + 20, 1) ; W::u16(h + 22, 1) ; W::u32(h + 24, 44100) ;
+	W::u32(h + 28, 44100 * 2) ; W::u16(h + 32, 2) ; W::u16(h + 34, 16) ;
+	memcpy(h + 36, "data", 4) ; W::u32(h + 40, bytes) ;
+	bool ok = write(fd, h, 44) == 44 ;
+	const char *p = (const char *)data ;
+	size_t left = bytes ;
+	while (ok && left > 0) {   // (en orden de la consola: little endian)
+		ssize_t n = write(fd, p, left) ;
+		if (n <= 0) ok = false ;
+		else { p += n ; left -= n ; }
+	}
+	close(fd) ;
+	return ok ;
+}
+
+bool FileExists(const std::string &path) { return exists(path.c_str()) ; }
+void MakeDir(const std::string &path) { mkdir(path.c_str(), 0755) ; }
+
 bool TakeNotice(std::string &text) {
 	pthread_mutex_lock(&lk_) ;
 	bool any = !notice_.empty() ;
@@ -390,6 +453,9 @@ bool OutputOff() { return false ; }
 std::string OutputAlsa() { return "" ; }
 void Tick() {}
 bool TakeNotice(std::string &) { return false ; }
+bool WriteWav(const std::string &, const short *, int) { return false ; }
+bool FileExists(const std::string &) { return false ; }
+void MakeDir(const std::string &) {}
 }
 
 #endif

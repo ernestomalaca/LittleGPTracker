@@ -47,6 +47,11 @@ bool OutputOff() ;                   // desactivada (nada suena ni avanza)
 // para el driver al abrir: "plughw:N,0" de la elegida, "" = la de la consola
 std::string OutputAlsa() ;
 
+// --- archivos (con open/write: fopen en este código es el de LGPT)
+bool WriteWav(const std::string &path, const short *data, int frames) ;   // mono, 44100, 16 bits
+bool FileExists(const std::string &path) ;
+void MakeDir(const std::string &path) ;
+
 // --- cada vuelta del ciclo principal (pantalla): se desconectó o volvió algo
 void Tick() ;
 bool TakeNotice(std::string &text) ;
