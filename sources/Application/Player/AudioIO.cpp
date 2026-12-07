@@ -213,25 +213,37 @@ static void applyGain() {
 	} else gainLin_ = powf(10.0f, gainDb_ / 20.0f) ;
 }
 
+// la ganancia es de cada entrada (config AUDIOINGAIN_<nombre>): una caja
+// directa (la SINCO) pide +19 dB y el micro de la consola nada. Solo desde la
+// pantalla (el hilo de la entrada nada más lee gainDb_)
+static std::string gainId_ ;
+static void loadGain(const std::string &id) {
+	gainLoaded_ = true ;
+	gainId_ = id ;
+	gainDb_ = 0 ;
+	if (id.empty()) return ;
+	const char *v = Config::GetInstance()->GetValue(("AUDIOINGAIN_" + id).c_str()) ;
+	gainDb_ = v ? atoi(v) : 0 ;
+	if (gainDb_ < -24) gainDb_ = -24 ;
+	if (gainDb_ > 24) gainDb_ = 24 ;
+}
+
+std::string InputId() ;
 int InputGain() {
-	if (!gainLoaded_) {
-		gainLoaded_ = true ;
-		const char *v = Config::GetInstance()->GetValue("AUDIOINGAIN") ;
-		gainDb_ = v ? atoi(v) : 0 ;
-		if (gainDb_ < -24) gainDb_ = -24 ;
-		if (gainDb_ > 24) gainDb_ = 24 ;
-	}
+	std::string id = InputId() ;
+	if (!gainLoaded_ || id != gainId_) { loadGain(id) ; applyGain() ; }
 	return gainDb_ ;
 }
 
 void SetInputGain(int db) {
 	InputGain() ;
+	if (gainId_.empty()) return ;   // (sin entrada no hay a quién)
 	if (db < -24) db = -24 ;
 	if (db > 24) db = 24 ;
 	gainDb_ = db ;
 	char b[8] ;
 	snprintf(b, sizeof(b), "%d", db) ;
-	Config::GetInstance()->SetPersistent("AUDIOINGAIN", b) ;
+	Config::GetInstance()->SetPersistent(("AUDIOINGAIN_" + gainId_).c_str(), b) ;
 	applyGain() ;
 }
 
@@ -434,6 +446,9 @@ static void loadConfig() {
 	const char *v = Config::GetInstance()->GetValue("AUDIOIN") ;
 	pthread_mutex_lock(&lk_) ;
 	inWant_ = (v && strcasecmp(v, "NO")) ? v : "" ;
+	pthread_mutex_unlock(&lk_) ;
+	loadGain(inWant_) ;   // (antes de abrirla: que entre ya con la suya)
+	pthread_mutex_lock(&lk_) ;
 	inGen_++ ;
 	pthread_mutex_unlock(&lk_) ;
 }
@@ -462,6 +477,7 @@ std::string InputName() {
 }
 
 void SetInput(const std::string &id) {
+	loadGain(id) ;   // (la ganancia de esa entrada, antes de que se abra)
 	pthread_mutex_lock(&lk_) ;
 	inWant_ = id ;
 	inGen_++ ;
