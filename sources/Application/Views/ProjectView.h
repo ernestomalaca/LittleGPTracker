@@ -22,6 +22,9 @@ public:
 	// trk2als: la página del controlador MIDI (Tempo y MIDI > Controlador):
 	// abierta, lo que se toca se marca aquí en vez de hacerse
 	bool CtlOpen() const { return ctlOpen_ ; }
+	// trk2als: abre Proyecto > Audio en la salida (sin salida, A lleva ahí)
+	void ShowAudio() ;
+	bool InAudio() const { return mSec_i_ == 3 ; }
 	void CtlFlash(int action) ;
 
 	// Observer for action callback
@@ -60,7 +63,7 @@ private:
   // trk2als: el Proyecto como las Settings de Live: secciones a la izquierda,
   // sus ajustes a la derecha, todo con letra grande
   struct MItem { const char *label; Variable *v; int kind, min, max, small, big, action; };
-  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS, MK_CTRL, MK_CLOCK, MK_MIDIIN, MK_LPSCREEN };
+  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS, MK_CTRL, MK_CLOCK, MK_MIDIIN, MK_LPSCREEN, MK_AUDIOIN, MK_AUDIOOUT };
   enum { MSECS = 10, MITEMS = 8 };
   MItem mItem_[MSECS][MITEMS];
   int mCount_[MSECS];

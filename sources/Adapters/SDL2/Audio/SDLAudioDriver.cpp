@@ -1,6 +1,7 @@
 #include "SDLAudioDriver.h"
 #ifdef __linux__
 #include <glob.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
 #endif
@@ -10,6 +11,7 @@
 #include "System/System/System.h"
 #include "Application/Model/Config.h"
 #include "Application/Mixer/AudioWatch.h"
+#include "Application/Player/AudioIO.h"
 #include <string.h>
 #if defined(__linux__)
 #include <pthread.h>
@@ -52,7 +54,7 @@ static void lockMemory() {
 }
 
 void sdl_callback(void *userdata, Uint8 *stream, int len) {
-    static bool rt = false;
+    static __thread bool rt = false;   // (por hilo: al cambiar de salida, SDL hace otro)
     if (!rt) { rt = true; audioRealtime("la salida de audio", 70); }
     AudioWatchOut();
     SDLAudioDriver *sound = (SDLAudioDriver *)userdata;
@@ -97,12 +99,82 @@ SDLAudioDriver::SDLAudioDriver(AudioSettings &settings)
     : AudioDriver(settings), unalignedMain_(0), miniBlank_(0) {
     isPlaying_ = false;
     thread_ = 0;
+    opened_ = false;
 }
 
 SDLAudioDriver::~SDLAudioDriver() {}
 
 struct SDL_AudioSpec input;
 struct SDL_AudioSpec returned;
+
+// trk2als: cambiar de salida en vivo (Proyecto > Audio, o se desconectó la
+// interfaz). "" = la de la consola (la de siempre), 0 = cerrarla
+SDLAudioDriver *SDLAudioDriver::sdlDriver_ = 0;
+bool SDLAudioDriver::sdlOutSwitch(const char *dev) {
+    return sdlDriver_ ? sdlDriver_->switchOutput(dev) : false;
+}
+
+bool SDLAudioDriver::switchOutput(const char *dev) {
+    if (opened_) {
+        SDL_PauseAudio(1);   // (espera a que termine el bloque que suena)
+        SDL_CloseAudio();
+        opened_ = false;
+    }
+    if (!dev) return true;   // desactivada: nada suena ni avanza
+    int ret = -1;
+#ifdef __linux__
+    if (*dev) {
+        SDL_setenv("AUDIODEV", dev, 1);
+        ret = SDL_OpenAudio(&input, &returned);
+        Trace::Log("AUDIO", "cambio a %s: %s", dev, ret == 0 ? "bien" : SDL_GetError());
+    }
+    if (ret != 0) {   // la de la consola: la primera tarjeta que suene
+        glob_t g;
+        if (glob("/proc/asound/card*/pcm0p", 0, 0, &g) == 0) {
+            for (size_t i = 0; i < g.gl_pathc && ret != 0; i++) {
+                int card = -1;
+                if (sscanf(g.gl_pathv[i], "/proc/asound/card%d/", &card) != 1) continue;
+                char usb[64];
+                snprintf(usb, sizeof(usb), "/proc/asound/card%d/usbid", card);
+                if (access(usb, F_OK) == 0) continue;   // (las USB no)
+                char d[32];
+                snprintf(d, sizeof(d), "plughw:%d,0", card);
+                SDL_setenv("AUDIODEV", d, 1);
+                ret = SDL_OpenAudio(&input, &returned);
+                Trace::Log("AUDIO", "cambio a %s: %s", d, ret == 0 ? "bien" : SDL_GetError());
+            }
+            globfree(&g);
+        }
+    }
+#endif
+    if (ret != 0) {
+        unsetenv("AUDIODEV");
+        ret = SDL_OpenAudio(&input, &returned);
+    }
+    if (ret != 0) {
+        Trace::Error("AUDIO", "sin salida: %s", SDL_GetError());
+        return false;
+    }
+    opened_ = true;
+    if ((int)returned.size > fragSize_) {   // (otro tamaño de bloque: más lugar)
+        Trace::Log("AUDIO", "bloque de %d (antes %d)", returned.size, fragSize_);
+        char *m = (char *)SYS_MALLOC(returned.size + SOUND_BUFFER_MAX);
+        char *b = (char *)malloc(returned.size);
+        if (m && b) {
+            memset(b, 0, returned.size);
+            SYS_FREE(unalignedMain_);
+            free(miniBlank_);
+            unalignedMain_ = m;
+            mainBuffer_ = m;
+            miniBlank_ = b;
+        }
+    }
+    fragSize_ = returned.size;
+    bufferPos_ = 0;
+    bufferSize_ = 0;
+    SDL_PauseAudio(0);
+    return true;
+}
 
 bool SDLAudioDriver::InitDriver() {
 
@@ -122,11 +194,22 @@ bool SDLAudioDriver::InitDriver() {
     // SDL_OpenAudioDevice(NULL,0,&input,&returned,0); The above may return 0
     // meaning an error or success.
     int ret = -1;
+    sdlDriver_ = this;
+    AudioOutSwitch = sdlOutSwitch;
 #ifdef __linux__
+    {   // trk2als: la salida elegida en Proyecto > Audio (si está conectada)
+        std::string want = AudioIO::OutputAlsa();
+        if (!want.empty()) {
+            SDL_setenv("AUDIODEV", want.c_str(), 1);
+            ret = SDL_OpenAudio(&input, &returned);
+            Trace::Log("AUDIO", "salida elegida %s: %s", want.c_str(), ret == 0 ? "bien" : SDL_GetError());
+            if (ret != 0) unsetenv("AUDIODEV");
+        }
+    }
     // trk2als: con latencia baja o media, la tarjeta directo: la salida por
     // defecto del sistema (dmix) impone bloques de 1024 y con poca reserva
     // hace clicks. Si no se puede (otro programa la usa), la de siempre
-    if (settings_.bufferSize_ < 1024 && !SDL_getenv("AUDIODEV")) {
+    if (ret != 0 && settings_.bufferSize_ < 1024 && !SDL_getenv("AUDIODEV")) {
         glob_t g;
         if (glob("/proc/asound/card*/pcm0p", 0, 0, &g) == 0) {
             for (size_t i = 0; i < g.gl_pathc && ret != 0; i++) {
@@ -169,6 +252,7 @@ bool SDLAudioDriver::InitDriver() {
         Trace::Error("AUDIO", "Couldn't open sdl audio: %s", SDL_GetError());
         return false;
     }
+    opened_ = true;
     const char *driverName = SDL_GetCurrentAudioDriver();
 
     fragSize_ = returned.size;
@@ -204,7 +288,9 @@ void SDLAudioDriver::CloseDriver() {
         SYS_FREE(unalignedMain_);
         unalignedMain_ = 0;
     };
-    SDL_CloseAudio();
+    if (opened_) SDL_CloseAudio();
+    opened_ = false;
+    AudioOutSwitch = 0;
 };
 
 bool SDLAudioDriver::StartDriver() {

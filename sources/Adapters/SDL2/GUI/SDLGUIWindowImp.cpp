@@ -840,6 +840,10 @@ void SDLGUIWindowImp::ProcessUserEvent(SDL_Event &event) {
         AppWindow::DispatchMidi();
         return;
     }
+    if (event.user.code == AppWindow::AUDIO_TICK_CODE) {   // trk2als: entrada / salida de audio
+        AppWindow::AudioTick();
+        return;
+    }
     if (!event.user.data1) return;
     GUIEvent *guiEvent = (GUIEvent *)event.user.data1;
     _window->DispatchEvent(*guiEvent);

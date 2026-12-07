@@ -30,6 +30,9 @@ class AppWindow : public GUIWindow, I_Observer, Status {
   public:
     // trk2als: lo que llegó del controlador MIDI (en el hilo de la interfaz)
     static void DispatchMidi();
+    // trk2als: la entrada y la salida de audio (un timer de medio segundo)
+    static void AudioTick();
+    enum { AUDIO_TICK_CODE = 0x4155 };
     static void CaptureFromSurface();   // trk2als: NOTES del Maschine Mikro (como R2)
     static void AutoRecFromSurface();
     static int ClipFromSurface(int op, int arg);

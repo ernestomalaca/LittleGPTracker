@@ -3,6 +3,7 @@
 #include "Application/Player/MidiMap.h"
 #include "Application/Player/MidiOut.h"
 #include "Application/Player/MidiKeys.h"
+#include "Application/Player/AudioIO.h"
 #include "Application/Instruments/SamplePool.h"
 #include "Application/Utils/ProjectName.h"
 #include "Application/Utils/Latin1.h"
@@ -725,7 +726,19 @@ void ProjectView::notify(const char *msg) {
 #endif
 }
 
+void ProjectView::ShowAudio() {
+    mSec_i_ = 3;
+    mCol_ = 1;
+    for (int i = 0; i < mCount_[3]; i++) if (mItem_[3][i].kind == MK_AUDIOOUT) mItem_i_[3] = i;
+    isDirty_ = true;
+}
+
 bool ProjectView::Tick() {
+    if (mSec_i_ == 3 && AudioIO::InputOn()) {   // trk2als: el medidor de la entrada se mueve
+        static unsigned long last = 0;
+        unsigned long t = SDL_GetTicks();
+        if (t - last >= 50) { last = t; isDirty_ = true; return true; }
+    }
     // trk2als: si el tempo cambió desde afuera (Link), el número grande también
     static int shownTempo = -1;
     int t = project_ ? project_->GetTempo() : -1;
@@ -782,6 +795,8 @@ void ProjectView::buildMenu() {
     add(1, "Fuente", fontVar_, MK_VAR, 0, fontCount_ - 1, 1, 1);
     add(2, "Tema", themeVar_, MK_VAR, 0, themeCount_ - 1, 1, 1);
     add(3, "Latencia", latVar_, MK_VAR, 0, 2, 1, 1);
+    add(3, "Entrada", 0, MK_AUDIOIN, 0, 1, 1, 1);   // trk2als: de dónde se graba (todos los proyectos)
+    add(3, "Salida", 0, MK_AUDIOOUT, 0, 1, 1, 1);   // trk2als: por dónde suena
     add(4, "Ableton Link", p->FindVariable(VAR_LINK), MK_VAR, 0, 2, 1, 1);
     add(4, "Desfase", p->FindVariable(VAR_LINKOFS), MK_VAR, -250, 250, 5, 25);
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
@@ -826,6 +841,8 @@ std::string ProjectView::menuValue(const MItem &it) {
         std::string n = MidiKeys::Input();
         return n.empty() ? "-" : n;
     }
+    if (it.kind == MK_AUDIOIN) return AudioIO::InputName();
+    if (it.kind == MK_AUDIOOUT) return AudioIO::OutputName();
     if (it.kind == MK_CTRL) {
         int n = MidiMap::Count();
         if (!n) return "sin asignar";
@@ -896,6 +913,29 @@ void ProjectView::menuChange(MItem &it, int delta) {
         if (k == (int)l.size()) k = 0;
         else k = (k + (delta > 0 ? 1 : (int)l.size() - 1)) % (int)l.size();
         MidiKeys::SetInput(l[k]);
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT) {   // trk2als: lo que hay conectado (y desactivado)
+        bool in = it.kind == MK_AUDIOIN;
+        std::vector<AudioIO::Dev> l;
+        AudioIO::List(l);
+        std::vector<std::string> ids, names;
+        if (in) { ids.push_back(""); names.push_back("desactivado"); }
+        for (size_t k = 0; k < l.size(); k++) {
+            if (in ? !l[k].in : !l[k].out) continue;
+            if (!in && l[k].console) continue;   // (la consola va primero, como "")
+            ids.push_back(l[k].id);
+        }
+        if (!in) { ids.insert(ids.begin(), ""); ids.push_back("NO"); }
+        std::string cur = in ? AudioIO::InputId() : AudioIO::OutputId();
+        if (!in && !strcasecmp(cur.c_str(), "NO")) cur = "NO";
+        int k = 0;
+        while (k < (int)ids.size() && ids[k] != cur) k++;
+        if (k == (int)ids.size()) k = 0;
+        else k = (k + (delta > 0 ? 1 : (int)ids.size() - 1)) % (int)ids.size();
+        if (in) AudioIO::SetInput(ids[k]);
+        else AudioIO::SetOutput(ids[k]);
         isDirty_ = true;
         return;
     }
@@ -1002,7 +1042,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         else if (mask == EPBM_A) {
             if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
             else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
-            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN) menuChange(it, 1);
+            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN || it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT) menuChange(it, 1);
         }
         return true;
     }
@@ -1132,6 +1172,18 @@ void ProjectView::drawMenu() {
         int vx = RX + RW - 12 - 16 * (int)lv.size();
         if (here) FillRect(vx - 5, iy + 6, 16 * (int)lv.size() + 10, 26, acc, 4);
         DrawText(vx, iy + 11, FromLatin1(lv).c_str(), here ? bg : fg, 1);
+        if (it.kind == MK_AUDIOIN && AudioIO::InputOn()) {   // trk2als: el medidor de la entrada
+            static float shown = 0;
+            float lvl = AudioIO::InputLevel();
+            shown = lvl > shown ? lvl : shown * 0.8f;
+            int mw = RW - 24, mx = RX + 12, my = iy + 33;
+            FillRect(mx, my, mw, 4, Mix(bg, fg, GridPct(20)));
+            int w = (int)(mw * shown);
+            if (w > mw) w = mw;
+            int gw = w < mw * 85 / 100 ? w : mw * 85 / 100;
+            if (gw > 0) FillRect(mx, my, gw, 4, GUIColor(80, 220, 120));
+            if (w > gw) FillRect(mx + gw, my, w - gw, 4, shown > 0.98f ? GUIColor(255, 90, 90) : GUIColor(240, 200, 60));
+        }
     }
     // la franja de ayuda
     FillRect(12, 432, 616, 2, rule);

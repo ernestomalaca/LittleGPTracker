@@ -1,0 +1,395 @@
+#include "AudioIO.h"
+#include "System/Console/Trace.h"
+#include "Application/Model/Config.h"
+
+bool (*AudioOutSwitch)(const char *alsaDev) = 0 ;
+
+#if defined(__linux__)
+#include <alsa/asoundlib.h>
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+#include <string.h>
+#include <strings.h>
+#include <stdio.h>
+#include <time.h>
+#include <fcntl.h>
+#include <ctype.h>
+
+namespace AudioIO {
+
+static pthread_mutex_t lk_ = PTHREAD_MUTEX_INITIALIZER ;
+static std::string notice_ ;
+
+static unsigned long nowMs() {
+	struct timespec ts ;
+	clock_gettime(CLOCK_MONOTONIC, &ts) ;
+	return (unsigned long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000 ;
+}
+
+static bool exists(const char *path) { return access(path, F_OK) == 0 ; }
+
+static void say(const std::string &s) {
+	pthread_mutex_lock(&lk_) ;
+	notice_ = s ;
+	pthread_mutex_unlock(&lk_) ;
+}
+
+void List(std::vector<Dev> &out) {
+	out.clear() ;
+	// (con open/read: fopen aquí es el del sistema de archivos de LGPT)
+	int fd = open("/proc/asound/cards", O_RDONLY) ;
+	if (fd < 0) return ;
+	char all[4096] ;
+	int n = read(fd, all, sizeof(all) - 1) ;
+	close(fd) ;
+	if (n <= 0) return ;
+	all[n] = 0 ;
+	char *save = 0 ;
+	for (char *line = strtok_r(all, "\n", &save); line; line = strtok_r(0, "\n", &save)) {
+		int card = -1 ;
+		char id[64] ;
+		if (sscanf(line, " %d [%63[^] ]", &card, id) != 2) continue ;
+		std::string sid = id ;
+		std::string low = sid ;
+		for (size_t k = 0; k < low.size(); k++) low[k] = (char)tolower(low[k]) ;
+		if (low.find("hdmi") != std::string::npos) continue ;   // (HDMI no)
+		bool dup = false ;
+		for (size_t k = 0; k < out.size(); k++) if (out[k].id == sid) dup = true ;
+		if (dup) continue ;
+		char p[96] ;
+		Dev d ;
+		d.card = card ;
+		d.id = sid ;
+		snprintf(p, sizeof(p), "/proc/asound/card%d/pcm0c", card) ;
+		d.in = exists(p) ;
+		snprintf(p, sizeof(p), "/proc/asound/card%d/pcm0p", card) ;
+		d.out = exists(p) ;
+		snprintf(p, sizeof(p), "/proc/asound/card%d/usbid", card) ;
+		d.console = !exists(p) ;
+		d.name = d.console ? "consola" : sid ;
+		if (d.in || d.out) out.push_back(d) ;
+	}
+}
+
+static bool find(const std::string &id, Dev &d) {
+	std::vector<Dev> l ;
+	List(l) ;
+	for (size_t k = 0; k < l.size(); k++) if (l[k].id == id) { d = l[k] ; return true ; }
+	return false ;
+}
+
+// el camino del micrófono del chip de la consola (rk817): apagado si no se usa
+static void consoleMic(int card, bool on) {
+	snd_mixer_t *m = 0 ;
+	if (snd_mixer_open(&m, 0) < 0) return ;
+	char hw[16] ;
+	snprintf(hw, sizeof(hw), "hw:%d", card) ;
+	if (snd_mixer_attach(m, hw) < 0 || snd_mixer_selem_register(m, 0, 0) < 0 || snd_mixer_load(m) < 0) {
+		snd_mixer_close(m) ;
+		return ;
+	}
+	snd_mixer_selem_id_t *sid ;
+	snd_mixer_selem_id_alloca(&sid) ;
+	snd_mixer_selem_id_set_name(sid, "Capture MIC Path") ;
+	snd_mixer_elem_t *e = snd_mixer_find_selem(m, sid) ;
+	if (e && snd_mixer_selem_is_enumerated(e)) {
+		int n = snd_mixer_selem_get_enum_items(e) ;
+		const char *want = on ? "Main Mic" : "MIC OFF" ;
+		for (int i = 0; i < n; i++) {
+			char name[64] ;
+			if (snd_mixer_selem_get_enum_item_name(e, i, sizeof(name), name) < 0) continue ;
+			if (!strcasecmp(name, want)) { snd_mixer_selem_set_enum_item(e, SND_MIXER_SCHN_MONO, i) ; break ; }
+		}
+	}
+	snd_mixer_close(m) ;
+}
+
+// ------------------------------------------------------------------ entrada
+
+static std::string inWant_ ;          // la elegida ("" = desactivado)
+static int inGen_ = 0 ;               // cambia cada vez que se elige otra
+static volatile bool inOn_ = false ;
+static volatile bool inGone_ = false ; // (el hilo) se perdió a media lectura
+static volatile int peak_ = 0 ;
+static short ring_[RING] ;
+static volatile unsigned wpos_ = 0 ;
+static bool started_ = false ;
+
+static void *capThread(void *) {
+	{   // como el audio: que la carga del sistema no la deje sin turno
+		struct sched_param sp ;
+		memset(&sp, 0, sizeof(sp)) ;
+		sp.sched_priority = 65 ;
+		if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) == 0)
+			Trace::Log("AUDIO", "la entrada en tiempo real (FIFO 65)") ;
+	}
+	snd_pcm_t *pcm = 0 ;
+	int gen = -1, card = -1 ;
+	bool mic = false ;
+	float eL = 0, eR = 0 ;
+	const int N = 256 ;
+	short buf[N * 2] ;
+	for (;;) {
+		std::string want ;
+		int g ;
+		pthread_mutex_lock(&lk_) ;
+		want = inWant_ ;
+		g = inGen_ ;
+		pthread_mutex_unlock(&lk_) ;
+		if (g != gen) {   // se eligió otra: se cierra la de antes
+			if (pcm) { snd_pcm_close(pcm) ; pcm = 0 ; }
+			if (mic) { consoleMic(card, false) ; mic = false ; }
+			inOn_ = false ;
+			gen = g ;
+		}
+		if (!pcm) {
+			Dev d ;
+			if (want.empty() || inGone_ || !find(want, d) || !d.in) {
+				inOn_ = false ;
+				usleep(150000) ;
+				continue ;
+			}
+			if (d.console) { consoleMic(d.card, true) ; mic = true ; }
+			card = d.card ;
+			char hw[32] ;
+			snprintf(hw, sizeof(hw), "plughw:%d,0", d.card) ;
+			if (snd_pcm_open(&pcm, hw, SND_PCM_STREAM_CAPTURE, 0) < 0) {
+				pcm = 0 ;
+				usleep(500000) ;
+				continue ;
+			}
+			if (snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+			                       2, 44100, 1, 20000) < 0) {
+				snd_pcm_close(pcm) ;
+				pcm = 0 ;
+				usleep(500000) ;
+				continue ;
+			}
+			eL = eR = 0 ;
+			inOn_ = true ;
+			Trace::Log("AUDIO", "entrada: %s (%s)", d.name.c_str(), hw) ;
+		}
+		int n = snd_pcm_readi(pcm, buf, N) ;
+		if (n < 0) n = snd_pcm_recover(pcm, n, 1) ;
+		if (n < 0) {   // se desconectó (o ya no da): queda sin entrada
+			Trace::Log("AUDIO", "entrada perdida: %s", snd_strerror(n)) ;
+			snd_pcm_close(pcm) ;
+			pcm = 0 ;
+			if (mic) { consoleMic(card, false) ; mic = false ; }
+			inOn_ = false ;
+			inGone_ = true ;
+			continue ;
+		}
+		if (n == 0) continue ;
+		// a mono: si un lado está callado (el micro de la consola entra solo
+		// por la izquierda; una interfaz con un solo instrumento conectado),
+		// el que suena; si no, el promedio
+		double sL = 0, sR = 0 ;
+		for (int i = 0; i < n; i++) {
+			double l = buf[2 * i], r = buf[2 * i + 1] ;
+			sL += l * l ;
+			sR += r * r ;
+		}
+		eL = eL * 0.97f + 0.03f * (float)(sL / n) ;
+		eR = eR * 0.97f + 0.03f * (float)(sR / n) ;
+		int mode = (eL > 30 * eR) ? 1 : (eR > 30 * eL) ? 2 : 0 ;
+		unsigned w = wpos_ ;
+		int pk = 0 ;
+		for (int i = 0; i < n; i++) {
+			int v = mode == 1 ? buf[2 * i] : mode == 2 ? buf[2 * i + 1] : (buf[2 * i] + buf[2 * i + 1]) / 2 ;
+			ring_[(w + i) & (RING - 1)] = (short)v ;
+			if (v < 0) v = -v ;
+			if (v > pk) pk = v ;
+		}
+		__sync_synchronize() ;
+		wpos_ = w + n ;
+		if (pk > peak_) peak_ = pk ;
+	}
+	return 0 ;
+}
+
+static void loadConfig() {
+	const char *v = Config::GetInstance()->GetValue("AUDIOIN") ;
+	pthread_mutex_lock(&lk_) ;
+	inWant_ = (v && strcasecmp(v, "NO")) ? v : "" ;
+	inGen_++ ;
+	pthread_mutex_unlock(&lk_) ;
+}
+
+void Start() {
+	if (started_) return ;
+	started_ = true ;
+	loadConfig() ;
+	pthread_t t ;
+	if (pthread_create(&t, 0, capThread, 0) == 0) pthread_detach(t) ;
+}
+
+std::string InputId() {
+	pthread_mutex_lock(&lk_) ;
+	std::string s = inWant_ ;
+	pthread_mutex_unlock(&lk_) ;
+	return s ;
+}
+
+std::string InputName() {
+	std::string id = InputId() ;
+	if (id.empty()) return "desactivado" ;
+	Dev d ;
+	if (find(id, d)) return d.console ? "micro consola" : d.name ;
+	return id ;
+}
+
+void SetInput(const std::string &id) {
+	pthread_mutex_lock(&lk_) ;
+	inWant_ = id ;
+	inGen_++ ;
+	pthread_mutex_unlock(&lk_) ;
+	inGone_ = false ;
+	Config::GetInstance()->SetPersistent("AUDIOIN", id.empty() ? "NO" : id.c_str()) ;
+}
+
+bool InputOn() { return inOn_ ; }
+
+float InputLevel() {
+	int p = __sync_lock_test_and_set(&peak_, 0) ;
+	return p / 32768.0f ;
+}
+
+unsigned InputWritePos() { return wpos_ ; }
+short InputAt(unsigned pos) { return ring_[pos & (RING - 1)] ; }
+
+// ------------------------------------------------------------------ salida
+
+static int outCard_ = -2 ;      // la que está abierta (-1 = la de la consola / la de siempre; -3 = cerrada)
+static std::string outCurId_ ;  // su nombre ("" = la de la consola)
+
+std::string OutputId() {
+	const char *v = Config::GetInstance()->GetValue("AUDIOOUT") ;
+	return v ? v : "" ;
+}
+
+bool OutputOff() { return !strcasecmp(OutputId().c_str(), "NO") ; }
+
+std::string OutputName() {
+	std::string id = OutputId() ;
+	if (!strcasecmp(id.c_str(), "NO")) return "desactivado" ;
+	if (id.empty()) return "consola" ;
+	return id ;
+}
+
+std::string OutputAlsa() {   // (al arrancar, desde el driver)
+	std::string id = OutputId() ;
+	Dev d ;
+	if (!id.empty() && strcasecmp(id.c_str(), "NO") && find(id, d) && d.out && !d.console) {
+		outCard_ = d.card ;
+		outCurId_ = d.id ;
+		char hw[32] ;
+		snprintf(hw, sizeof(hw), "plughw:%d,0", d.card) ;
+		return hw ;
+	}
+	outCard_ = -1 ;
+	outCurId_ = "" ;
+	if (!id.empty() && strcasecmp(id.c_str(), "NO")) say(id + " no está: suena la consola") ;
+	return "" ;
+}
+
+static bool switchTo(int card, const std::string &id) {
+	if (!AudioOutSwitch) return false ;
+	bool ok ;
+	if (card == -3) ok = AudioOutSwitch(0) ;
+	else if (card < 0) ok = AudioOutSwitch("") ;
+	else {
+		char hw[32] ;
+		snprintf(hw, sizeof(hw), "plughw:%d,0", card) ;
+		ok = AudioOutSwitch(hw) ;
+		if (!ok) { AudioOutSwitch("") ; card = -1 ; }   // (no abrió: la de la consola)
+	}
+	outCard_ = card ;
+	outCurId_ = card >= 0 ? id : "" ;
+	Trace::Log("AUDIO", "salida: %s", card == -3 ? "desactivada" : card < 0 ? "consola" : id.c_str()) ;
+	return ok ;
+}
+
+static void applyOutput(bool user) {
+	std::string id = OutputId() ;
+	if (!strcasecmp(id.c_str(), "NO")) {
+		if (outCard_ != -3) switchTo(-3, "") ;
+		return ;
+	}
+	Dev d ;
+	bool there = !id.empty() && find(id, d) && d.out && !d.console ;
+	if (there) {
+		if (outCard_ != d.card || outCurId_ != d.id) {
+			bool back = !user && outCard_ < 0 ;   // (volvió)
+			switchTo(d.card, d.id) ;
+			if (outCard_ == d.card && back) say("suena por " + d.id) ;
+		}
+		return ;
+	}
+	if (outCard_ != -1) {   // la de la consola
+		bool lost = !user && outCard_ >= 0 ;
+		std::string was = outCurId_ ;
+		switchTo(-1, "") ;
+		if (lost) say(was + " desconectado: suena la consola") ;
+		else if (user && !id.empty()) say(id + " no está: suena la consola") ;
+	}
+}
+
+void SetOutput(const std::string &id) {
+	Config::GetInstance()->SetPersistent("AUDIOOUT", id.c_str()) ;
+	applyOutput(true) ;
+}
+
+void Tick() {
+	static unsigned long last = 0 ;
+	unsigned long t = nowMs() ;
+	if (t - last < 500) return ;
+	last = t ;
+	if (outCard_ != -2) applyOutput(false) ;   // (-2: el driver aún no abre)
+	// la entrada: si se fue (o no está), queda sin entrada
+	std::string in = InputId() ;
+	if (!in.empty()) {
+		Dev d ;
+		bool there = find(in, d) && d.in ;
+		if (inGone_ || !there) {
+			std::string nm = there && d.console ? "micro consola" : in ;
+			SetInput("") ;
+			say(nm + " desconectado: sin entrada") ;
+		}
+	}
+}
+
+bool TakeNotice(std::string &text) {
+	pthread_mutex_lock(&lk_) ;
+	bool any = !notice_.empty() ;
+	text = notice_ ;
+	notice_.clear() ;
+	pthread_mutex_unlock(&lk_) ;
+	return any ;
+}
+
+}
+
+#else   // sin Linux: la salida de siempre, sin entrada
+
+namespace AudioIO {
+void List(std::vector<Dev> &out) { out.clear() ; }
+void Start() {}
+std::string InputId() { return "" ; }
+std::string InputName() { return "desactivado" ; }
+void SetInput(const std::string &) {}
+bool InputOn() { return false ; }
+float InputLevel() { return 0 ; }
+unsigned InputWritePos() { return 0 ; }
+short InputAt(unsigned) { return 0 ; }
+std::string OutputId() { return "" ; }
+std::string OutputName() { return "consola" ; }
+void SetOutput(const std::string &) {}
+bool OutputOff() { return false ; }
+std::string OutputAlsa() { return "" ; }
+void Tick() {}
+bool TakeNotice(std::string &) { return false ; }
+}
+
+#endif

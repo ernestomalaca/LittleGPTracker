@@ -1,0 +1,60 @@
+#ifndef _AUDIO_IO_H_
+#define _AUDIO_IO_H_
+
+// trk2als: la entrada y la salida de audio (Proyecto > Audio). Una sola de
+// cada una para todos los proyectos (config.xml: AUDIOIN, AUDIOOUT), por el
+// nombre de la tarjeta de ALSA ("SINCO"), porque su número cambia al
+// reconectarla. Todo a 44100 Hz y 16 bits (si el aparato no puede, ALSA
+// convierte por debajo).
+//
+// - Salida: si se desconecta la elegida, suena por la de la consola (con
+//   aviso) y regresa sola cuando vuelve. "desactivado": no suena ni avanza nada.
+// - Entrada: si se desconecta, queda sin entrada (no se cambia sola a otra).
+
+#include <string>
+#include <vector>
+
+namespace AudioIO {
+
+struct Dev {
+	int card ;            // número de ALSA (cambia al reconectar)
+	std::string id ;      // el nombre que se guarda ("SINCO", "rockchiprk817co")
+	std::string name ;    // el que se ve ("consola", "SINCO")
+	bool in, out ;        // puede grabar / sonar
+	bool console ;        // la de la consola (no USB)
+} ;
+
+void List(std::vector<Dev> &out) ;   // lo que hay ahora (sin HDMI)
+
+// --- entrada
+void Start() ;                       // al arrancar (abre la guardada si está)
+std::string InputId() ;              // "" = desactivado
+std::string InputName() ;            // para mostrar ("desactivado", "micro consola", "SINCO")
+void SetInput(const std::string &id) ; // "" desactiva; se guarda
+bool InputOn() ;                     // abierta y leyendo
+float InputLevel() ;                 // el pico desde la última vez (0..1), para el medidor
+// lo grabado, para quien lo quiera (mono, 44100): la posición de escritura
+// avanza sin parar; lo de atrás se puede leer hasta RING muestras
+enum { RING = 1 << 18 } ;            // ~6 s
+unsigned InputWritePos() ;
+short InputAt(unsigned pos) ;
+
+// --- salida
+std::string OutputId() ;             // "" = la de la consola; "NO" = desactivado
+std::string OutputName() ;
+void SetOutput(const std::string &id) ;
+bool OutputOff() ;                   // desactivada (nada suena ni avanza)
+// para el driver al abrir: "plughw:N,0" de la elegida, "" = la de la consola
+std::string OutputAlsa() ;
+
+// --- cada vuelta del ciclo principal (pantalla): se desconectó o volvió algo
+void Tick() ;
+bool TakeNotice(std::string &text) ;
+
+}
+
+// lo pone el driver de SDL: cambia de salida en vivo ("" = la de la consola,
+// 0 = cerrarla). false si no se pudo
+extern bool (*AudioOutSwitch)(const char *alsaDev) ;
+
+#endif

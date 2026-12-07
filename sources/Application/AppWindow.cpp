@@ -1,6 +1,7 @@
 #include <unistd.h>
 #include "AppWindow.h"
 #include "Application/Instruments/WarpStretch.h"
+#include "Application/Player/AudioIO.h"
 #include "Application/Commands/ApplicationCommandDispatcher.h"
 #include "Application/Commands/EventDispatcher.h"
 #include "Application/Instruments/SamplePool.h"
@@ -140,6 +141,40 @@ void AppWindow::DispatchMidi() {
         redraw = true;
     }
     if (redraw && !w->_overlayOn) w->Redraw();   // (no pasa por onEvent)
+}
+
+// trk2als: la entrada y la salida de audio (cada medio segundo, con un timer
+// propio: sin salida, o si la interfaz se desconectó, el audio ya no mueve la
+// pantalla)
+void AppWindow::AudioTick() {
+    AppWindow *w = instance;
+    AudioIO::Tick();
+    if (!w || !w->_currentView) return;
+    std::string an;
+    static unsigned long offSaid = 0;
+    unsigned long now = System::GetInstance()->GetClock();
+    bool say = false;
+    if (AudioIO::TakeNotice(an)) say = true;
+    else if (AudioIO::OutputOff() && now - offSaid > 2500 &&
+             !(w->_currentView == (View *)w->_projectView && w->_projectView->InAudio())) {
+        an = "SIN SALIDA · A: elegir salida";
+        say = true;
+    }
+    if (!say) return;
+    offSaid = now;
+    w->_currentView->SetNotification(an.c_str());
+    w->_currentView->SetDirty(true);
+    w->_isDirty = true;
+    if (!w->_overlayOn) w->Redraw();
+}
+
+static Uint32 audioTickTimer(Uint32 iv, void *) {
+    SDL_Event e;
+    memset(&e, 0, sizeof(e));
+    e.type = SDL_USEREVENT;
+    e.user.code = AppWindow::AUDIO_TICK_CODE;
+    SDL_PushEvent(&e);
+    return iv;
 }
 
 // trk2als: el controlador para navegar y grabar (Proyecto > Controlador)
@@ -371,6 +406,8 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
         for (int k = 0; k < 8; k++) _tocarCh[k] = -1;
 #ifdef SDL2
         MidiKeys::GetInstance()->Start();   // trk2als: teclado / pads por USB
+        AudioIO::Start();   // trk2als: la entrada de audio (Proyecto > Audio)
+        SDL_AddTimer(500, audioTickTimer, 0);
         MidiOut::Start();   // trk2als: el MIDI que sale (reloj)
         Surfaces::StartAll();   // trk2als: superficies que no son MIDI (Maschine Mikro, por USB HID)
         {   // trk2als: los botones de volumen de la consola (y el volumen de la vez pasada)
@@ -970,6 +1007,16 @@ bool AppWindow::onEvent(GUIEvent &event) {
     case ET_PADBUTTONDOWN: {
         _lastInput = System::GetInstance()->GetClock();
         View::lastInputMs_ = _lastInput;
+        // trk2als: sin salida de audio, A (donde sea) lleva a elegirla
+        if (AudioIO::OutputOff() && (v & (1 << EPBT_A)) && _projectView && _currentView &&
+            _currentView != (View *)_projectView && !_overlayOn && !_currentView->HasModal()) {
+            ViewType vt = VT_PROJECT;
+            ViewEvent ve(VET_SWITCH_VIEW, &vt);
+            Update(*_currentView, &ve);
+            _projectView->ShowAudio();
+            _isDirty = true;
+            break;
+        }
         // trk2als: los gatillos y la estrella (el botón del frente) no llegan
         // a las pantallas:
         //   estrella: grabar (lo de Y + Start)   Select + estrella: capturar

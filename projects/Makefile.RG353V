@@ -27,7 +27,7 @@ CXX = $(CROSS_COMPILE)g++
 TOOLPATH=$(DEVKIT)/usr/bin
 
 SDL_CFLAGS  := -I/$(SYSROOT)/include -D_REENTRANT
-SDL_LIBS    := -lSDL2
+SDL_LIBS    := -lSDL2 -lasound
 
 OPT_FLAGS = -O3 -mlittle-endian -mabi=lp64 -mcpu=cortex-a55+crypto -fasynchronous-unwind-tables -fstack-protector-strong -Wformat -Wformat-security -fstack-clash-protection -dumpbase
 INCLUDES = -Iinclude $(SDL_CFLAGS) -I$(DEVKIT)/$(TRIPLET)/include -I$(DEVKIT)/$(TRIPLET)/include/c++/11/ -I$(PWD)/../sources

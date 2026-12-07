@@ -36,6 +36,11 @@ class SDLAudioDriver : public AudioDriver {
     virtual double GetStreamTime();
     // Additional
     void OnChunkDone(Uint8 *stream, int len);
+    // trk2als: cambiar de salida en vivo ("" = la de la consola, 0 = cerrar)
+    static bool sdlOutSwitch(const char *dev);
+    bool switchOutput(const char *dev);
+    static SDLAudioDriver *sdlDriver_;
+    bool opened_;
 
   private:
     int fragSize_; // Actual fragsize used by the driver
