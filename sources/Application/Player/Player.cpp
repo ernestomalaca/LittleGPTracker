@@ -5,6 +5,7 @@
 extern double g_renderedSamples;   // AudioOut.cpp
 #include "Services/Audio/Audio.h"
 #include "Services/Audio/AudioDriver.h"
+#include "Application/Mixer/MixerService.h"
 #include "Application/Model/Config.h"
 #include <math.h>
 #include <stdarg.h>
@@ -1558,6 +1559,35 @@ void Player::StopTrack(int channel, int cell) {
     if (!isRunning_) { launched_[channel] = -1; return; }
     if (mixer_->IsChannelPlaying(channel)) QueueChannel(channel, QM_PHRASESTOP, viewData_->songPlayPos_[channel], 0);
     else QueueChannel(channel, QM_NONE, 0, 0);
+}
+
+// trk2als: borraste el clip que sonaba: se calla ya (sus notas, las
+// pendientes y lo que esperaba entrar), no al terminar la vuelta. Las notas
+// que estás tocando en vivo siguen
+void Player::StopTrackNow(int channel) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return;
+    stopCell_[channel] = -1;
+    clipFolRow_[channel] = clipFolPend_[channel] = -1;
+    launched_[channel] = -1;
+    if (!isRunning_) return;
+    MixerService::GetInstance()->Lock();
+    liveQueueingMode_[channel] = QM_NONE;
+    timed_[channel].clear();
+    if (mixer_->IsChannelPlaying(channel)) {
+        if (!isAudio(channel)) {
+            for (int v = 1; v < VOICE_COUNT; v++) if (liveNote_[channel][v] < 0) mixer_->StopVoice(channel, v);
+            if (liveNote_[channel][0] < 0) mixer_->StopInstrument(channel);
+        }
+        mixer_->StopChannel(channel);
+    }
+    MixerService::GetInstance()->Unlock();
+}
+
+bool Player::PlayingRow(int channel, int row) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT || !isRunning_) return false;
+    QueueingMode q = liveQueueingMode_[channel];
+    if ((q == QM_PHRASESTART || q == QM_CHAINSTART || q == QM_TICKSTART) && liveQueuePosition_[channel] == row) return true;
+    return mixer_->IsChannelPlaying(channel) && viewData_->songPlayPos_[channel] == row;
 }
 
 void Player::StopAllClips() {

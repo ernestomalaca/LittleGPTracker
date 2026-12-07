@@ -74,6 +74,8 @@ public:
 	void SetEditWindow(int channel,int clip,int from,int to) ;
 	int EditWindow(int channel,int &from,int &to) ;   // el clip (o -1)
 	void StopTrack(int channel, int cell = -1) ;   // cell: la fila de la celda vacía que la detiene
+	void StopTrackNow(int channel) ;   // trk2als: ya, sin esperar el compás (el clip se borró)
+	bool PlayingRow(int channel, int row) ;   // trk2als: esa celda suena (o va a sonar) en esa pista
 	// la fila de la celda vacía que va a detener la pista (se ve en blanco), o -1
 	int StopCell(int channel) { return stopCell_[channel] ; }
 	void StopAllClips() ;   // como "Stop All Clips" de Live: al compás, el reloj sigue

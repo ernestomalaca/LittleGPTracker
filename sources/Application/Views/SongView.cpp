@@ -432,7 +432,14 @@ void SongView::cutPosition() {
     {
         int ci = viewData_->songX_ + SONG_CHANNEL_COUNT * (viewData_->songY_ + viewData_->songOffset_);
         if (viewData_->song_->data_[ci] == 0xFF) {
-            if (!viewData_->song_->noStop_[ci]) {
+            int row = viewData_->songY_ + viewData_->songOffset_;
+            if (viewData_->song_->noStop_[ci]) {   // otra vez: se repone
+                viewData_->song_->noStop_[ci] = 0;
+                View::SetNotification("botón de stop puesto");
+            } else if (Player::GetInstance()->PlayingRow(viewData_->songX_, row)) {
+                // (el clip que estaba aquí todavía suena: primero que se vaya)
+                View::SetNotification("todavía suena: espera a que termine");
+            } else {
                 viewData_->song_->noStop_[ci] = 1;
                 View::SetNotification("sin botón de stop: la pista sigue sonando");
             }
@@ -469,8 +476,19 @@ void SongView::cutPosition() {
     saveY_ = viewData_->songY_;
     saveOffset_ = viewData_->songOffset_;
 
+    // trk2als: si el clip MIDI que borras está sonando, se calla ya (no al
+    // terminar la vuelta); el slot vacío vuelve a tener su botón de stop
+    int cutCol = viewData_->songX_, cutRow = viewData_->songY_ + viewData_->songOffset_;
+    bool wasHere = viewData_->song_->data_[cutCol + SONG_CHANNEL_COUNT * cutRow] != 0xFF;
+
     // cut selection
     cutSelection();
+
+    if (wasHere) {
+        viewData_->song_->noStop_[cutCol + SONG_CHANNEL_COUNT * cutRow] = 0;
+        Player *pl = Player::GetInstance();
+        if (!isAudioColumn(cutCol) && pl->PlayingRow(cutCol, cutRow)) pl->StopTrackNow(cutCol);
+    }
 };
 
 /******************************************************
@@ -1594,8 +1612,14 @@ bool SongView::InterceptButton(unsigned short phys, unsigned short v, bool press
                     copyMark(sesClip_);
                     GUIRect r = markRect();
                     for (int c = r.Left(); c <= r.Right(); c++)
-                        for (int w = r.Top(); w <= r.Bottom(); w++)
-                            viewData_->song_->data_[c + SONG_CHANNEL_COUNT * w] = 0xFF;
+                        for (int w = r.Top(); w <= r.Bottom(); w++) {
+                            int ci = c + SONG_CHANNEL_COUNT * w;
+                            if (viewData_->song_->data_[ci] == 0xFF) continue;
+                            viewData_->song_->data_[ci] = 0xFF;
+                            viewData_->song_->noStop_[ci] = 0;   // (el slot vacío, con su stop)
+                            Player *pl = Player::GetInstance();   // el clip MIDI que sonaba, ya
+                            if (!isAudioColumn(c) && pl->PlayingRow(c, w)) pl->StopTrackNow(c);
+                        }
                     char b[40];
                     snprintf(b, sizeof(b), sesClip_.size() == 1 ? "clip cortado" : "%d clips cortados",
                              (int)sesClip_.size());
@@ -3253,11 +3277,12 @@ std::string SongView::blockState() {
 }
 
 
-// trk2als: los colores que el Maschine Mikro sabe mostrar en sus pads (ámbar,
-// naranja, azul, violeta, magenta, verde, cian, lima), para que la consola y
+// trk2als: los colores que el Maschine Mikro sabe mostrar en sus pads (hueso
+// = blanco, cian, amarillo, violeta, verde, naranja, azul, magenta; la 1 era
+// roja y el play rojo de grabar no se veía), para que la consola y
 // el control se vean iguales
 static unsigned char trackColors[8][3] = {
-    {0xFF, 0x3B, 0x30}, {0x20, 0xE0, 0xE0}, {0xFF, 0xE8, 0x1A}, {0x9B, 0x4B, 0xFF}, {0x2E, 0xE8, 0x4A}, {0xFF, 0x7A, 0x1A}, {0x3A, 0x6B, 0xFF}, {0xFF, 0x3F, 0xB0}};
+    {0xF2, 0xE8, 0xD5}, {0x20, 0xE0, 0xE0}, {0xFF, 0xE8, 0x1A}, {0x9B, 0x4B, 0xFF}, {0x2E, 0xE8, 0x4A}, {0xFF, 0x7A, 0x1A}, {0x3A, 0x6B, 0xFF}, {0xFF, 0x3F, 0xB0}};
 
 // trk2als: los colores de las pistas se pueden cambiar en config.xml:
 // <TRACKCOLORS value="E0B24A,E8955A,..."/> (hasta 8, en hex)
@@ -3544,7 +3569,10 @@ void SongView::drawBlockGrid() {
                 int fol = (empty || cell == newSlotCell_) ? 0 : player->CellFollow(i, row);
                 GUIColor pc = empty ? fg : bg;
                 int tx = x + w - 17, ty = y + 5;
-                if ((fol & Song::FOLLOW_COUNT) && (fol & Song::FOLLOW_STOP)) {
+                if (recState && i == recCh && row == recRow) {   // grabando aquí: el play en rojo (luego, el normal)
+                    GUIColor rr(0xFF, 0x2A, 0x2A);
+                    for (int k = 0; k < 9; k++) FillRect(tx + 2 + k, ty + 1 + k / 2, 1, 10 - (k / 2) * 2, rr);
+                } else if ((fol & Song::FOLLOW_COUNT) && (fol & Song::FOLLOW_STOP)) {
                     FillRect(tx + 2, ty + 1, 10, 10, pc, 1);
                 } else if (fol & Song::FOLLOW_COUNT) {
                     for (int k = 0; k < 13; k++) {   // contorno de 2 px

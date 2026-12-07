@@ -1103,6 +1103,13 @@ void AppWindow::onUpdate() {
         _currentView->SetDirty(true);
         Redraw();
     }
+    // trk2als: un slot con clip (nuevo, pegado, grabado, desde el Launchpad o
+    // el Mikro) recupera su botón de stop para cuando vuelva a quedar vacío
+    if (_viewData && _viewData->song_) {
+        Song *sg = _viewData->song_;
+        for (int i = 0; i < SONG_CHANNEL_COUNT * SONG_ROW_COUNT; i++)
+            if (sg->noStop_[i] && sg->data_[i] != 0xFF) sg->noStop_[i] = 0;
+    }
     // trk2als: un sonido lanzado sigue su camino aunque se esté en otra pantalla
     if (_songView && _currentView != _songView && _songView->Tick() && _currentView) {
         _currentView->SetDirty(true);   // la barrita del navegador (o lo que entró)
