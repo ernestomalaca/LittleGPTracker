@@ -17,6 +17,7 @@ bool (*AudioOutSwitch)(const char *alsaDev) = 0 ;
 #include <ctype.h>
 #include <sys/stat.h>
 #include <stdlib.h>
+#include <math.h>
 
 namespace AudioIO {
 
@@ -115,6 +116,66 @@ static void consoleMic(int card, bool on) {
 
 // ------------------------------------------------------------------ entrada
 
+static volatile float gainLin_ = 1.0f ;   // la digital (con el micro de la consola: 1, la hace el chip)
+static volatile int micCard_ = -1 ;       // el micro de la consola abierto (su tarjeta)
+static int gainDb_ = 0 ;
+static bool gainLoaded_ = false ;
+
+// el chip de la consola: 'ADC PGA Gain' (en la consola, 12 dB es lo de siempre)
+static void consolePga(int card, int db) {
+	snd_mixer_t *m = 0 ;
+	if (snd_mixer_open(&m, 0) < 0) return ;
+	char hw[16] ;
+	snprintf(hw, sizeof(hw), "hw:%d", card) ;
+	if (snd_mixer_attach(m, hw) < 0 || snd_mixer_selem_register(m, 0, 0) < 0 || snd_mixer_load(m) < 0) {
+		snd_mixer_close(m) ;
+		return ;
+	}
+	snd_mixer_selem_id_t *sid ;
+	snd_mixer_selem_id_alloca(&sid) ;
+	snd_mixer_selem_id_set_name(sid, "ADC PGA Gain") ;
+	snd_mixer_elem_t *e = snd_mixer_find_selem(m, sid) ;
+	if (e && snd_mixer_selem_has_capture_volume(e))
+		snd_mixer_selem_set_capture_dB_all(e, (long)db * 100, 0) ;
+	else if (e && snd_mixer_selem_has_playback_volume(e))
+		snd_mixer_selem_set_playback_dB_all(e, (long)db * 100, 0) ;
+	snd_mixer_close(m) ;
+}
+
+static void applyGain() {
+	int card = micCard_ ;
+	if (card >= 0) {   // el micro de la consola: el chip
+		consolePga(card, 12 + gainDb_) ;
+		gainLin_ = 1.0f ;
+	} else gainLin_ = powf(10.0f, gainDb_ / 20.0f) ;
+}
+
+int InputGain() {
+	if (!gainLoaded_) {
+		gainLoaded_ = true ;
+		const char *v = Config::GetInstance()->GetValue("AUDIOINGAIN") ;
+		gainDb_ = v ? atoi(v) : 0 ;
+		if (gainDb_ < -24) gainDb_ = -24 ;
+		if (gainDb_ > 24) gainDb_ = 24 ;
+	}
+	return gainDb_ ;
+}
+
+void SetInputGain(int db) {
+	InputGain() ;
+	if (db < -24) db = -24 ;
+	if (db > 24) db = 24 ;
+	gainDb_ = db ;
+	char b[8] ;
+	snprintf(b, sizeof(b), "%d", db) ;
+	Config::GetInstance()->SetPersistent("AUDIOINGAIN", b) ;
+	applyGain() ;
+}
+
+static float shown_ = 0 ;
+float Meter() ;
+float MeterLevel() { return shown_ ; }
+
 static std::string inWant_ ;          // la elegida ("" = desactivado)
 static int inGen_ = 0 ;               // cambia cada vez que se elige otra
 static volatile bool inOn_ = false ;
@@ -147,7 +208,7 @@ static void *capThread(void *) {
 		pthread_mutex_unlock(&lk_) ;
 		if (g != gen) {   // se eligió otra: se cierra la de antes
 			if (pcm) { snd_pcm_close(pcm) ; pcm = 0 ; }
-			if (mic) { consoleMic(card, false) ; mic = false ; }
+			if (mic) { consoleMic(card, false) ; consolePga(card, 12) ; micCard_ = -1 ; mic = false ; }
 			inOn_ = false ;
 			gen = g ;
 		}
@@ -204,8 +265,10 @@ static void *capThread(void *) {
 				continue ;
 			}
 			eL = eR = 0 ;
+			micCard_ = d.console ? d.card : -1 ;
+			applyGain() ;
 			inOn_ = true ;
-			Trace::Log("AUDIO", "entrada: %s (%s)", d.name.c_str(), hw) ;
+			Trace::Log("AUDIO", "entrada: %s (%s), %+d dB", d.name.c_str(), hw, gainDb_) ;
 		}
 		int n = snd_pcm_readi(pcm, buf, N) ;
 		if (n < 0) n = snd_pcm_recover(pcm, n, 1) ;
@@ -213,7 +276,7 @@ static void *capThread(void *) {
 			Trace::Log("AUDIO", "entrada perdida: %s", snd_strerror(n)) ;
 			snd_pcm_close(pcm) ;
 			pcm = 0 ;
-			if (mic) { consoleMic(card, false) ; mic = false ; }
+			if (mic) { consoleMic(card, false) ; consolePga(card, 12) ; micCard_ = -1 ; mic = false ; }
 			inOn_ = false ;
 			inGone_ = true ;
 			continue ;
@@ -233,8 +296,14 @@ static void *capThread(void *) {
 		int mode = (eL > 30 * eR) ? 1 : (eR > 30 * eL) ? 2 : 0 ;
 		unsigned w = wpos_ ;
 		int pk = 0 ;
+		float gl = gainLin_ ;
 		for (int i = 0; i < n; i++) {
 			int v = mode == 1 ? buf[2 * i] : mode == 2 ? buf[2 * i + 1] : (buf[2 * i] + buf[2 * i + 1]) / 2 ;
+			if (gl != 1.0f) {
+				v = (int)(v * gl) ;
+				if (v > 32767) v = 32767 ;
+				if (v < -32768) v = -32768 ;
+			}
 			ring_[(w + i) & (RING - 1)] = (short)v ;
 			if (v < 0) v = -v ;
 			if (v > pk) pk = v ;
@@ -291,6 +360,13 @@ bool InputOn() { return inOn_ ; }
 float InputLevel() {
 	int p = __sync_lock_test_and_set(&peak_, 0) ;
 	return p / 32768.0f ;
+}
+
+float Meter() {
+	float l = inOn_ ? InputLevel() : 0 ;
+	shown_ = l > shown_ ? l : shown_ * 0.8f ;
+	if (shown_ < 0.002f) shown_ = 0 ;
+	return shown_ ;
 }
 
 unsigned InputWritePos() { return wpos_ ; }
@@ -454,6 +530,7 @@ bool WriteWav(const std::string &path, const short *data, int frames) {
 
 bool FileExists(const std::string &path) { return exists(path.c_str()) ; }
 void MakeDir(const std::string &path) { mkdir(path.c_str(), 0755) ; }
+void RemoveFile(const std::string &path) { unlink(path.c_str()) ; }
 
 bool TakeNotice(std::string &text) {
 	pthread_mutex_lock(&lk_) ;
@@ -476,6 +553,10 @@ std::string InputName() { return "desactivado" ; }
 void SetInput(const std::string &) {}
 bool InputOn() { return false ; }
 float InputLevel() { return 0 ; }
+float Meter() { return 0 ; }
+float MeterLevel() { return 0 ; }
+int InputGain() { return 0 ; }
+void SetInputGain(int) {}
 unsigned InputWritePos() { return 0 ; }
 short InputAt(unsigned) { return 0 ; }
 std::string OutputId() { return "" ; }
@@ -492,6 +573,7 @@ void SetMonitor(bool) {}
 void MonitorMix(short *, int, int, bool) {}
 bool FileExists(const std::string &) { return false ; }
 void MakeDir(const std::string &) {}
+void RemoveFile(const std::string &) {}
 }
 
 #endif

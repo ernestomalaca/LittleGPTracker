@@ -469,6 +469,11 @@ void SongView::audioRecCancel() {
     I_Instrument *instr = viewData_->project_->GetInstrumentBank()->GetInstrument(arec.clip);
     if (instr) instr->Purge();
     MixerService::GetInstance()->Unlock();
+    {   // (el archivo en silencio no se queda: al abrir el proyecto se cargaría)
+        std::string dir = Path("samples:").GetPath();
+        while (!dir.empty() && dir[dir.size() - 1] == '/') dir.erase(dir.size() - 1);
+        AudioIO::RemoveFile(dir + "/" + arec.name);
+    }
     arec.state = 0;
     isDirty_ = true;
 }
@@ -3531,6 +3536,10 @@ std::string SongView::blockState() {
     int t = player->IsRunning() ? int(player->GetPlayTime()) : -1;
     snprintf(b, sizeof(b), "%s|%d|%d|%d", lt, t, player->Clipped() ? 1 : 0, noticeOn() ? 1 : 0);
     st += b;
+    if (AudioIO::InputOn() && viewData_->project_->IsAudioChannel(viewData_->songX_)) {   // trk2als: el medidor de la entrada
+        snprintf(b, sizeof(b), "|M%d", int(AudioIO::MeterLevel() * 24));
+        st += b;
+    }
     snprintf(b, sizeof(b), "|T%d,%d,%d,%d,%d,%d,%d", View::tocarOn_ ? 1 : 0, View::tocarLit_, View::tocarOct_, View::tocarBank_, viewData_->songX_, View::tocarChord_ ? 1 : 0, View::tocarStrum_);   // trk2als: modo tocar
     st += b;
     int fn, fl;   // la escena que sigue sola: su parpadeo
@@ -3650,6 +3659,14 @@ void SongView::drawBlockGrid() {
         FillRect(x, HY, COLW - GAP, 3, tc);
         GUIColor ncol = here ? bg : (player->IsChannelMuted(i) ? dim : fg);
         DrawText(x + 5, HY + 5, trackKind(project, i), ncol, 1);
+        if (i == viewData_->songX_ && AudioIO::InputOn() && project->IsAudioChannel(i)) {   // trk2als: el medidor de la entrada
+            float lv = AudioIO::MeterLevel();
+            int mw = COLW - GAP - 10, mx = x + 5, my = HY + HH - 5;
+            FillRect(mx, my, mw, 3, Mix(bg, fg, 25));
+            int w = int(mw * (lv > 1 ? 1 : lv)), gw = w < mw * 85 / 100 ? w : mw * 85 / 100;
+            if (gw > 0) FillRect(mx, my, gw, 3, GUIColor(80, 220, 120));
+            if (w > gw) FillRect(mx + gw, my, w - gw, 3, lv > 0.98f ? GUIColor(255, 90, 90) : GUIColor(240, 200, 60));
+        }
         if (View::tocarOn_ && i == viewData_->songX_)   // trk2als: modo tocar: la pista armada
             FillRect(x + COLW - GAP - 30, HY + 5, 14, 14, GUIColor(0xFF, 0x2A, 0x2A), 7);
         if (player->IsChannelMuted(i)) DrawText(x + COLW - GAP - 12, HY + 7, "M", ColorOf(CD_MUTE), 0);

@@ -159,6 +159,22 @@ void AppWindow::AudioTick() {
         }
         AudioIO::SetMonitor(mon);
     }
+    {   // trk2als: el medidor de la entrada (Proyecto > Audio, la pista de audio armada, el pad del kit)
+        float lv = AudioIO::Meter();
+        static int lastB = -1;
+        int b = AudioIO::InputOn() ? int(lv * 24) : -1;
+        View *cv = w->_currentView;
+        bool shows = (cv == (View *)w->_projectView && w->_projectView->InAudio()) ||
+                     (cv == (View *)w->_songView && w->_viewData && w->_viewData->project_ &&
+                      w->_viewData->project_->IsAudioChannel(w->_viewData->songX_)) ||
+                     (cv == (View *)w->_instrumentView && w->_instrumentView->KitShown());
+        if (b != lastB && shows) {
+            cv->SetDirty(true);
+            w->_isDirty = true;
+            if (!w->_overlayOn) w->Redraw();
+        }
+        lastB = b;
+    }
     if (w->_songView && SongView::AudioRecState()) {   // trk2als: grabando audio en la Session
         const char *m = 0;
         bool fin = w->_songView->AudioRecTick(m);

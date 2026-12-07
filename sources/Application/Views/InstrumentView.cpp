@@ -6926,6 +6926,14 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 		}
 		if (on) FrameRect(x,y,PW,PH,fg,5,3) ;
 		if (on && onGrid) FrameRect(x-4,y-4,PW+8,PH+8,fg,8,2) ;
+		if (on && AudioIO::InputOn()) {   // trk2als: el medidor de la entrada, en el pad elegido
+			float lv=AudioIO::MeterLevel() ;
+			int mw=PW-16, mx=x+8, my=y+PH-10 ;
+			FillRect(mx,my,mw,4,Mix(bg,fg,22)) ;
+			int w=int(mw*(lv>1?1:lv)), gw=std::min(w,mw*85/100) ;
+			if (gw>0) FillRect(mx,my,gw,4,GUIColor(80,220,120)) ;
+			if (w>gw) FillRect(mx+gw,my,w-gw,4,lv>0.98f?GUIColor(255,90,90):GUIColor(240,200,60)) ;
+		}
 		// el +: en un pad vacío con la cruz encima, o con A sostenida (cambiar el sonido)
 		if (on && onGrid && (name.empty() || padPlus_)) {
 			if (!name.empty()) FillRect(x+3,y+3,PW-6,PH-6,bg,3) ;

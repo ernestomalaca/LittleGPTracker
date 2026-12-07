@@ -273,6 +273,7 @@ public:
 	bool KitRecToggle() ;
 	void KitRecTick() ;        // (el timer del audio, cada 50 ms)
 	bool KitRecording() const { return kitRec_ ; }
+	bool KitShown() const { return kitMode_ && gridMode_ ; }
 	void OnBrowserClosed(bool kit) ;   // trk2als: se cerró un navegador que lanza
 	// trk2als: los sonidos lanzados desde aquí (entran en el 1)
 	virtual void LaunchBefore(int instrument, int track, bool firstOfVisit) ;

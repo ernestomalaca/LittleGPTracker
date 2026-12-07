@@ -734,11 +734,6 @@ void ProjectView::ShowAudio() {
 }
 
 bool ProjectView::Tick() {
-    if (mSec_i_ == 3 && AudioIO::InputOn()) {   // trk2als: el medidor de la entrada se mueve
-        static unsigned long last = 0;
-        unsigned long t = SDL_GetTicks();
-        if (t - last >= 50) { last = t; isDirty_ = true; return true; }
-    }
     // trk2als: si el tempo cambió desde afuera (Link), el número grande también
     static int shownTempo = -1;
     int t = project_ ? project_->GetTempo() : -1;
@@ -796,6 +791,7 @@ void ProjectView::buildMenu() {
     add(2, "Tema", themeVar_, MK_VAR, 0, themeCount_ - 1, 1, 1);
     add(3, "Latencia", latVar_, MK_VAR, 0, 2, 1, 1);
     add(3, "Entrada", 0, MK_AUDIOIN, 0, 1, 1, 1);   // trk2als: de dónde se graba (todos los proyectos)
+    add(3, "Ganancia", 0, MK_AUDIOGAIN, -24, 24, 1, 6);   // trk2als: de la entrada (dB)
     add(3, "Salida", 0, MK_AUDIOOUT, 0, 1, 1, 1);   // trk2als: por dónde suena
     add(3, "Monitoreo", 0, MK_MONITOR, 0, 1, 1, 1);   // trk2als: la entrada se oye en la pista de audio armada
     add(4, "Ableton Link", p->FindVariable(VAR_LINK), MK_VAR, 0, 2, 1, 1);
@@ -845,6 +841,7 @@ std::string ProjectView::menuValue(const MItem &it) {
     if (it.kind == MK_AUDIOIN) return AudioIO::InputName();
     if (it.kind == MK_AUDIOOUT) return AudioIO::OutputName();
     if (it.kind == MK_MONITOR) return AudioIO::MonitorAllowed() ? "pista armada" : "no";
+    if (it.kind == MK_AUDIOGAIN) { snprintf(b, sizeof(b), "%+d dB", AudioIO::InputGain()); return b; }
     if (it.kind == MK_CTRL) {
         int n = MidiMap::Count();
         if (!n) return "sin asignar";
@@ -915,6 +912,11 @@ void ProjectView::menuChange(MItem &it, int delta) {
         if (k == (int)l.size()) k = 0;
         else k = (k + (delta > 0 ? 1 : (int)l.size() - 1)) % (int)l.size();
         MidiKeys::SetInput(l[k]);
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_AUDIOGAIN) {
+        AudioIO::SetInputGain(AudioIO::InputGain() + delta);
         isDirty_ = true;
         return;
     }
@@ -1180,9 +1182,7 @@ void ProjectView::drawMenu() {
         if (here) FillRect(vx - 5, iy + 6, 16 * (int)lv.size() + 10, 26, acc, 4);
         DrawText(vx, iy + 11, FromLatin1(lv).c_str(), here ? bg : fg, 1);
         if (it.kind == MK_AUDIOIN && AudioIO::InputOn()) {   // trk2als: el medidor de la entrada
-            static float shown = 0;
-            float lvl = AudioIO::InputLevel();
-            shown = lvl > shown ? lvl : shown * 0.8f;
+            float shown = AudioIO::MeterLevel();
             int mw = RW - 24, mx = RX + 12, my = iy + 33;
             FillRect(mx, my, mw, 4, Mix(bg, fg, GridPct(20)));
             int w = (int)(mw * shown);

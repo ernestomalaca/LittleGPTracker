@@ -32,7 +32,15 @@ std::string InputId() ;              // "" = desactivado
 std::string InputName() ;            // para mostrar ("desactivado", "micro consola", "SINCO")
 void SetInput(const std::string &id) ; // "" desactiva; se guarda
 bool InputOn() ;                     // abierta y leyendo
-float InputLevel() ;                 // el pico desde la última vez (0..1), para el medidor
+float InputLevel() ;                 // el pico desde la última vez (0..1)
+// el medidor que se dibuja (Proyecto, Session, kit): Meter() cada 50 ms
+// (lo lee y lo suaviza), MeterLevel() lo que hay que pintar (0..1)
+float Meter() ;
+float MeterLevel() ;
+// la ganancia de la entrada (dB, -24..+24, config AUDIOINGAIN): con el micro
+// de la consola mueve el chip (ADC PGA); con lo demás, digital
+int InputGain() ;
+void SetInputGain(int db) ;
 // lo grabado, para quien lo quiera (mono, 44100): la posición de escritura
 // avanza sin parar; lo de atrás se puede leer hasta RING muestras
 enum { RING = 1 << 18 } ;            // ~6 s
@@ -59,6 +67,7 @@ std::string OutputAlsa() ;
 bool WriteWav(const std::string &path, const short *data, int frames) ;   // mono, 44100, 16 bits
 bool FileExists(const std::string &path) ;
 void MakeDir(const std::string &path) ;
+void RemoveFile(const std::string &path) ;
 
 // --- cada vuelta del ciclo principal (pantalla): se desconectó o volvió algo
 void Tick() ;
