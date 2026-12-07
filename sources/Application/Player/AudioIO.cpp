@@ -195,6 +195,8 @@ static void *capThread(void *) {
 	}
 	snd_pcm_t *pcm = 0 ;
 	int gen = -1, card = -1 ;
+	int tries = 0, waits = 0 ;   // (la manera de abrir que toca; segundos sin datos)
+	bool gotData = false ;
 	bool mic = false ;
 	float eL = 0, eR = 0 ;
 	const int N = 256 ;
@@ -211,6 +213,7 @@ static void *capThread(void *) {
 			if (mic) { consoleMic(card, false) ; consolePga(card, 12) ; micCard_ = -1 ; mic = false ; }
 			inOn_ = false ;
 			gen = g ;
+			tries = 0 ;
 		}
 		if (!pcm) {
 			Dev d ;
@@ -257,19 +260,63 @@ static void *capThread(void *) {
 				usleep(500000) ;
 				continue ;
 			}
-			if (snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
-			                       2, 44100, 1, 20000) < 0) {
+			// los bloques como los de la salida (SDL: 256 y búfer de 2): en la
+			// consola la entrada y la salida comparten el reloj (I2S en TRCM) y
+			// con otros tamaños la entrada se quedaba sin datos; si aun así no
+			// llegan, se prueba la siguiente manera
+			static const int cfgs[3][2] = { {256, 512}, {256, 1024}, {0, 0} } ;
+			int ci = tries % 3 ;
+			int err ;
+			snd_pcm_uframes_t per = 0, bsz = 0 ;
+			if (cfgs[ci][0]) {
+				snd_pcm_hw_params_t *hp ;
+				snd_pcm_hw_params_alloca(&hp) ;
+				unsigned rate = 44100 ;
+				per = cfgs[ci][0] ;
+				bsz = cfgs[ci][1] ;
+				err = snd_pcm_hw_params_any(pcm, hp) ;
+				if (err >= 0) err = snd_pcm_hw_params_set_access(pcm, hp, SND_PCM_ACCESS_RW_INTERLEAVED) ;
+				if (err >= 0) err = snd_pcm_hw_params_set_format(pcm, hp, SND_PCM_FORMAT_S16_LE) ;
+				if (err >= 0) err = snd_pcm_hw_params_set_channels(pcm, hp, 2) ;
+				if (err >= 0) err = snd_pcm_hw_params_set_rate_near(pcm, hp, &rate, 0) ;
+				if (err >= 0) err = snd_pcm_hw_params_set_period_size_near(pcm, hp, &per, 0) ;
+				if (err >= 0) err = snd_pcm_hw_params_set_buffer_size_near(pcm, hp, &bsz) ;
+				if (err >= 0) err = snd_pcm_hw_params(pcm, hp) ;
+				if (err >= 0) err = snd_pcm_prepare(pcm) ;
+				if (err >= 0) err = snd_pcm_start(pcm) ;
+			} else {
+				err = snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+				                         2, 44100, 1, 20000) ;
+			}
+			if (err < 0) {
+				Trace::Log("AUDIO", "entrada: no abre así (%d/%d): %s", (int)per, (int)bsz, snd_strerror(err)) ;
 				snd_pcm_close(pcm) ;
 				pcm = 0 ;
-				usleep(500000) ;
+				tries++ ;
+				usleep(300000) ;
 				continue ;
 			}
+			waits = 0 ;
+			gotData = false ;
 			eL = eR = 0 ;
 			micCard_ = d.console ? d.card : -1 ;
 			applyGain() ;
 			inOn_ = true ;
-			Trace::Log("AUDIO", "entrada: %s (%s), %+d dB", d.name.c_str(), hw, gainDb_) ;
+			Trace::Log("AUDIO", "entrada: %s (%s, bloque %d, búfer %d), %+d dB", d.name.c_str(), hw, (int)per, (int)bsz, gainDb_) ;
 		}
+		// sin datos un segundo: algo no anda; a los dos, se cierra y se prueba otra manera
+		if (snd_pcm_wait(pcm, 1000) == 0) {
+			if (++waits >= 2) {
+				Trace::Log("AUDIO", "entrada: no llegan datos (manera %d), se reabre", tries % 3) ;
+				snd_pcm_close(pcm) ;
+				pcm = 0 ;
+				if (mic) { consoleMic(card, false) ; mic = false ; }
+				inOn_ = false ;
+				tries++ ;
+			}
+			continue ;
+		}
+		waits = 0 ;
 		int n = snd_pcm_readi(pcm, buf, N) ;
 		if (n < 0) n = snd_pcm_recover(pcm, n, 1) ;
 		if (n < 0) {   // se desconectó (o ya no da): queda sin entrada
@@ -282,6 +329,10 @@ static void *capThread(void *) {
 			continue ;
 		}
 		if (n == 0) continue ;
+		if (!gotData) {
+			gotData = true ;
+			Trace::Log("AUDIO", "entrada: llegan datos (manera %d)", tries % 3) ;
+		}
 		// a mono: si un lado está callado (el micro de la consola entra solo
 		// por la izquierda; una interfaz con un solo instrumento conectado),
 		// el que suena; si no, el promedio
