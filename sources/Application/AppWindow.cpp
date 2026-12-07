@@ -1402,12 +1402,11 @@ void AppWindow::Update(Observable &o, I_ObservableData *d) {
         if (_currentView) {
             _currentView->LooseFocus();
         }
-        // trk2als: el clip vacío que no se usó no queda (del clip al instrumento
-        // y de regreso sigue ahí: si no, al volver el clip ya no tenía rejilla)
-        if (*vt != VT_CLIP && *vt != VT_INSTRUMENT && _viewData && _viewData->virtualCell_ >= 0) {
-            _viewData->song_->clips_->Get(_viewData->currentChain_).Clear();
+        // trk2als: el clip que se creó con Select + → ya está en su celda; al
+        // salir deja de ser "nuevo" (del clip al instrumento y de regreso sigue
+        // siéndolo: capturar ahí todavía arma un clip nuevo)
+        if (*vt != VT_CLIP && *vt != VT_INSTRUMENT && _viewData && _viewData->virtualCell_ >= 0)
             _viewData->virtualCell_ = -1;
-        }
         // trk2als: la curva del clip es solo mientras se está ahí
         if (*vt != VT_CLIP && _viewData && _viewData->curveID_) {
             _viewData->curveLastID_ = _viewData->curveID_;

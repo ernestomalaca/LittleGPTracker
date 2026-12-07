@@ -518,9 +518,11 @@ void SongView::openCell() {
 }
 
 // trk2als: celda vacía + A = un clip nuevo (Model/Clip.h), de un compás
-// trk2als: Select + → en una celda MIDI vacía: un clip vacío que todavía no
-// está en la Session; ahí se toca (con la silueta) y al capturar o editarlo
-// se vuelve un clip de verdad en esa celda. Si te sales sin nada, no queda
+// trk2als: Select + → en una celda MIDI vacía: el clip se crea ahí mismo
+// (vacío, de un compás, con su nombre), como al hacer doble clic en un slot
+// de Live; mientras no tenga notas se toca con la silueta y capturar lo
+// arma como clip nuevo (adivina compases y tempo). Si te sales sin nada, se
+// queda vacío en la celda (B + A lo borra)
 void SongView::openVirtualClip() {
     Song *song = viewData_->song_;
     unsigned short id = song->clips_->GetNext(song->data_, SONG_CHANNEL_COUNT * SONG_ROW_COUNT);
@@ -530,7 +532,10 @@ void SongView::openVirtualClip() {
     }
     song->clips_->Get(id).Clear();
     song->clips_->Get(id).pages = 1;
+    song->ClearClipLoop(id);
     song->SetClipName(id, "");
+    setChain((unsigned char)id);   // ya está en la celda
+    nameNewChain((unsigned char)id);   // (Select + L en la Session lo quita)
     viewData_->currentChain_ = id;
     viewData_->chainRow_ = 0;
     viewData_->virtualCell_ = viewData_->songX_ + SONG_CHANNEL_COUNT * (viewData_->songY_ + viewData_->songOffset_);
