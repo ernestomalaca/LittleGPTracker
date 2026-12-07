@@ -25,6 +25,13 @@ int View::tocarOct_=3, View::tocarBank_=0, View::tocarLit_=0, View::tocarLast_=-
 bool View::tocarChord_=false ;
 int View::tocarStrum_=0 ;
 
+std::string View::TocarName(ViewData *vd, int pitch, bool withOct) {
+	if (!vd || !vd->project_) return "-" ;
+	int scale=vd->project_->GetScale() ;
+	if (scale<=0) scale=1 ;
+	return SpellPitch(scale,vd->project_->GetScaleRoot(),pitch,withOct) ;
+}
+
 bool View::TocarTriad(ViewData *vd, int ch, int k, int out[3], char *name) {
 	bool kit ;
 	int n0=TocarNote(vd,ch,k,&kit) ;
@@ -35,11 +42,10 @@ bool View::TocarTriad(ViewData *vd, int ch, int k, int out[3], char *name) {
 	int root=((p->GetScaleRoot()%12)+12)%12 ;
 	int base=12*(tocarOct_+2)+root ;
 	for (int j=0;j<3;j++) out[j]=ScaleShift(scale,root,base,k+2*j) ;
-	if (name) {
-		static const char *nn[12]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"} ;
+	if (name) {   // (la raíz escrita como en la escala: Bb, no A#)
 		int t=((out[1]-out[0])%12+12)%12, f=((out[2]-out[0])%12+12)%12 ;
 		const char *q=(t==3&&f==6)?"°":(t==4&&f==8)?"+":(t==3)?"m":"" ;
-		sprintf(name,"%s%s",nn[out[0]%12],q) ;
+		sprintf(name,"%s%s",SpellPitch(scale,root,out[0],false).c_str(),q) ;
 	}
 	return true ;
 }

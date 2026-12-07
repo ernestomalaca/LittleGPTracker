@@ -1387,7 +1387,6 @@ int AppWindow::tocarChannel() {
     return ch;
 }
 
-static const char *tocarNN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
 // conducir las voces: de las inversiones cerradas del acorde (cerca de su
 // octava), la que mueve menos las voces desde el acorde anterior; las notas
@@ -1437,15 +1436,15 @@ void AppWindow::tocarNoteOn(int k) {
         voiceLead(tri, _tocarPrev, v);
         _tocarPrev.assign(v, v + 3);
         for (int j = 0; j < 3; j++) notes.push_back(v[j]);
-        snprintf(b, sizeof(b), "%s  %s%d %s%d %s%d", cname, tocarNN[v[0] % 12], v[0] / 12 - 2,
-                 tocarNN[v[1] % 12], v[1] / 12 - 2, tocarNN[v[2] % 12], v[2] / 12 - 2);
+        snprintf(b, sizeof(b), "%s  %s %s %s", cname, View::TocarName(d, v[0]).c_str(),
+                 View::TocarName(d, v[1]).c_str(), View::TocarName(d, v[2]).c_str());
     } else {
         bool kit;
         int note = View::TocarNote(d, ch, k, &kit);
         if (note < 0) return;
         notes.push_back(note);
         if (kit) snprintf(b, sizeof(b), "pad %d", View::tocarBank_ * 8 + k + 1);
-        else snprintf(b, sizeof(b), "%s%d", tocarNN[note % 12], note / 12 - 2);
+        else snprintf(b, sizeof(b), "%s", View::TocarName(d, note).c_str());
     }
     // el rasgueo: de la grave a la aguda, una tras otra (poco, medio, mucho)
     static const int gap[4] = {0, 20, 40, 60};

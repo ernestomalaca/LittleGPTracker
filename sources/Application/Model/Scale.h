@@ -35,4 +35,9 @@ inline int ScaleShift(int scale, int root, int note, int d) {
     return n < 0 ? 0 : n > 127 ? 127 : n;
 }
 
+#include <string>
+// trk2als: el nombre de la nota escrito como en la escala (Sol menor: G A Bb
+// C D Eb F; C3 = 60). Escala 0: sostenidos
+std::string SpellPitch(int scale, int root, int pitch, bool withOct = true);
+
 #endif

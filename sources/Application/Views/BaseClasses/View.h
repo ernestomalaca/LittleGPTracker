@@ -138,6 +138,8 @@ class View : public Observable {
     // el acorde (tríada de la escala) del botón k: sus 3 notas desde la octava;
     // 'name' (opcional) su nombre ("Cm"). false: no hay (kit, sin instrumento)
     static bool TocarTriad(ViewData *vd, int ch, int k, int out[3], char *name = 0);
+    // el nombre de una nota como en la escala del proyecto (en Off, la mayor)
+    static std::string TocarName(ViewData *vd, int pitch, bool withOct = true);
     // la nota que toca el botón k en la pista ch (-1: nada); kit: si es un kit
     static int TocarNote(ViewData *vd, int ch, int k, bool *kit = 0);
     static bool selChord_;   // trk2als: Select se usó con el clic de una palanca: al soltarlo no es un toque

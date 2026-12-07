@@ -3667,14 +3667,13 @@ void SongView::drawBlockGrid() {
         } else {
             int sc = project->GetScale();
             if (sc <= 0) sc = 1;
-            snprintf(l2, sizeof(l2), "%s %s", scaleNotes[((project->GetScaleRoot() % 12) + 12) % 12], sc < scaleCount ? scaleNames[sc] : "");
+            snprintf(l2, sizeof(l2), "%s %s", View::TocarName(viewData_, ((project->GetScaleRoot() % 12) + 12) % 12, false).c_str(), sc < scaleCount ? scaleNames[sc] : "");
             snprintf(l3, sizeof(l3), "octava %d", View::tocarOct_);
             static const char *sn[4] = {"no", "poco", "medio", "mucho"};
             if (chords) { snprintf(l2, sizeof(l2), "rasgueo"); snprintf(l3, sizeof(l3), "%s", sn[View::tocarStrum_ & 3]); }
         }
         DrawText(px + 12, py + 40, l2, fg, 1);
         DrawText(px + 12, py + 70, l3, fg, 1);
-        static const char *nn[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         static const int dxs[4] = {0, -1, 0, 1}, dys[4] = {1, 0, -1, 0};
         GUIColor keyOff = Mix(bg, fg, 28), keyOn(0xF2, 0xE8, 0xD5);
         for (int g = 0; g < 2; g++) {
@@ -3690,7 +3689,7 @@ void SongView::drawBlockGrid() {
                 if (chords && View::TocarTriad(viewData_, ch, k, tri, lab)) {}
                 else if (n < 0) strcpy(lab, "-");
                 else if (kit) snprintf(lab, sizeof(lab), "%d", View::tocarBank_ * 8 + k + 1);
-                else snprintf(lab, sizeof(lab), "%s", nn[n % 12]);
+                else snprintf(lab, sizeof(lab), "%s", View::TocarName(viewData_, n, false).c_str());
                 int tw = TextLen(lab) * 16;
                 DrawText(kx + 24 - tw / 2, ky + 6, lab, on ? GUIColor(0x14, 0x14, 0x14) : fg, 1);
             }
