@@ -531,11 +531,13 @@ bool SongView::AudioRecTick(const char *&msg) {
         }
         if (songNow < arec.startSong) return false;
         // dónde quedó el 1 en la entrada: lo de ahora, menos lo que ya pasó,
-        // menos lo que tarda en llegar: lo que tarda en oírse el click más lo
-        // que tarda la entrada (config AUDIOINLAT, ms). Medido en la consola
-        // (el micro grabando el metrónomo por la bocina, 7 dic 2026): 54 ms
+        // menos lo que tarda la entrada, más lo que tarda en oírse lo que la
+        // canción ya mezcló (la salida va adelantada): config AUDIOINLAT, ms.
+        // Medido en la consola (el micro grabando el metrónomo por la bocina,
+        // 7 dic 2026): la salida tarda más, -30 ms (con +12 caía 42 ms tarde;
+        // con +54, 83 a 91 ms tarde)
         const char *lv = Config::GetInstance()->GetValue("AUDIOINLAT");
-        int lat = (lv ? atoi(lv) : 54) * 441 / 10;
+        int lat = (lv ? atoi(lv) : -30) * 441 / 10;
         arec.startPos = AudioIO::InputWritePos() - (unsigned)lat - (unsigned)((songNow - arec.startSong) * arec.sps);
         arec.got = 0;
         arec.state = 2;
