@@ -1765,7 +1765,11 @@ void Player::sceneTick() {
         else if (liveQueueingMode_[i] == QM_NONE) {
             int playing = (mixer_->IsChannelPlaying(i) && viewData_->currentPlayChain_[i] != 0xFF)
                               ? viewData_->songPlayPos_[i] : -1;
-            bool governed = sceneRow_ >= 0 && playing == sceneRow_ && viewData_->song_->SceneReps(sceneRow_) > 0;
+            // (un clip con vueltas y stop hace lo suyo aunque la escena mande:
+            // suena sus vueltas y se calla, mientras la escena sigue)
+            int pf = playing >= 0 ? CellFollow(i, playing) : 0;
+            bool ownStop = (pf & Song::FOLLOW_STOP) && (pf & Song::FOLLOW_COUNT);
+            bool governed = !ownStop && sceneRow_ >= 0 && playing == sceneRow_ && viewData_->song_->SceneReps(sceneRow_) > 0;
             if (governed || playing < 0) clipFolRow_[i] = -1;
             else if (clipFolRow_[i] != playing && (CellFollow(i, playing) & Song::FOLLOW_COUNT)) {
                 clipFolRow_[i] = playing;
