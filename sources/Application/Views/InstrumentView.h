@@ -251,11 +251,13 @@ private:
 	int kitTrimSel_ ;              // 0 = la bandera del inicio, 1 = la del final
 	int kitTrimFrom_ ;             // de dónde suena la escucha
 	bool kitTrimB_ ;               // B sola (al soltarla descarta)
+	int kitTrimRep_ ;              // la misma flecha sostenida: cuántas veces (acelera)
+	unsigned short kitTrimRepMask_ ;
 	void kitTrimStart(const std::vector<int> &hits) ;
 	void kitTrimDiscard(const char *msg) ;
 	bool kitTrimCommit() ;
 	void kitTrimPlay(int from) ;
-	void kitTrimMove(int dir, bool jump) ;
+	void kitTrimMove(int dir, bool jump, int mult=1) ;
 	bool processKitTake(unsigned short mask, bool pressed) ;
 	void drawKitTake() ;
 	void takeHint(int &x, int y, const char *key, const char *what) ;

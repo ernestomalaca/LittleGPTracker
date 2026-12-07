@@ -501,7 +501,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	manualPending_=false ;
 	kitWfIndex_=-1 ; kitWfSize_=0 ;
 	kitRec_=false ; kitRecNote_=-1 ; kitRecPos_=0 ; kitHitsIndex_=-1 ; kitHitsSize_=0 ;
-	kitTrim_=false ; kitTrimS_=kitTrimE_=0 ; kitTrimSel_=0 ; kitTrimFrom_=0 ; kitTrimB_=false ;
+	kitTrim_=false ; kitTrimS_=kitTrimE_=0 ; kitTrimSel_=0 ; kitTrimFrom_=0 ; kitTrimB_=false ; kitTrimRep_=0 ; kitTrimRepMask_=0 ;
 	padHoldAt_=0 ; padPlus_=false ; kitLitShown_=0 ; padEdit_=false ; boxMode_=false ; curveFromDraw_=0 ; zoneEdit_=false ; zoneSel_=-1 ;
 	drawRep_=0 ; drawRepMask_=0 ;
 	waveEdit_=false ;
@@ -6827,7 +6827,7 @@ void InstrumentView::kitTrimDiscard(const char *msg) {
 }
 
 // mueve la bandera elegida: poco a poco, o de golpe en golpe (y suena)
-void InstrumentView::kitTrimMove(int dir,bool jump) {
+void InstrumentView::kitTrimMove(int dir,bool jump,int mult) {
 	int len=(int)kitTrimData_.size() ;
 	const int MIN=441 ;   // (10 ms de sonido, por lo menos)
 	const std::vector<int> &h=kitTrimHits_ ;
@@ -6846,7 +6846,7 @@ void InstrumentView::kitTrimMove(int dir,bool jump) {
 				kitTrimE_=e ;
 			}
 		} else {
-			int step=std::max(220,len/300) ;
+			int step=std::max(220,len/300)*mult ;
 			s+=dir*step ;
 			if (s<0) s=0 ;
 			if (s>kitTrimE_-MIN) s=kitTrimE_-MIN ;
@@ -6867,7 +6867,7 @@ void InstrumentView::kitTrimMove(int dir,bool jump) {
 			if (to<0 || to<kitTrimS_+MIN) return ;
 			e=to ;
 		} else {
-			int step=std::max(220,len/300) ;
+			int step=std::max(220,len/300)*mult ;
 			e+=dir*step ;
 			if (e>len) e=len ;
 			if (e<kitTrimS_+MIN) e=kitTrimS_+MIN ;
@@ -6929,6 +6929,11 @@ bool InstrumentView::processKitTake(unsigned short mask,bool pressed) {
 		if (pressed && mask==EPBM_B) kitRecCancel() ;
 		return false ;
 	}
+	// la misma flecha sostenida se repite: empieza fino y acelera
+	if (!pressed) { kitTrimRep_=0 ; kitTrimRepMask_=0 ; }
+	else if (mask==kitTrimRepMask_) kitTrimRep_++ ;
+	else { kitTrimRepMask_=mask ; kitTrimRep_=0 ; }
+	int mult=(kitTrimRep_<4)?1:(kitTrimRep_<12)?4:12 ;
 	if (!pressed) {   // soltaste B sin haberla usado con otra cosa: descartar
 		if (kitTrimB_ && !(View::physMask_&EPBM_B)) { kitTrimB_=false ; kitTrimDiscard("grabación descartada") ; }
 		return false ;
@@ -6938,8 +6943,8 @@ bool InstrumentView::processKitTake(unsigned short mask,bool pressed) {
 	switch (mask) {
 		case EPBM_L: kitTrimSel_=0 ; kitTrimPlay(kitTrimS_) ; break ;
 		case EPBM_R: kitTrimSel_=1 ; kitTrimPlay(kitTrimE_-17640) ; break ;
-		case EPBM_LEFT: kitTrimMove(-1,false) ; break ;
-		case EPBM_RIGHT: kitTrimMove(1,false) ; break ;
+		case EPBM_LEFT: kitTrimMove(-1,false,mult) ; break ;
+		case EPBM_RIGHT: kitTrimMove(1,false,mult) ; break ;
 		case EPBM_B|EPBM_LEFT: kitTrimMove(-1,true) ; break ;
 		case EPBM_B|EPBM_RIGHT: kitTrimMove(1,true) ; break ;
 		case EPBM_START:
