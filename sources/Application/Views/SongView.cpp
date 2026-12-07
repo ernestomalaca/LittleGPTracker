@@ -576,6 +576,17 @@ bool SongView::AudioRecTick(const char *&msg) {
     std::string dir = Path("samples:").GetPath();
     while (!dir.empty() && dir[dir.size() - 1] == '/') dir.erase(dir.size() - 1);
     bool ok = AudioIO::WriteWav(dir + "/" + arec.name, buf, arec.total);
+    // ya con todo grabado: el warp por defecto (si es complex, para que no
+    // cambie de tono con el tempo). Se graba en re-pitch porque mientras entra
+    // el audio no se puede estirar; el clip que ya suena cambia al dar la vuelta
+    {
+        SampleInstrument *si = (SampleInstrument *)viewData_->project_->GetInstrumentBank()->GetInstrument(arec.clip);
+        if (si && si->DefaultWarp(0) == SW_COMPLEX) {
+            MixerService::GetInstance()->Lock();
+            si->FindVariable(SIP_WARP)->SetInt(1);
+            MixerService::GetInstance()->Unlock();
+        }
+    }
     Trace::Log("GRABAR", "audio: %s, %d compases%s", arec.name.c_str(), arec.bars, ok ? "" : " (no se pudo guardar)");
     snprintf(out, sizeof(out), ok ? "Grabado: %d compas%s" : "Grabado (no se pudo guardar el archivo)", arec.bars, arec.bars == 1 ? "" : "es");
     arec.state = 0;
