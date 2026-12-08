@@ -506,6 +506,8 @@ short InputAt(unsigned pos) { return ring_[pos & (RING - 1)] ; }
 // ------------------------------------------------------------------ monitoreo
 
 static volatile bool monOn_ = false ;
+static volatile float monGain_ = 0.355f ;
+void SetMonitorGain(float g) { monGain_ = g < 0 ? 0 : g > 4 ? 4 : g ; }
 
 // (se leen una vez: Config::GetValue anota cada lectura en el registro)
 static int monMode_ = -1 ;
@@ -587,6 +589,7 @@ void MonitorMix(short *out, int n, int stride, bool split) {
 	static unsigned mpos = 0 ;
 	static bool was = false ;
 	previewMix(out, n, stride, split) ;
+	int gq = int(monGain_ * 32768.0f) ;   // (en Q15)
 	if (!monOn_ || !inOn_) { was = false ; return ; }
 	unsigned w = wpos_ ;
 	unsigned lag = w - mpos ;
@@ -596,7 +599,7 @@ void MonitorMix(short *out, int n, int stride, bool split) {
 	was = true ;
 	short *r = split ? out + n : out + 1 ;
 	for (int i = 0; i < n; i++) {
-		int v = ring_[(mpos + i) & (RING - 1)] ;
+		int v = (ring_[(mpos + i) & (RING - 1)] * gq) >> 15 ;
 		int a = out[i * stride] + v, b = r[i * stride] + v ;
 		out[i * stride] = (short)(a > 32767 ? 32767 : a < -32768 ? -32768 : a) ;
 		r[i * stride] = (short)(b > 32767 ? 32767 : b < -32768 ? -32768 : b) ;
@@ -791,6 +794,7 @@ bool InputIsConsoleMic() { return false ; }
 bool Headphones() { return true ; }
 void SetMonitor(bool) {}
 void MonitorMix(short *out, int n, int stride, bool split) { previewMix(out, n, stride, split) ; }
+void SetMonitorGain(float) {}
 bool FileExists(const std::string &) { return false ; }
 void MakeDir(const std::string &) {}
 void RemoveFile(const std::string &) {}

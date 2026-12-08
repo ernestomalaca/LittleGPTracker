@@ -58,7 +58,8 @@ bool MonitorAllowed() ;               // (no está en "no")
 // el micro de la consola por la bocina se acopla: sin audífonos no se oye
 bool InputIsConsoleMic() ;
 bool Headphones() ;                   // (de 'Playback Path' del chip; si no se sabe, true)
-void SetMonitor(bool on) ;            // (la pantalla, cada vuelta)
+void SetMonitor(bool on) ;
+void SetMonitorGain(float g) ;         // (la pantalla) lo mismo que le pasará a lo grabado al sonar            // (la pantalla, cada vuelta)
 // (el audio, cada bloque) suma la entrada a la salida: n cuadros estéreo
 void MonitorMix(short *out, int n, int stride, bool split) ;
 

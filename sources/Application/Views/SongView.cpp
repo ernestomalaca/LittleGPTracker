@@ -442,6 +442,9 @@ const char *SongView::audioRecStart(int ch, int row) {
     arec.total = total;
     arec.sps = sps;
     arec.name = name;
+    // la pista toca un clip a la vez (como en Live): el que sonaba se detiene
+    // cuando empieza a grabar (al compás); parada, ya no vuelve a entrar
+    pl->StopTrack(ch);
     double songNow, cs;
     int playing;
     if (pl->CapturePos(ch, songNow, playing, cs)) {   // sonando: desde el siguiente compás

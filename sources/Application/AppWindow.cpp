@@ -167,6 +167,20 @@ void AppWindow::AudioTick() {
         }
         saidSpk = spk;
         AudioIO::SetMonitor(mon);
+        if (mon && w->_viewData && w->_viewData->project_) {
+            // al volumen con que va a sonar lo grabado: un clip de audio recién
+            // grabado (volumen 0 dB, al centro) sale a (128/255)·√½ de lo que
+            // entró (medido: 0.351), por el fader de su pista, el drive y el maestro
+            Project *pj = w->_viewData->project_;
+            int rch = -1;
+            SongView::AudioRecState(&rch);
+            int ch = rch >= 0 ? rch : (pj->IsAudioChannel(w->_viewData->songX_) ? w->_viewData->songX_ : -1);
+            float g = 0.355f * pj->GetPregain() / 100.0f;
+            float m = pj->GetMasterVolume() / 100.0f;
+            g *= m * m * m * m;
+            if (ch >= 0 && ch < SONG_CHANNEL_COUNT) g *= Mixer::GetInstance()->GetChannelVolume(ch) / 255.0f;
+            AudioIO::SetMonitorGain(g);
+        }
     }
     {   // trk2als: el medidor de la entrada (Proyecto > Audio, la pista de audio armada, el pad del kit)
         float lv = AudioIO::Meter();
