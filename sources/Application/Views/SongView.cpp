@@ -2343,10 +2343,9 @@ void SongView::processNormalButtonMask(unsigned int mask) {
                         NotifyObservers(&ve);
                     } else if (!isAudioColumn(viewData_->songX_) && viewData_->project_->TrackExists(viewData_->songX_)) {
                         openVirtualClip();   // trk2als: celda vacía: un clip vacío para tocar y capturar
-                    } else if (viewData_->project_->TrackExists(viewData_->songX_)) {
-                        // trk2als: celda vacía de audio: escoger un loop
-                        pickAudio(int(data - viewData_->song_->data_));
                     }
+                    // trk2als: celda vacía de audio: no hay a dónde ir (los
+                    // loops se eligen con A + flechas; la estrella graba)
                 }
 
                 if (mask & EPBM_UP) {
@@ -2939,10 +2938,9 @@ void SongView::processSelectionButtonMask(unsigned int mask) {
                         NotifyObservers(&ve);
                     } else if (!isAudioColumn(viewData_->songX_) && viewData_->project_->TrackExists(viewData_->songX_)) {
                         openVirtualClip();   // trk2als: celda vacía: un clip vacío para tocar y capturar
-                    } else if (viewData_->project_->TrackExists(viewData_->songX_)) {
-                        // trk2als: celda vacía de audio: escoger un loop
-                        pickAudio(int(data - viewData_->song_->data_));
                     }
+                    // trk2als: celda vacía de audio: no hay a dónde ir (los
+                    // loops se eligen con A + flechas; la estrella graba)
                 }
 
                 if (mask & EPBM_UP) {
