@@ -8,9 +8,10 @@
 #define AUDIO_SLICES_PER_STEP 6  // needs to be a multiple of 6 !
 #endif
 
+__thread bool sliceStartPart_ = true ;
+
 SyncMaster::SyncMaster() {
 	tableRatio_=1 ;
-	sliceStartPart_=true ;
 }
 
 void SyncMaster::Start() {

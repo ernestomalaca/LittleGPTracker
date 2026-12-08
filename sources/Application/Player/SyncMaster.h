@@ -6,6 +6,8 @@
 // Provide basic functionalities to compute various
 // setting regarding tempo, buffer sizes, ticks
 
+extern __thread bool sliceStartPart_ ;   // trk2als: (ver SliceStartPart)
+
 class SyncMaster: public T_Singleton<SyncMaster> {
 public:
 	SyncMaster() ;
@@ -30,6 +32,7 @@ public:
 	float GetTickTime() ;
 	// trk2als: el audio va de a bloques y una rebanada puede quedar en varios
 	// pedazos: lo que pasa una vez por rebanada (tablas, ticks) solo en el primero
+	// (por hilo: en el plugin de Live cada pista puede ir en su propio hilo)
 	bool SliceStartPart() { return sliceStartPart_ ; }
 	void SetSliceStartPart(bool b) { sliceStartPart_ = b ; }
 private:
@@ -39,7 +42,6 @@ private:
 	unsigned int beatCount_ ;
 	float playSampleCount_ ;
 	float tickSampleCount_ ;
-	bool sliceStartPart_ ;
 
 } ;
 #endif
