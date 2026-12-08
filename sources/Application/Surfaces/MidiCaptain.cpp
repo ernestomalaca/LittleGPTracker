@@ -17,7 +17,7 @@
 #include <strings.h>
 
 // los pedales, como los manda la pedalera (nota 0..9 en el canal 16)
-enum { P_SCN_UP = 0, P_TRK_L, P_TRK_R, P_UNDO, P_REDO, P_SCN_DN, P_LAUNCH, P_REC, P_DEL, P_PLAY } ;
+enum { P_SCN_UP = 0, P_TRK_L, P_TRK_R, P_UNDO, P_SCENE, P_SCN_DN, P_LAUNCH, P_REC, P_DEL, P_PLAY } ;
 static const unsigned long HOLD_MS = 500 ;
 
 MidiCaptain::MidiCaptain() : sentAt_(0) {
@@ -93,20 +93,20 @@ void MidiCaptain::press(SurfaceHost &h, int k) {
 		case P_TRK_L: moveTrack(h, -1) ; break ;
 		case P_TRK_R: moveTrack(h, 1) ; break ;
 		case P_UNDO: if (!h.SurfUndo(false)) h.SurfSay("nada que deshacer") ; break ;
-		case P_REDO: if (!h.SurfUndo(true)) h.SurfSay("nada que rehacer") ; break ;
+		case P_SCENE: h.SurfLaunchScene(curRow(vd)) ; break ;   // la escena donde estás
+		case P_LAUNCH: launch(h) ; break ;   // (al pisar: sin esperar a soltar)
 		case P_REC: {   // como la estrella en la Session: en la celda del cursor
 			int c = curTrack(vd) ;
 			if (vd->project_->TrackExists(c)) h.SurfRecAt(c, curRow(vd)) ;
 			break ;
 		}
-		default: break ;   // (lanzar, borrar y play: al soltar o al sostener)
+		default: break ;   // (borrar y play: al sostener o al soltar)
 	}
 	h.SurfDirty() ;
 }
 
 void MidiCaptain::release(SurfaceHost &h, int k, unsigned long ms) {
-	if (k == P_LAUNCH) launch(h) ;
-	else if (k == P_PLAY) Player::GetInstance()->Transport() ;
+	if (k == P_PLAY) Player::GetInstance()->Transport() ;
 	else if (k == P_DEL) h.SurfSay("borrar: sostén el pedal") ;
 	h.SurfDirty() ;
 }
@@ -114,9 +114,7 @@ void MidiCaptain::release(SurfaceHost &h, int k, unsigned long ms) {
 void MidiCaptain::hold(SurfaceHost &h, int k) {
 	ViewData *vd = h.SurfData() ;
 	int c = curTrack(vd), row = curRow(vd) ;
-	if (k == P_LAUNCH) {   // la escena entera
-		h.SurfLaunchScene(row) ;
-	} else if (k == P_DEL) {   // el clip de la celda (se deshace)
+	if (k == P_DEL) {   // el clip de la celda (se deshace)
 		if (vd->song_->data_[c + SONG_CHANNEL_COUNT * row] == 0xFF) { h.SurfSay("la celda está vacía") ; return ; }
 		h.SurfHistory() ;
 		h.SurfCut(c, row) ;
@@ -150,7 +148,7 @@ static std::string clean(const char *s, size_t max) {
 void MidiCaptain::Tick(SurfaceHost &h) {
 	unsigned long now = nowMs() ;
 	for (int k = 0; k < 10; k++)
-		if (down_[k] && !held_[k] && (k == P_LAUNCH || k == P_DEL) && now - down_[k] >= HOLD_MS) {
+		if (down_[k] && !held_[k] && k == P_DEL && now - down_[k] >= HOLD_MS) {
 			held_[k] = true ;
 			hold(h, k) ;
 		}

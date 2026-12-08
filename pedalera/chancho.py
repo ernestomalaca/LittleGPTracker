@@ -4,7 +4,7 @@
 # soltar). Chancho manda por SysEx (F0 7D 43 36 ... F7) lo que se ve:
 #   "1|proyecto|bpm|escena|pista|celda|rec|pista rec|frac|pulso|corre"
 #
-#   1  ESC arriba   2  PISTA <   3  PISTA >   4  DESHACER   UP    REHACER
+#   1  ESC arriba   2  PISTA <   3  PISTA >   4  DESHACER   UP    ESCENA
 #   A  ESC abajo    B  LANZAR    C  GRABAR    D  BORRAR     DOWN  PLAY
 #
 # Para volver al programa original: prender con el pedal 2 pisado.

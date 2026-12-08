@@ -7,11 +7,12 @@
 // en el canal 16 (0..9; nota apagada al soltar) y dibuja en su pantalla lo
 // que Chancho le manda por SysEx (F0 7D 43 36 ... F7, texto separado por |).
 //
-//   1  escena arriba     2  pista <      3  pista >     4  deshacer    UP    rehacer
+//   1  escena arriba     2  pista <      3  pista >     4  deshacer    UP    escena (lanzar)
 //   A  escena abajo      B  lanzar       C  grabar (*)  D  borrar      DOWN  play / parar
 //
-// Lanzar: la celda del cursor (vacía: detiene la pista); sostenido, la
-// escena. Borrar: sostenido (un toque no hace nada). Cambiar de pista la arma.
+// Lanzar: la celda del cursor (vacía: detiene la pista), al pisar. UP: la
+// escena donde estás. Borrar: sostenido (un toque no hace nada). Cambiar de
+// pista la arma.
 
 #include "ControlSurface.h"
 #include <string>
