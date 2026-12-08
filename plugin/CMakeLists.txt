@@ -61,21 +61,26 @@ target_compile_definitions(ChanchoSinte PRIVATE
 # (como en projects/Makefile: Mutable, Open303 y el warp con sus banderas)
 set(MUT ${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/mutable)
 set(SIG ${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/signalsmith)
+# (la libc++ de la Mac usa fopen/fseek dentro de <fstream>: tinyxml los
+# redefine como macros, así que <fstream> va antes que todo)
+set(PRIMERO "-include;fstream;-include;sstream")
 foreach(f ${CHANCHO_FUENTES})
     if(f MATCHES "Externals/mutable/")
         set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-DTEST;-include;cstdio;-include;cmath;-I${MUT};-w")
     elseif(f MATCHES "open303")
-        set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/open303/DSPCode;-w")
-    else()
+        set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "${PRIMERO};-I${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/open303/DSPCode;-w")
+    elseif(f MATCHES "\\.c$")
         set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-w")
+    else()
+        set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "${PRIMERO};-w")
     endif()
 endforeach()
 set_source_files_properties(../sources/Application/Instruments/PlaitsVoice.cpp ../sources/Application/Mixer/SendFx.cpp
     PROPERTIES COMPILE_OPTIONS "-DTEST;-include;cstdio;-include;cmath;-I${MUT};-w")
 set_source_files_properties(../sources/Application/Instruments/AcidVoice.cpp
-    PROPERTIES COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/open303/DSPCode;-w")
+    PROPERTIES COMPILE_OPTIONS "${PRIMERO};-I${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/open303/DSPCode;-w")
 set_source_files_properties(../sources/Application/Instruments/WarpStretch.cpp
-    PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math;-I${SIG}/signalsmith-stretch/include;-I${SIG}/signalsmith-linear/include;-w")
+    PROPERTIES COMPILE_OPTIONS "${PRIMERO};-O3;-ffast-math;-I${SIG}/signalsmith-stretch/include;-I${SIG}/signalsmith-linear/include;-w")
 
 target_link_libraries(ChanchoSinte
     PRIVATE

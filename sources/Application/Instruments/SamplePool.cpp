@@ -1,3 +1,4 @@
+#include <fstream>   // trk2als: antes que tinyxml (que redefine fopen y fseek)
 #include "SamplePool.h"
 #include <string.h>
 #include <stdlib.h>
@@ -438,7 +439,6 @@ int SamplePool::LoadProjectSample(const char *name) {
  trk2als: samples por referencia
  ************************************************************/
 
-#include <fstream>
 #include <unistd.h>
 
 // la ruta como se guarda: "root:..." si está dentro de la carpeta de Chancho
