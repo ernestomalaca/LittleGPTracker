@@ -949,6 +949,13 @@ void ProjectView::menuChange(MItem &it, int delta) {
         if (in) AudioIO::SetInput(ids[k]);
         else AudioIO::SetOutput(ids[k]);
         isDirty_ = true;
+        bool consoleMic = false;
+        for (size_t q = 0; q < l.size(); q++) if (in && l[q].id == ids[k] && l[q].console) consoleMic = true;
+        if (consoleMic) {   // trk2als: el micro de la consola: por la bocina se acopla
+            MessageBox *mb = new MessageBox(*this, "Vas a usar el micrófono interno\nSi estás saliendo por bocinas,\nevita grabar.\nPrefiere usar audífonos.", MBBF_OK);
+            mb->Label(MBL_OK, "De acuerdo");
+            DoModal(mb);
+        }
         return;
     }
     if (it.kind == MK_CLOCK) {   // se guarda en config.xml: vale para todos los proyectos
