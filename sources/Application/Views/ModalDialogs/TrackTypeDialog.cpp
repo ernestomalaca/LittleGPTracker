@@ -7,7 +7,7 @@
 static const int addType[2] = {TT_MIDI, TT_AUDIO} ;
 static const char *addName[2] = {"Pista MIDI", "Pista de audio"} ;
 static const char *addInfo[2] = {"notas", "loops"} ;
-static const char *addWhere[2] = {"notas · sonidos", "loops · samples"} ;   // trk2als: cortos, en grande
+static const char *addWhere[2] = {"notas · sonidos", "loops · grabar"} ;   // trk2als: cortos, en grande
 
 // opciones de una pista MIDI (la de audio solo tiene la última)
 static const int trackCode[4] = {TTD_LOAD, TTD_NEWKIT, TTD_EDIT, TTD_DELETE} ;

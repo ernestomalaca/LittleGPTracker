@@ -2701,7 +2701,8 @@ void SongView::ApplyTrackType(int channel, int code, bool) {
         int ch = project->AddTrack(code == TT_AUDIO ? TT_AUDIO : TT_MIDI);
         if (ch < 0) return;
         viewData_->songX_ = ch;
-        // trk2als: la MIDI va directo al navegador; la de audio, a elegir un loop
+        // trk2als: la MIDI va directo al navegador; la de audio se crea vacía
+        // (como en Live): en cada celda, la estrella graba y Select + > abre los loops
         if (code != TT_AUDIO) {
             openTrackBrowser(ch, true);
             return;
@@ -2709,7 +2710,7 @@ void SongView::ApplyTrackType(int channel, int code, bool) {
         headerMode_ = false;
         clampTrackCursor();
         isDirty_ = true;
-        pickAudio(-1);
+        View::SetNotification("* graba  SEL+> loops");
         return;
     }
     headerMode_ = false;   // trk2als: de la cabecera a los clips (si quedan pistas)
