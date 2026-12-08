@@ -245,6 +245,8 @@ private:
 	void kitRecCancel() ;
 	// trk2als: recortar la toma (pantalla completa): de dónde a dónde va al pad
 	bool kitTrim_ ;
+	bool takeSampler_ ;            // la toma es para el Sampler (no para un pad)
+	bool samplerTakeHere() ;       // la estrella aquí graba audio (Sampler, pestaña SAMPLER)
 	std::vector<short> kitTrimData_ ;
 	std::vector<int> kitTrimHits_ ;
 	int kitTrimS_, kitTrimE_ ;     // la región (muestras de la toma)

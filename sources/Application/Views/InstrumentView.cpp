@@ -501,7 +501,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	manualPending_=false ;
 	kitWfIndex_=-1 ; kitWfSize_=0 ;
 	kitRec_=false ; kitRecNote_=-1 ; kitRecPos_=0 ; kitHitsIndex_=-1 ; kitHitsSize_=0 ;
-	kitTrim_=false ; kitTrimS_=kitTrimE_=0 ; kitTrimSel_=0 ; kitTrimFrom_=0 ; kitTrimB_=false ; kitTrimRep_=0 ; kitTrimRepMask_=0 ;
+	kitTrim_=false ; takeSampler_=false ; kitTrimS_=kitTrimE_=0 ; kitTrimSel_=0 ; kitTrimFrom_=0 ; kitTrimB_=false ; kitTrimRep_=0 ; kitTrimRepMask_=0 ;
 	padHoldAt_=0 ; padPlus_=false ; kitLitShown_=0 ; padEdit_=false ; boxMode_=false ; curveFromDraw_=0 ; zoneEdit_=false ; zoneSel_=-1 ;
 	drawRep_=0 ; drawRepMask_=0 ;
 	waveEdit_=false ;
@@ -6717,8 +6717,17 @@ const std::vector<int> &InstrumentView::padHits(int note) {
 	return kitHits_ ;
 }
 
+// trk2als: en el Sampler (no sinte ni multicapa), en la pestaña SAMPLER (la
+// onda), la estrella graba audio; en las otras sigue grabando movimiento
+bool InstrumentView::samplerTakeHere() {
+	if (kitMode_ || !simplerView_ || !gridMode_ || sfMode_ || !current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	if (isSynth() || pageCount_<=0 || page_[1]>=pageCount_ || strcmp(pageName_[page_[1]],"SAMPLER")) return false ;
+	return Player::GetInstance()->AutoRecState()==0 ;   // (grabando movimiento: la estrella lo para)
+}
+
 bool InstrumentView::KitRecToggle() {
-	if (!kitMode_ || !current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	if (!current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	if (!kitRec_ && !kitTrim_ && !kitMode_ && !samplerTakeHere()) return false ;
 	if (kitRec_) { kitRecFinish() ; return true ; }
 	if (kitTrim_) kitTrimDiscard(0) ;   // otra vez: lo recortado se olvida
 	if (!AudioIO::InputOn()) {
@@ -6726,7 +6735,8 @@ bool InstrumentView::KitRecToggle() {
 		return true ;
 	}
 	kitRec_=true ;
-	kitRecNote_=padNote() ;
+	takeSampler_=!kitMode_ ;
+	kitRecNote_=kitMode_?padNote():-1 ;
 	kitRecPos_=AudioIO::InputWritePos()-2205 ;   // (50 ms antes: que no se pierda el ataque)
 	kitRecData_.clear() ;
 	kitRecData_.reserve(8*44100) ;
@@ -6880,7 +6890,8 @@ void InstrumentView::kitTrimMove(int dir,bool jump,int mult) {
 
 // A: la región al pad (su propio archivo, con fades cortitos para que no truene)
 bool InstrumentView::kitTrimCommit() {
-	if (!kitTrim_ || !current_ || current_->GetType()!=IT_SAMPLE || !kitMode_) { kitTrimDiscard(0) ; return false ; }
+	// (en el kit: un pad nuevo; en el Sampler: su sample)
+	if (!kitTrim_ || !current_ || current_->GetType()!=IT_SAMPLE || kitMode_==takeSampler_) { kitTrimDiscard(0) ; return false ; }
 	int n=kitTrimE_-kitTrimS_ ;
 	std::vector<short> out(kitTrimData_.begin()+kitTrimS_,kitTrimData_.begin()+kitTrimE_) ;
 	int fi=std::min(32,n/4), fo=std::min(220,n/4) ;
@@ -6906,6 +6917,22 @@ bool InstrumentView::kitTrimCommit() {
 	int idx=sp->LoadProjectSample(name) ;
 	if (idx<0) { View::SetNotification("no se pudo abrir la grabación") ; return false ; }
 	SampleInstrument *si=(SampleInstrument *)current_ ;
+	if (takeSampler_) {   // el Sampler: su sample es la grabación, entero (se deshace con SEL + L)
+		ParamSnap before=snapNow() ;
+		MixerService::GetInstance()->Lock() ;
+		si->AssignSample(idx) ;
+		si->FindVariable(SIP_S_START)->SetInt(0) ;
+		si->FindVariable(SIP_S_END)->SetInt(100) ;
+		MixerService::GetInstance()->Unlock() ;
+		ParamSnap now=snapNow() ;
+		if (!sameSnap(now,before)) pushParamSnap(before) ;
+		char m[48] ;
+		snprintf(m,sizeof(m),"al sampler: %.2f s",n/44100.0) ;
+		View::SetNotification(m) ;
+		Trace::Log("GRABAR","%s: %.2f s al sampler",name,n/44100.0) ;
+		isDirty_=true ;
+		return false ;
+	}
 	MixerService::GetInstance()->Lock() ;
 	padBusy_=true ;
 	si->SetPadSample(kitRecNote_,name) ;
@@ -6972,7 +6999,8 @@ void InstrumentView::drawKitTake() {
 	GUIColor red(255,90,90) ;
 	FillRect(0,32,640,448,bg) ;
 	char t[48] ;
-	snprintf(t,sizeof(t),"PAD %d",kitRecNote_-((SampleInstrument *)current_)->KitBase()+1) ;
+	if (takeSampler_) snprintf(t,sizeof(t),"SAMPLER") ;
+	else snprintf(t,sizeof(t),"PAD %d",kitRecNote_-((SampleInstrument *)current_)->KitBase()+1) ;
 	drawTopBar(TAB_INST,t) ;
 	const int X0=20, W=600, TOP=56, MID=196, HH=128 ;
 	const short *d=kitRec_?(kitRecData_.empty()?0:&kitRecData_[0]):(kitTrimData_.empty()?0:&kitTrimData_[0]) ;
@@ -7033,7 +7061,7 @@ void InstrumentView::drawKitTake() {
 	takeHint(x,384,"<>","mover") ;
 	takeHint(x,384,"B+<>","golpe") ;
 	x=X0 ;
-	takeHint(x,414,"A","al pad") ;
+	takeHint(x,414,"A",takeSampler_?"al sampler":"al pad") ;
 	takeHint(x,414,"B","descartar") ;
 	takeHint(x,414,"START","oír") ;
 	x=X0 ;
