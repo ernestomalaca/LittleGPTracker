@@ -44,11 +44,27 @@ static void audioRealtime(const char *who, int prio) {
 // cargado (MCL_CURRENT): lo que se cargue después (samples) es memoria normal,
 // que sin swap nunca sale. Necesita permiso (el lanzador lo pide con prlimit);
 // sin él, todo sigue como antes. config.xml: <MEMLOCK value="NO"/> lo apaga
+// trk2als (8 dic): con MCL_CURRENT a secas, mlockall tocaba TODA la memoria
+// ya pedida (samples del proyecto, búferes reservados) para meterla en la
+// RAM: con VILLERA el audio tardó 19 s en arrancar. Con MCL_ONFAULT solo se
+// fija lo que ya está en la RAM (y lo demás al usarse), sin tocar nada. Una
+// sola vez: al abrir otro proyecto no hace falta repetirlo
+#ifndef MCL_ONFAULT
+#define MCL_ONFAULT 4
+#endif
 static void lockMemory() {
 #if defined(__linux__)
+    static bool done = false;
+    if (done) return;
+    done = true;
     const char *cfg = Config::GetInstance()->GetValue("MEMLOCK");
     if (cfg && !strcmp(cfg, "NO")) return;
-    if (mlockall(MCL_CURRENT) == 0) Trace::Log("AUDIO", "memoria fijada (el audio no espera a la tarjeta)");
+    unsigned long t0 = SDL_GetTicks();
+    int r = mlockall(MCL_CURRENT | MCL_ONFAULT);
+    bool onfault = r == 0;
+    if (r != 0 && errno == EINVAL) r = mlockall(MCL_CURRENT);   // (kernel viejo)
+    if (r == 0) Trace::Log("AUDIO", "memoria fijada%s en %lu ms (el audio no espera a la tarjeta)",
+                           onfault ? " (al usarse)" : "", (unsigned long)(SDL_GetTicks() - t0));
     else Trace::Log("AUDIO", "memoria sin fijar (error %d)", errno);
 #endif
 }
