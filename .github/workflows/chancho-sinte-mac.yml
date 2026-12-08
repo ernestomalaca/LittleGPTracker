@@ -18,9 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configurar
-        run: cmake -S plugin -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+        run: cmake -S plugin -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
       - name: Compilar
-        run: cmake --build build --config Release --target ChanchoSinte_AU ChanchoSinte_VST3 -- -quiet
+        run: cmake --build build --target ChanchoSinte_AU ChanchoSinte_VST3 -j 4 -- -k   # (-k: todos los errores de una vez)
       - name: Empaquetar
         run: |
           mkdir -p salida

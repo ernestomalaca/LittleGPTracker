@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
+#include <unistd.h>   // trk2als: (usleep, también fuera de Linux)
 
 #define PRESET_DIR "root:presets"
 #define PRESET_FILE "preset.xml"
