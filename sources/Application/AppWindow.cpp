@@ -198,6 +198,7 @@ void AppWindow::AudioTick() {
         }
         lastB = b;
     }
+    if (w->_viewData) SongView::WarpPending(w->_viewData->project_);
     if (w->_songView && SongView::AudioRecState()) {   // trk2als: grabando audio en la Session
         const char *m = 0;
         bool fin = w->_songView->AudioRecTick(m);

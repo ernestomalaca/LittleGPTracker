@@ -122,6 +122,7 @@ class SongView : public View, public LaunchHost, public SurfaceHost {
     // trk2als: grabar audio en un slot vacío de una pista de audio (la estrella).
     // Cada vuelta (timer de 50 ms): copia lo que entró; true = terminó ahora
     bool AudioRecTick(const char *&msg);
+    static void WarpPending(Project *project);   // (cada 50 ms) los grabados, a complex cuando no se nota
     // 0 nada, 1 esperando (precuenta o el compás), 2 grabando; la celda; frac 0..1000
     static int AudioRecState(int *ch = 0, int *row = 0, int *frac = 0);
     int pickClip_, pickCell_;
@@ -311,6 +312,7 @@ private:
     bool sesNowValid_;
     std::vector<SesSnap> sesUndo_, sesRedo_;
     bool surfCursorHidden_ = false;   // trk2als: el Mikro navega sin mostrar el cursor; la cruceta lo regresa
+    static std::vector<int> warpPending_;
 };
 
 #endif

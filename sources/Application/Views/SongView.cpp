@@ -464,6 +464,61 @@ const char *SongView::audioRecStart(int ch, int row) {
     return msg;
 }
 
+std::vector<int> SongView::warpPending_;
+
+// trk2als: lo grabado no se estira: se queda tal cual (re-pitch a su mismo
+// tempo suena igual) con el bpm guardado. Si el warp por defecto es complex,
+// pasa a complex recién cuando hace falta: cambió el tempo del proyecto o se
+// transpuso el clip. Al abrir un proyecto, sus grabaciones que siguen así
+// también quedan pendientes
+static bool warpWanted() {
+    static int want = -1;
+    if (want < 0) {
+        const char *v = Config::GetInstance()->GetValue("DEFAULTWARP");
+        want = (v && (!strcasecmp(v, "off") || !strcasecmp(v, "re-pitch") || !strcasecmp(v, "repitch"))) ? 0 : 1;
+    }
+    return want == 1;
+}
+
+void SongView::WarpPending(Project *project) {
+    if (!project || !warpWanted()) return;
+    static Project *seen = 0;
+    if (project != seen) {   // un proyecto abierto: sus grabaciones sin estirar
+        seen = project;
+        warpPending_.clear();
+        SamplePool *sp = SamplePool::GetInstance();
+        for (int i = 0; i < MAX_INSTRUMENT_COUNT; i++) {
+            I_Instrument *in = project->GetInstrumentBank()->GetInstrument(i);
+            if (!in || in->GetType() != IT_SAMPLE) continue;
+            SampleInstrument *si = (SampleInstrument *)in;
+            int idx = si->GetSampleIndex();
+            if (idx < 0 || idx >= sp->GetNameListSize() || si->FindVariable(SIP_WARP)->GetInt() != 0) continue;
+            int k, bpm;
+            if (sscanf(sp->GetNameList()[idx], "grab%d_%dbpm.wav", &k, &bpm) == 2 &&
+                si->FindVariable(SIP_LOOPBPM)->GetInt() == bpm)
+                warpPending_.push_back(i);
+        }
+    }
+    if (warpPending_.empty()) return;
+    int tempo = project->GetTempo();
+    for (size_t k = 0; k < warpPending_.size();) {
+        int clip = warpPending_[k];
+        if (arec.state != 0 && clip == arec.clip) { k++; continue; }   // (todavía grabando)
+        I_Instrument *in = project->GetInstrumentBank()->GetInstrument(clip);
+        if (!in || in->GetType() != IT_SAMPLE) { warpPending_.erase(warpPending_.begin() + k); continue; }
+        SampleInstrument *si = (SampleInstrument *)in;
+        if (si->FindVariable(SIP_WARP)->GetInt() != 0) { warpPending_.erase(warpPending_.begin() + k); continue; }
+        bool otherTempo = si->FindVariable(SIP_LOOPBPM)->GetInt() != tempo;
+        bool transposed = si->FindVariable(SIP_TRANSPOSE)->GetInt() != 0 || si->FindVariable(SIP_A_DET)->GetInt() != 0;
+        if (!otherTempo && !transposed) { k++; continue; }
+        MixerService::GetInstance()->Lock();
+        si->FindVariable(SIP_WARP)->SetInt(1);
+        MixerService::GetInstance()->Unlock();
+        Trace::Log("GRABAR", "clip %02X a complex (%s)", clip, otherTempo ? "otro tempo" : "transpuesto");
+        warpPending_.erase(warpPending_.begin() + k);
+    }
+}
+
 void SongView::audioRecCancel() {
     Song *song = viewData_->song_;
     unsigned char &cell = song->data_[arec.ch + SONG_CHANNEL_COUNT * arec.row];
@@ -579,16 +634,12 @@ bool SongView::AudioRecTick(const char *&msg) {
     std::string dir = Path("samples:").GetPath();
     while (!dir.empty() && dir[dir.size() - 1] == '/') dir.erase(dir.size() - 1);
     bool ok = AudioIO::WriteWav(dir + "/" + arec.name, buf, arec.total);
-    // ya con todo grabado: el warp por defecto (si es complex, para que no
-    // cambie de tono con el tempo). Se graba en re-pitch porque mientras entra
-    // el audio no se puede estirar; el clip que ya suena cambia al dar la vuelta
+    // ya con todo grabado: si el warp por defecto es complex, el clip pasa a
+    // complex después (ver WarpPending): a este tempo suena igual en re-pitch,
+    // y cambiarlo sonando corta el audio un momento
     {
         SampleInstrument *si = (SampleInstrument *)viewData_->project_->GetInstrumentBank()->GetInstrument(arec.clip);
-        if (si && si->DefaultWarp(0) == SW_COMPLEX) {
-            MixerService::GetInstance()->Lock();
-            si->FindVariable(SIP_WARP)->SetInt(1);
-            MixerService::GetInstance()->Unlock();
-        }
+        if (si && warpWanted()) warpPending_.push_back(arec.clip);
     }
     Trace::Log("GRABAR", "audio: %s, %d compases%s", arec.name.c_str(), arec.bars, ok ? "" : " (no se pudo guardar)");
     snprintf(out, sizeof(out), ok ? "Grabado: %d compas%s" : "Grabado (no se pudo guardar el archivo)", arec.bars, arec.bars == 1 ? "" : "es");
