@@ -8,6 +8,7 @@
 // toca: las notas llegan de fuera (el clip de Live) y el audio sale en float.
 
 #include <string>
+#include <vector>
 
 class SampleInstrument ;
 class PlayerChannel ;
@@ -29,6 +30,11 @@ public:
 	// presets: "Sintes/Cumbia sounds/El espanto" (dentro de root/presets)
 	bool LoadPreset(const std::string &name) ;
 	bool SavePreset(const std::string &name) ;
+	// los presets de sinte que hay (con su carpeta: "Sintes/DX/Bajos/Bajo 1")
+	static std::vector<std::string> SynthPresets() ;
+	// todo el sonido como texto (para guardarlo en el set de Live) y de vuelta
+	std::string State() ;
+	void SetState(const std::string &s) ;
 
 	void SetTempo(double bpm) ;
 	void SetSongBeats(double beats) ;   // dónde va la canción (los LFO a tempo)

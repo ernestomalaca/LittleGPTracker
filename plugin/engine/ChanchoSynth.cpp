@@ -106,6 +106,52 @@ bool ChanchoSynth::SavePreset(const std::string &name) {
 	return instr_ && InstrumentPresets::Save(instr_, name) ;
 }
 
+static void listInto(const std::string &folder, std::vector<std::string> &out) {
+	std::vector<std::string> folders, presets ;
+	InstrumentPresets::ListFolder(folder, folders, presets) ;
+	for (size_t i = 0; i < presets.size(); i++) {
+		std::string n = folder.empty() ? presets[i] : folder + "/" + presets[i] ;
+		if (InstrumentPresets::KindOf(n) == InstrumentPresets::PK_SYNTH) out.push_back(n) ;
+	}
+	for (size_t i = 0; i < folders.size(); i++)
+		listInto(folder.empty() ? folders[i] : folder + "/" + folders[i], out) ;
+}
+
+std::vector<std::string> ChanchoSynth::SynthPresets() {
+	std::vector<std::string> out ;
+	listInto("", out) ;
+	return out ;
+}
+
+// "nombre=valor" por renglón (lo mismo que guarda un preset)
+std::string ChanchoSynth::State() {
+	std::string out ;
+	if (!instr_) return out ;
+	InstrumentPresets::Snapshot snap ;
+	InstrumentPresets::Capture(instr_, snap) ;
+	for (size_t i = 0; i < snap.params.size(); i++)
+		out += snap.params[i].first + "=" + snap.params[i].second + "\n" ;
+	return out ;
+}
+
+void ChanchoSynth::SetState(const std::string &s) {
+	if (!instr_) return ;
+	InstrumentPresets::Snapshot snap ;
+	size_t pos = 0 ;
+	while (pos < s.size()) {
+		size_t end = s.find('\n', pos) ;
+		if (end == std::string::npos) end = s.size() ;
+		std::string line = s.substr(pos, end - pos) ;
+		pos = end + 1 ;
+		size_t eq = line.find('=') ;
+		if (eq != std::string::npos) snap.params.push_back(std::make_pair(line.substr(0, eq), line.substr(eq + 1))) ;
+	}
+	AllNotesOff() ;
+	channel_->KillInstrument() ;
+	started_ = false ;
+	InstrumentPresets::Restore(instr_, snap) ;
+}
+
 void ChanchoSynth::SetTempo(double bpm) {
 	if (bpm < 20) bpm = 20 ;
 	if (bpm > 999) bpm = 999 ;

@@ -1,0 +1,87 @@
+# trk2als: Chancho Sinte, el sinte de Chancho 6 como plugin (AU / VST3)
+# para Ableton Live. Es el mismo código de la consola (ver engine/).
+#   cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release
+
+cmake_minimum_required(VERSION 3.22)
+project(ChanchoSinte VERSION 0.1.0)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "")
+
+include(FetchContent)
+FetchContent_Declare(juce
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.4
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(juce)
+
+set(FORMATS VST3)
+if(APPLE)
+    list(APPEND FORMATS AU)
+endif()
+
+juce_add_plugin(ChanchoSinte
+    COMPANY_NAME "Malaca Music Lab"
+    BUNDLE_ID com.malacamusiclab.chanchosinte
+    PLUGIN_MANUFACTURER_CODE Mala
+    PLUGIN_CODE ChS1
+    PRODUCT_NAME "Chancho Sinte"
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
+    VST3_CATEGORIES Instrument Synth
+    FORMATS ${FORMATS})
+
+juce_add_binary_data(ChanchoSinteDatos SOURCES presets.zip)
+
+# --- el motor: las mismas fuentes que la consola (engine/fuentes.txt)
+file(STRINGS engine/fuentes.txt CHANCHO_FUENTES)
+set(MOTOR
+    ${CHANCHO_FUENTES}
+    engine/ChanchoSynth.cpp
+    engine/Shim.cpp
+    compat/SDL2/SDL_compat.cpp)
+
+target_sources(ChanchoSinte PRIVATE src/Procesador.cpp ${MOTOR})
+
+target_include_directories(ChanchoSinte PRIVATE
+    compat
+    ../sources)
+
+target_compile_definitions(ChanchoSinte PRIVATE
+    _64BIT CPP_MEMORY SDL2
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+# (como en projects/Makefile: Mutable, Open303 y el warp con sus banderas)
+set(MUT ${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/mutable)
+set(SIG ${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/signalsmith)
+foreach(f ${CHANCHO_FUENTES})
+    if(f MATCHES "Externals/mutable/")
+        set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-DTEST;-include;cstdio;-include;cmath;-I${MUT};-w")
+    elseif(f MATCHES "open303")
+        set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/open303/DSPCode;-w")
+    else()
+        set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-w")
+    endif()
+endforeach()
+set_source_files_properties(../sources/Application/Instruments/PlaitsVoice.cpp ../sources/Application/Mixer/SendFx.cpp
+    PROPERTIES COMPILE_OPTIONS "-DTEST;-include;cstdio;-include;cmath;-I${MUT};-w")
+set_source_files_properties(../sources/Application/Instruments/AcidVoice.cpp
+    PROPERTIES COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/../sources/Externals/open303/DSPCode;-w")
+set_source_files_properties(../sources/Application/Instruments/WarpStretch.cpp
+    PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math;-I${SIG}/signalsmith-stretch/include;-I${SIG}/signalsmith-linear/include;-w")
+
+target_link_libraries(ChanchoSinte
+    PRIVATE
+        ChanchoSinteDatos
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags)

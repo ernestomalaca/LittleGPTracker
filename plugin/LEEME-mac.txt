@@ -1,0 +1,25 @@
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.1)
+
+INSTALAR
+1. Copia "Chancho Sinte.component" a:
+   Macintosh HD / Usuarios / (tú) / Librería / Audio / Plug-Ins / Components
+2. Copia "Chancho Sinte.vst3" a:
+   Macintosh HD / Usuarios / (tú) / Librería / Audio / Plug-Ins / VST3
+   (Librería está escondida: en el Finder, menú Ir > Ir a la carpeta…
+    y escribe ~/Library/Audio/Plug-Ins)
+3. La primera vez, la Mac no lo deja abrir porque no está firmado. En la
+   Terminal:
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Chancho Sinte.component"
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Chancho Sinte.vst3"
+4. En Live: Preferencias > Plug-Ins > Reescanear.
+
+USAR
+- Ponlo en una pista MIDI. El parámetro "Preset" elige el sonido.
+- Los presets están en Documentos / Chancho / presets (los mismos que la
+  consola). La primera vez el plugin pone ahí los presets de sinte.
+- Suena igual que en la consola. A 44.1 kHz es idéntico, muestra por
+  muestra; a 48 kHz pasa por un convertidor de muy buena calidad.
+
+TODAVÍA NO
+- La ventana con las pantallas de Chancho, los parámetros para Live,
+  enviar y traer presets de la consola por la red.

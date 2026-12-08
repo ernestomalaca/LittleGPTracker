@@ -256,12 +256,16 @@ bool InstrumentPresets::Load(SampleInstrument *instr, const std::string &name) {
 
 	// primero el sample: si el proyecto no lo tiene, se copia desde el preset
 	std::string sample, zones ;
+	bool synth = false ;
 	for (TiXmlElement *p = data->FirstChildElement("PARAM"); p; p = p->NextSiblingElement("PARAM")) {
 		const char *n = p->Attribute("NAME") ;
 		const char *v = p->Attribute("VALUE") ;
 		if (n && v && !strcmp(n, "sample")) sample = v ;
 		if (n && v && !strcmp(n, "s zones")) zones = v ;
+		if (n && v && !strcmp(n, "s mode") && !strcmp(v, "sinte")) synth = true ;
 	}
+	// trk2als: un sinte no lee su sample (si el preset trae uno, es de antes): no hace falta
+	if (synth && zones.empty()) sample = "" ;
 	SamplePool *pool = SamplePool::GetInstance() ;
 	// trk2als: cada .wav del preset se usa desde su carpeta (sin copiarlo al
 	// proyecto); si en el proyecto otro sample se llama igual, entra con

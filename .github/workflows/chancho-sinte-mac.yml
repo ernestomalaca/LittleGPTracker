@@ -1,0 +1,34 @@
+# trk2als: Chancho Sinte (plugin AU / VST3 para Live) en Mac: universal (M1 e Intel)
+name: Chancho Sinte (Mac)
+
+on:
+  push:
+    branches: [efectos-sinte]
+    paths:
+      - 'plugin/**'
+      - 'sources/Application/Instruments/**'
+      - 'sources/Application/Player/PlayerChannel.*'
+      - 'sources/Application/Player/SyncMaster.*'
+      - '.github/workflows/chancho-sinte-mac.yml'
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar
+        run: cmake -S plugin -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Compilar
+        run: cmake --build build --config Release --target ChanchoSinte_AU ChanchoSinte_VST3 -- -quiet
+      - name: Empaquetar
+        run: |
+          mkdir -p salida
+          cp -R "build/ChanchoSinte_artefacts/Release/AU/Chancho Sinte.component" salida/
+          cp -R "build/ChanchoSinte_artefacts/Release/VST3/Chancho Sinte.vst3" salida/
+          cp plugin/LEEME-mac.txt salida/
+          cd salida && ditto -c -k --sequesterRsrc --keepParent . ../Chancho-Sinte-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chancho-Sinte-mac
+          path: Chancho-Sinte-mac.zip
