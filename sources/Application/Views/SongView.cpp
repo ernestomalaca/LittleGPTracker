@@ -422,13 +422,16 @@ const char *SongView::audioRecStart(int ch, int row) {
     I_Instrument *instr = project->GetInstrumentBank()->GetInstrument(clip);
     if (!instr || instr->GetType() != IT_SAMPLE) return "No quedan clips libres";
     SampleInstrument *si = (SampleInstrument *)instr;
-    MixerService::GetInstance()->Lock();
+    // el clip está libre (ninguna celda lo toca): se prepara sin el candado del
+    // mezclador (tardaba ~15 ms y el audio se quedaba sin bloques); con el
+    // candado, solo ponerlo en su celda
     si->Purge();
     si->AssignSample(idx);
     si->FindVariable(SIP_LOOPBPM)->SetInt(tempo);
     si->FindVariable(SIP_CLIP)->SetInt(1);
     si->InitAudioClip();
     si->FindVariable(SIP_WARP)->SetInt(0);   // (grabado a este tempo: tal cual)
+    MixerService::GetInstance()->Lock();
     cell = clip;
     MixerService::GetInstance()->Unlock();
     lastClip_ = clip;
