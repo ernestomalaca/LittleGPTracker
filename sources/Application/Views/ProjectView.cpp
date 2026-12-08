@@ -792,6 +792,7 @@ void ProjectView::buildMenu() {
     add(3, "Latencia", latVar_, MK_VAR, 0, 2, 1, 1);
     add(3, "Entrada", 0, MK_AUDIOIN, 0, 1, 1, 1);   // trk2als: de dónde se graba (todos los proyectos)
     add(3, "Ganancia", 0, MK_AUDIOGAIN, -24, 24, 1, 6);   // trk2als: de la entrada (dB)
+    add(3, "Limitador", 0, MK_LIMITER, 0, 1, 1, 1);   // trk2als: lo que rebasa, redondeado
     add(3, "Salida", 0, MK_AUDIOOUT, 0, 1, 1, 1);   // trk2als: por dónde suena
     add(3, "Monitoreo", 0, MK_MONITOR, 0, 1, 1, 1);   // trk2als: la entrada se oye en la pista de audio armada
     add(4, "Ableton Link", p->FindVariable(VAR_LINK), MK_VAR, 0, 2, 1, 1);
@@ -845,6 +846,7 @@ std::string ProjectView::menuValue(const MItem &it) {
         return m == AudioIO::MON_NO ? "no" : m == AudioIO::MON_ALWAYS ? "entrada" : "pista armada";
     }
     if (it.kind == MK_AUDIOGAIN) { snprintf(b, sizeof(b), "%+d dB", AudioIO::InputGain()); return b; }
+    if (it.kind == MK_LIMITER) return AudioIO::Limiter() ? "sí" : "no";
     if (it.kind == MK_CTRL) {
         int n = MidiMap::Count();
         if (!n) return "sin asignar";
@@ -920,6 +922,11 @@ void ProjectView::menuChange(MItem &it, int delta) {
     }
     if (it.kind == MK_AUDIOGAIN) {
         AudioIO::SetInputGain(AudioIO::InputGain() + delta);
+        isDirty_ = true;
+        return;
+    }
+    if (it.kind == MK_LIMITER) {
+        AudioIO::SetLimiter(!AudioIO::Limiter());
         isDirty_ = true;
         return;
     }
@@ -1061,7 +1068,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         else if (mask == EPBM_A) {
             if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
             else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
-            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN || it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT || it.kind == MK_MONITOR) menuChange(it, 1);
+            else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN || it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT || it.kind == MK_MONITOR || it.kind == MK_LIMITER) menuChange(it, 1);
         }
         return true;
     }

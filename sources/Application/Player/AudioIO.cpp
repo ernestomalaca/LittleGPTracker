@@ -179,7 +179,8 @@ static void consoleMic(int card, bool on) {
 
 // ------------------------------------------------------------------ entrada
 
-static volatile float gainLin_ = 1.0f ;   // la digital (con el micro de la consola: 1, la hace el chip)
+static volatile float gainLin_ = 1.0f ;
+static volatile bool limOn_ = true ;   // el limitador suave (config LIMITER: YES / NO)   // la digital (con el micro de la consola: 1, la hace el chip)
 static volatile int micCard_ = -1 ;       // el micro de la consola abierto (su tarjeta)
 static int gainDb_ = 0 ;
 static bool gainLoaded_ = false ;
@@ -427,7 +428,16 @@ static void *capThread(void *) {
 		for (int i = 0; i < n; i++) {
 			int v = mode == 1 ? buf[2 * i] : mode == 2 ? buf[2 * i + 1] : (buf[2 * i] + buf[2 * i + 1]) / 2 ;
 			if (gl != 1.0f) {
-				v = (int)(v * gl) ;
+				float x = v * gl ;
+				// el limitador suave: lo que rebasa el umbral se redondea hacia
+				// el máximo (no se recorta); lo de abajo pasa intacto
+				const float T = 24576.0f, R = 32767.0f - T ;
+				if (limOn_ && (x > T || x < -T)) {
+					float a = x < 0 ? -x : x ;
+					a = T + R * tanhf((a - T) / R) ;
+					x = x < 0 ? -a : a ;
+				}
+				v = (int)x ;
 				if (v > 32767) v = 32767 ;
 				if (v < -32768) v = -32768 ;
 			}
@@ -448,6 +458,7 @@ static void loadConfig() {
 	inWant_ = (v && strcasecmp(v, "NO")) ? v : "" ;
 	pthread_mutex_unlock(&lk_) ;
 	loadGain(inWant_) ;   // (antes de abrirla: que entre ya con la suya)
+	Limiter() ;   // (lee si va prendido)
 	pthread_mutex_lock(&lk_) ;
 	inGen_++ ;
 	pthread_mutex_unlock(&lk_) ;
@@ -525,6 +536,21 @@ void SetMonitorMode(int m) {
 }
 
 bool MonitorAllowed() { return MonitorMode() != MON_NO ; }
+
+static int limLoaded_ = -1 ;
+bool Limiter() {
+	if (limLoaded_ < 0) {
+		const char *v = Config::GetInstance()->GetValue("LIMITER") ;
+		limOn_ = !(v && !strcasecmp(v, "NO")) ;
+		limLoaded_ = 1 ;
+	}
+	return limOn_ ;
+}
+void SetLimiter(bool on) {
+	limOn_ = on ;
+	limLoaded_ = 1 ;
+	Config::GetInstance()->SetPersistent("LIMITER", on ? "YES" : "NO") ;
+}
 
 bool InputIsConsoleMic() { return inOn_ && micCard_ >= 0 ; }
 
@@ -790,6 +816,8 @@ bool WriteWav(const std::string &, const short *, int) { return false ; }
 int MonitorMode() { return 0 ; }
 void SetMonitorMode(int) {}
 bool MonitorAllowed() { return false ; }
+bool Limiter() { return true ; }
+void SetLimiter(bool) {}
 bool InputIsConsoleMic() { return false ; }
 bool Headphones() { return true ; }
 void SetMonitor(bool) {}

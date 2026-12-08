@@ -63,7 +63,7 @@ private:
   // trk2als: el Proyecto como las Settings de Live: secciones a la izquierda,
   // sus ajustes a la derecha, todo con letra grande
   struct MItem { const char *label; Variable *v; int kind, min, max, small, big, action; };
-  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS, MK_CTRL, MK_CLOCK, MK_MIDIIN, MK_LPSCREEN, MK_AUDIOIN, MK_AUDIOOUT, MK_MONITOR, MK_AUDIOGAIN };
+  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS, MK_CTRL, MK_CLOCK, MK_MIDIIN, MK_LPSCREEN, MK_AUDIOIN, MK_AUDIOOUT, MK_MONITOR, MK_AUDIOGAIN, MK_LIMITER };
   enum { MSECS = 10, MITEMS = 8 };
   MItem mItem_[MSECS][MITEMS];
   int mCount_[MSECS];

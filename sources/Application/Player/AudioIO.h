@@ -41,6 +41,10 @@ float MeterLevel() ;
 // de la consola mueve el chip (ADC PGA); con lo demás, digital
 int InputGain() ;
 void SetInputGain(int db) ;
+// el limitador suave de la entrada (config LIMITER): con ganancia digital, lo
+// que rebasa el umbral (-2.5 dB) se redondea en vez de recortarse
+bool Limiter() ;
+void SetLimiter(bool on) ;
 // lo grabado, para quien lo quiera (mono, 44100): la posición de escritura
 // avanza sin parar; lo de atrás se puede leer hasta RING muestras
 enum { RING = 1 << 18 } ;            // ~6 s
