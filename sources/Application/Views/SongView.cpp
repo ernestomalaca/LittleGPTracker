@@ -2710,7 +2710,7 @@ void SongView::ApplyTrackType(int channel, int code, bool) {
         headerMode_ = false;
         clampTrackCursor();
         isDirty_ = true;
-        View::SetNotification("* graba  SEL+> loops");
+        View::SetNotification("* graba  A+<> loops");
         return;
     }
     headerMode_ = false;   // trk2als: de la cabecera a los clips (si quedan pistas)
