@@ -12,9 +12,15 @@ on:
       - '.github/workflows/chancho-sinte-mac.yml'
   workflow_dispatch:
 
+# (un empuje nuevo cancela la compilación anterior que siga en la fila)
+concurrency:
+  group: chancho-sinte-mac
+  cancel-in-progress: true
+
 jobs:
   mac:
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Configurar
