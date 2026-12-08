@@ -7,11 +7,15 @@
 #   1  ESC arriba   2  PISTA <   3  PISTA >   4  DESHACER   UP    ESCENA
 #   A  ESC abajo    B  LANZAR    C  GRABAR    D  BORRAR     DOWN  PLAY
 #
+# El pedal de expresión 1 sale como CC 1 (canal 16): el envío 1 de la pista.
+# Se calibra solo: hay que llevarlo de punta a punta una vez.
+#
 # Para volver al programa original: prender con el pedal 2 pisado.
 
 import time
 import board
 import digitalio
+import analogio
 import displayio
 import terminalio
 import busio
@@ -117,6 +121,38 @@ for p in PINS:
 down = [False] * 10    # el estado firme
 cand = [False] * 10    # lo que se está leyendo
 since = [0.0] * 10
+
+# --- pedal de expresión 1 ---
+try:
+    exp = analogio.AnalogIn(board.GP27)
+except Exception:
+    exp = None
+exp_lo = exp_hi = None   # lo menos y lo más que se ha leído
+exp_f = None             # la lectura suavizada
+exp_sent = -1
+EXP_RANGO = 12000        # (hasta que se mueva al menos esto, no manda nada)
+
+
+def read_exp():
+    global exp_lo, exp_hi, exp_f, exp_sent
+    if exp is None:
+        return
+    r = exp.value
+    exp_f = r if exp_f is None else exp_f + (r - exp_f) * 0.3
+    if exp_lo is None:
+        exp_lo = exp_hi = exp_f
+    exp_lo = min(exp_lo, exp_f)
+    exp_hi = max(exp_hi, exp_f)
+    span = exp_hi - exp_lo
+    if span < EXP_RANGO:
+        return
+    v = int((exp_f - exp_lo) * 127 / span + 0.5)
+    v = 0 if v < 0 else 127 if v > 127 else v
+    # (de 2 en 2, salvo en las puntas: sin temblor)
+    if v != exp_sent and (abs(v - exp_sent) >= 2 or v in (0, 127)):
+        exp_sent = v
+        mout.write(bytes((0xB0 | CH, 1, v)))
+
 
 mout = usb_midi.ports[1]
 min_ = usb_midi.ports[0]
@@ -261,6 +297,7 @@ while True:
                 mout.write(bytes((0x80 | CH, k, 0)))
             last_draw = 0
     read_midi()
+    read_exp()
     if now - last_draw >= 0.05:
         last_draw = now
         draw(now)

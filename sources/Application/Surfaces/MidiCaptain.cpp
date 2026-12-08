@@ -10,6 +10,7 @@
 #include "Application/Player/MidiOut.h"
 #include "Application/Model/Song.h"
 #include "Application/Model/Project.h"
+#include "Application/Model/Mixer.h"
 #include "System/System/System.h"
 #include "System/Console/Trace.h"
 #include <stdio.h>
@@ -30,11 +31,27 @@ bool MidiCaptain::Matches(const char *usbId, const char *cardId) {
 	return strcasestr(cardId, "captain") || strcasestr(cardId, "circuitpy") || !strcasecmp(cardId, "Pico") ;
 }
 
+static int curTrack(ViewData *vd) { return vd->songX_ ; }
+static int curRow(ViewData *vd) { return vd->songY_ + vd->songOffset_ ; }
+
 static unsigned long nowMs() { return System::GetInstance()->GetClock() ; }
 
 bool MidiCaptain::Event(SurfaceHost &h, unsigned char status, unsigned char d1, unsigned char d2) {
-	if ((status & 0x0F) != 15 || d1 > 9) return false ;
+	if ((status & 0x0F) != 15) return false ;
 	unsigned char t = status & 0xF0 ;
+	if (t == 0xB0 && d1 == 1) {   // el pedal de expresión 1: el envío 1 de la pista
+		ViewData *vd = h.SurfData() ;
+		int c = curTrack(vd) ;
+		if (!vd->project_->TrackExists(c)) return false ;
+		int v = (d2 * 100 + 63) / 127 ;
+		Mixer::GetInstance()->SetSend(Mixer::SEND_ECO, c, v) ;
+		char b[40] ;
+		snprintf(b, sizeof(b), "envío 1: %d%%", v) ;
+		h.SurfSay(b) ;
+		h.SurfDirty() ;
+		return true ;
+	}
+	if (d1 > 9) return false ;
 	if (t == 0x90 && d2 > 0) {
 		down_[d1] = nowMs() ? nowMs() : 1 ;
 		held_[d1] = false ;
@@ -51,8 +68,6 @@ bool MidiCaptain::Event(SurfaceHost &h, unsigned char status, unsigned char d1, 
 	return false ;
 }
 
-static int curTrack(ViewData *vd) { return vd->songX_ ; }
-static int curRow(ViewData *vd) { return vd->songY_ + vd->songOffset_ ; }
 
 void MidiCaptain::moveTrack(SurfaceHost &h, int d) {
 	ViewData *vd = h.SurfData() ;

@@ -12,7 +12,8 @@
 //
 // Lanzar: la celda del cursor (vacía: detiene la pista), al pisar. UP: la
 // escena donde estás. Borrar: sostenido (un toque no hace nada). Cambiar de
-// pista la arma.
+// pista la arma. El pedal de expresión 1 (CC 1) mueve el envío 1 de la
+// pista donde estás.
 
 #include "ControlSurface.h"
 #include <string>
