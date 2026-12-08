@@ -1090,11 +1090,14 @@ void SampleInstrument::SetPadSample(int note,const std::string &wav) {
 		out+=buf ;
 		out+=pads[i].second ;
 	}
-	SetZones(out) ;
-	if (!pads.empty()) {   // el 'sample' del instrumento: el del primer pad (para la lista)
+	// el 'sample' del instrumento: el del primer pad (para la lista). Antes de
+	// las zonas: si no, quedaba el que dejó el navegador (el del pad nuevo), las
+	// zonas no lo reconocían y el kit se veía como un Sampler
+	if (!pads.empty()) {
 		int idx=SamplePool::GetInstance()->IndexOf(pads[0].second.c_str()) ;
 		if (idx>=0) FindVariable(SIP_SAMPLE)->SetInt(idx) ;
 	}
+	SetZones(out) ;
 }
 
 void SampleInstrument::Stop(int channel) {
