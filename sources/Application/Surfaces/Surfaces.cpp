@@ -1,15 +1,20 @@
 #include "ControlSurface.h"
 #include "LaunchpadMK2.h"
 #include "MaschineMikroMK3.h"
+#include "MidiCaptain.h"
 #include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
 
 // trk2als: las superficies que Chancho conoce. Para agregar una: su clase y
 // una línea aquí
 static LaunchpadMK2 launchpadMK2 ;
 static MaschineMikroMK3 maschineMikroMK3 ;
+static MidiCaptain midiCaptain ;
 static ControlSurface *all[] = {
 	&launchpadMK2,
 	&maschineMikroMK3,
+	&midiCaptain,
 	NULL
 } ;
 
@@ -21,7 +26,12 @@ ControlSurface *Surfaces::Find(const char *usbId, const char *cardId) {
 	return NULL ;
 }
 
-ControlSurface *Surfaces::First() { return all[0] ; }
+ControlSurface *Surfaces::First() {
+	// (pruebas: TRK_LP_NAME="MIDI Captain" elige otra que el Launchpad)
+	const char *n = getenv("TRK_LP_NAME") ;
+	if (n) for (int i = 0; all[i]; i++) if (!strcmp(all[i]->Name(), n)) return all[i] ;
+	return all[0] ;
+}
 ControlSurface *Surfaces::Active() { return active ; }
 void Surfaces::SetActive(ControlSurface *s) { active = s ; }
 
