@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.1)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.2)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:
@@ -14,12 +14,23 @@ INSTALAR
 4. En Live: Preferencias > Plug-Ins > Reescanear.
 
 USAR
-- Ponlo en una pista MIDI. El parámetro "Preset" elige el sonido.
-- Los presets están en Documentos / Chancho / presets (los mismos que la
-  consola). La primera vez el plugin pone ahí los presets de sinte.
-- Suena igual que en la consola. A 44.1 kHz es idéntico, muestra por
-  muestra; a 48 kHz pasa por un convertidor de muy buena calidad.
+- Ponlo en una pista MIDI. Cada Chancho Sinte es una pista de Chancho.
+- La ventana muestra las 7 pantallas del sinte, en el orden de la flecha
+  abajo, y en el octavo lugar el preset.
+
+TECLAS (con la ventana enfocada; haz clic en ella)
+  flechas = cruceta      Z = A      X = B
+  Shift = Select         Enter = Start
+  A / S = L / R          D / F = X / Y
+  Clic en una pantalla = ir a esa pantalla.
+
+EL PRESET (octavo lugar)
+- < y > pasan de sonido. Clic en la lista = menú por carpetas.
+- GUARDAR: lo guarda en Documentos / Chancho / presets / Sintes / Mis sonidos.
+- CONSOLA: escribe la dirección de Chancho (sale en Proyecto; prende el
+  botón WEB). Normalmente es chancho.local. El punto se pone verde si contesta.
+- ENVIAR: guarda y lo manda a la consola (Sintes / Mis sonidos).
+- TRAER: lista los sonidos de la consola y baja el que elijas.
 
 TODAVÍA NO
-- La ventana con las pantallas de Chancho, los parámetros para Live,
-  enviar y traer presets de la consola por la red.
+- Los parámetros para las perillas de Live (macros, pads XY).

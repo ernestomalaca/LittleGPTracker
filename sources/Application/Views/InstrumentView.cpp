@@ -4277,6 +4277,24 @@ void InstrumentView::drawColumnHint(int X,int Y,int W,int H) {
 	if (cur<n-1) for (int r=0;r<6;r++) FillRect(ax-r,y0+colH+15-r,2*r+1,1,fg) ;
 }
 
+int InstrumentView::HostDrawings(int &cur) {
+	int pg[10], kd[10] ;
+	return drawColumn(pg,kd,cur) ;
+}
+
+void InstrumentView::HostPrepare(int k) {
+	InstrumentBank *bank=viewData_->project_->GetInstrumentBank() ;
+	if (current_!=bank->GetInstrument(viewData_->currentInstrument_)) onInstrumentChange() ;
+	int cur ;
+	int n=HostDrawings(cur) ;
+	if (cur<0 && n>0 && current_ && current_->GetType()==IT_SAMPLE) {   // (aún no dibuja: al primero)
+		toggleDraw() ;
+		n=HostDrawings(cur) ;
+	}
+	if (cur>=0 && k>=0 && k<n && k!=cur) hopDrawing(k-cur) ;
+	SetDirty(true) ;
+}
+
 void InstrumentView::hopDrawing(int dir) {
 	int pg[10], kd[10], cur ;
 	int n=drawColumn(pg,kd,cur) ;

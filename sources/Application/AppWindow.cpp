@@ -1227,7 +1227,48 @@ bool AppWindow::onEvent(GUIEvent &event) {
 
 void AudioLogFlush();   // trk2als: AudioOutDriver.cpp
 
+// trk2als: el plugin de Live pone aquí lo que tiene que pasar en el hilo de
+// la interfaz (en la consola no hay nada)
+void (*g_chanchoHostTick)() = 0;
+
+bool AppWindow::HostShowInstrument(int track) {
+    if (!_viewData || !_viewData->project_ || !_instrumentView) return false;
+    Project *pj = _viewData->project_;
+    int ii = pj->GetTrackInstrument(track);
+    if (ii < 0) return false;
+    _viewData->songX_ = track;
+    if (_currentView == (View *)_instrumentView && _viewData->currentInstrument_ == ii) return true;
+    _viewData->currentInstrument_ = ii;
+    ViewType vt = VT_INSTRUMENT;
+    ViewEvent ve(VET_SWITCH_VIEW, &vt);
+    Update(*_instrumentView, &ve);
+    return true;
+}
+
+void AppWindow::HostDraw(View *v) {
+    View *was = _currentView;
+    if (v != was) {
+        _shapes.clear();
+        TrimShapeLayers(0);
+        _shapesDirty = true;
+        _currentView = v;
+    }
+    _isDirty = true;
+    GUIWindow::Clear(backgroundColor_, true);
+    Clear(true);
+    v->SetDirty(true);
+    Redraw();
+    Flush();
+    if (v != was) {
+        _shapes.clear();
+        TrimShapeLayers(0);
+        _shapesDirty = true;
+        _currentView = was;
+    }
+}
+
 void AppWindow::onUpdate() {
+    if (g_chanchoHostTick) g_chanchoHostTick();
     AudioLogFlush();   // trk2als: las líneas del audio se escriben desde aquí, no desde su hilo
     WarpCache::Service();   // trk2als: el pre-render pedido por el audio se copia aquí
     if (s_redrawPending && System::GetInstance()->GetClock() - s_lastEventRedraw >= 50) {

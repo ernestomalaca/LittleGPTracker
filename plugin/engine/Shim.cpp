@@ -4,11 +4,11 @@
 #include "Application/Player/Player.h"
 #include "Application/Mixer/MixerService.h"
 
-extern thread_local double g_chanchoSongBeats ;
+__thread const double *g_hostSongBeats = 0 ;   // (en Chancho entero vive en Player.cpp)
 
 static char fakePlayer[8] ;
 Player *Player::GetInstance() { return (Player *)fakePlayer ; }   // (solo para SongBeats y Phys: no tocan nada)
-double Player::SongBeats() { return g_chanchoSongBeats ; }
+double Player::SongBeats() { return g_hostSongBeats ? *g_hostSongBeats : 0 ; }
 int Player::Phys(int track) { return track ; }
 
 MixerService::MixerService() {}

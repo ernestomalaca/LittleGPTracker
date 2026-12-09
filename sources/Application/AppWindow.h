@@ -38,6 +38,12 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     static int ClipFromSurface(int op, int arg);
     static bool ModalFromSurface(int d, bool ok, bool cancel);   // trk2als: la ventanita abierta, desde el Mikro   // trk2als: PATTERN del Maschine Mikro (la vista del clip)   // trk2als: AUTO del Maschine Mikro (como Y + Start en el instrumento)
     void stickTick();   // trk2als: las palancas siguen al instrumento seleccionado
+    // trk2als: Chancho dentro del plugin de Live (ver plugin/world): lo que el
+    // plugin necesita ver y hacer, siempre desde el hilo de la interfaz
+    ViewData *HostData() { return _viewData; }
+    InstrumentView *HostInstrumentView() { return _instrumentView; }
+    bool HostShowInstrument(int track);   // el cursor en esa pista y su instrumento en pantalla
+    void HostDraw(View *v);               // dibujar ya esa vista (toda) en la pantalla
 
     static AppWindow *Create(GUICreateWindowParams &);
     void LoadProject(const Path &path);

@@ -19,6 +19,12 @@ public:
 	InstrumentView(GUIWindow &w,ViewData *data) ;
 	virtual ~InstrumentView() ;
 	void SurfaceToggleAutoRec() { toggleAutoRec() ; }   // trk2als: AUTO en el Maschine Mikro (como Y + Start)
+	// trk2als: el plugin de Live muestra todos los dibujos del sinte a la vez:
+	// cuántos hay en la columna (cur: el de ahora, -1 si no se está dibujando)
+	// y dejar esta vista en el dibujo k con el instrumento de ahora
+	int HostDrawings(int &cur) ;
+	void HostPrepare(int k) ;
+	void HostRefresh() { onInstrumentChange() ; SetDirty(true) ; }   // (le cargaron otro sonido)
 
 	virtual void ProcessButtonMask(unsigned short mask,bool pressed) ;
 	void processButtonMask(unsigned short mask,bool pressed) ;

@@ -6,6 +6,8 @@
 #include "Application/Instruments/CommandList.h"
 #include "Application/Player/PlayerChannel.h"
 #include "Application/Player/SyncMaster.h"
+#include "Application/Mixer/MixerService.h"
+#include "Application/Instruments/Sticks.h"
 #include "Adapters/Unix/FileSystem/UnixFileSystem.h"
 #include "Services/Audio/Audio.h"
 #include "System/System/System.h"
@@ -51,9 +53,9 @@ bool slotUsed[8] = {false, false, false, false, false, false, false, false} ;
 
 }
 
-// (el Player de la consola no existe aquí: los LFO a tempo preguntan dónde va
-// la canción. Cada sinte lleva la suya; mientras calcula, la de su hilo)
-thread_local double g_chanchoSongBeats = 0 ;
+// los LFO a tempo preguntan dónde va la canción (Player::SongBeats): cada
+// sinte lleva la suya (la de Live) y, mientras calcula, la pone para su hilo
+extern __thread const double *g_hostSongBeats ;
 
 void ChanchoEngine::Boot(const char *root) {
 	std::lock_guard<std::mutex> g(bootLock) ;
@@ -71,7 +73,14 @@ void ChanchoEngine::Boot(const char *root) {
 	SyncMaster::GetInstance()->SetTempo(120) ;
 }
 
-ChanchoSynth::ChanchoSynth() : slot_(-1), instr_(0), channel_(0), liveClock_(0), started_(false),
+ChanchoSynth::ChanchoSynth(SampleInstrument *instr, int slot) : slot_(slot), own_(false), instr_(instr), channel_(0),
+                               liveClock_(0), started_(false), sliceOffset_(0), songBeats_(0), sliceLeft_(0),
+                               fbuf_(0), fbufLen_(0) {
+	for (int v = 0; v < 4; v++) { liveNote_[v] = -1 ; liveAge_[v] = 0 ; }
+	if (slot_ >= 0 && instr_) channel_ = new PlayerChannel(slot_) ;
+}
+
+ChanchoSynth::ChanchoSynth() : slot_(-1), own_(true), instr_(0), channel_(0), liveClock_(0), started_(false),
                                sliceOffset_(0), songBeats_(0), sliceLeft_(0), fbuf_(0), fbufLen_(0) {
 	for (int v = 0; v < 4; v++) { liveNote_[v] = -1 ; liveAge_[v] = 0 ; }
 	{
@@ -86,9 +95,9 @@ ChanchoSynth::ChanchoSynth() : slot_(-1), instr_(0), channel_(0), liveClock_(0),
 
 ChanchoSynth::~ChanchoSynth() {
 	if (channel_) { channel_->KillInstrument() ; delete channel_ ; }
-	delete instr_ ;
+	if (own_) delete instr_ ;
 	delete[] fbuf_ ;
-	if (slot_ >= 0) {
+	if (own_ && slot_ >= 0) {
 		std::lock_guard<std::mutex> g(slotLock) ;
 		slotUsed[slot_] = false ;
 	}
@@ -96,10 +105,13 @@ ChanchoSynth::~ChanchoSynth() {
 
 bool ChanchoSynth::LoadPreset(const std::string &name) {
 	if (!instr_) return false ;
+	MixerService::GetInstance()->Lock() ;   // (que el audio no esté calculando mientras)
 	AllNotesOff() ;
 	channel_->KillInstrument() ;
 	started_ = false ;
-	return InstrumentPresets::Load(instr_, name) ;
+	bool ok = InstrumentPresets::Load(instr_, name) ;
+	MixerService::GetInstance()->Unlock() ;
+	return ok ;
 }
 
 bool ChanchoSynth::SavePreset(const std::string &name) {
@@ -146,10 +158,12 @@ void ChanchoSynth::SetState(const std::string &s) {
 		size_t eq = line.find('=') ;
 		if (eq != std::string::npos) snap.params.push_back(std::make_pair(line.substr(0, eq), line.substr(eq + 1))) ;
 	}
+	MixerService::GetInstance()->Lock() ;
 	AllNotesOff() ;
 	channel_->KillInstrument() ;
 	started_ = false ;
 	InstrumentPresets::Restore(instr_, snap) ;
+	MixerService::GetInstance()->Unlock() ;
 }
 
 void ChanchoSynth::SetTempo(double bpm) {
@@ -231,6 +245,8 @@ void ChanchoSynth::Render(float *out, int n) {
 	}
 	SyncMaster *sync = SyncMaster::GetInstance() ;
 	const float k = 1.0f / (32768.0f * 32768.0f) ;   // (17.15 en unidades de 16 bits)
+	MixerService::GetInstance()->Lock() ;   // (como el audio de la consola: la interfaz edita con este candado)
+	g_hostSongBeats = &songBeats_ ;
 	int done = 0 ;
 	while (done < n) {
 		bool first = false ;
@@ -243,8 +259,8 @@ void ChanchoSynth::Render(float *out, int n) {
 		}
 		int m = n - done < sliceLeft_ ? n - done : sliceLeft_ ;
 		sync->SetSliceStartPart(first) ;
+		if (first && chanchoStickTarget == (void *)instr_) chanchoStickAudioTick() ;   // (las palancas, una vez por rebanada)
 		memset(fbuf_, 0, m * 2 * sizeof(int)) ;
-		g_chanchoSongBeats = songBeats_ ;
 		bool s = channel_->Render((fixed *)fbuf_, m) ;
 		float *o = out + 2 * done ;
 		if (s) for (int i = 0; i < m * 2; i++) o[i] = fbuf_[i] * k ;
@@ -255,4 +271,6 @@ void ChanchoSynth::Render(float *out, int n) {
 		if (beat > 0) songBeats_ += m / beat ;
 	}
 	sync->SetSliceStartPart(true) ;
+	g_hostSongBeats = 0 ;
+	MixerService::GetInstance()->Unlock() ;
 }

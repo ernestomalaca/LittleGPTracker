@@ -39,3 +39,37 @@ build/tools/%.cpp.o: tools/%.cpp
 
 clean:
 	rm -rf build
+
+# --- Chancho entero (para la ventana del plugin), con el SDL de mentiras:
+#   make build/worldtest
+WSRC := $(shell cat world/fuentes.txt)
+WOBJ := $(patsubst %,wbuild/%.o,$(subst ../,,$(WSRC)))
+WDEF := -D_64BIT -DCPP_MEMORY -DSDL2 -D_FEAT_MIDI_LOCK
+wbuild/%.cpp.o: CXXFLAGS = -O2 -g -std=gnu++03 $(WDEF) $(INC) -w
+wbuild/%.CPP.o: CXXFLAGS = -O2 -g -std=gnu++03 $(WDEF) $(INC) -w
+wbuild/%.cc.o: CXXFLAGS = -O2 -g -std=gnu++11 $(WDEF) $(INC) -w
+wbuild/sources/Externals/mutable/%.o wbuild/sources/Application/Instruments/PlaitsVoice.cpp.o wbuild/sources/Application/Mixer/SendFx.cpp.o: \
+	CXXFLAGS = -O2 -g -std=gnu++11 $(WDEF) $(INC) -w -DTEST -include cstdio -include cmath -I$(MUT)
+wbuild/sources/Application/Instruments/AcidVoice.cpp.o wbuild/sources/Externals/open303/%.o: \
+	CXXFLAGS = -O2 -g -std=gnu++03 $(WDEF) $(INC) -w -I../sources/Externals/open303/DSPCode
+wbuild/sources/Application/Instruments/WarpStretch.cpp.o: CXXFLAGS = -O3 -g -std=gnu++11 -ffast-math $(WDEF) $(INC) -w \
+	-I$(SIG)/signalsmith-stretch/include -I$(SIG)/signalsmith-linear/include
+wbuild/%.cpp.o: ../%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+wbuild/%.CPP.o: ../%.CPP
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+wbuild/%.cc.o: ../%.cc
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+wbuild/%.c.o: ../%.c
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -g $(WDEF) $(INC) -w -c $< -o $@
+wbuild/plugin/%.cpp.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) -O2 -g -std=gnu++17 $(WDEF) $(INC) -w -c $< -o $@
+
+build/worldtest: wbuild/plugin/tools/worldtest.cpp.o wbuild/plugin/world/ChanchoWorld.cpp.o wbuild/plugin/compat/SDL2/SDL_compat.cpp.o $(WOBJ)
+	@mkdir -p build
+	$(CXX) -o $@ $^ -lpthread -lasound

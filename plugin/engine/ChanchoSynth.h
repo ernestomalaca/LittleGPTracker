@@ -21,7 +21,10 @@ namespace ChanchoEngine {
 
 class ChanchoSynth {
 public:
-	ChanchoSynth() ;
+	ChanchoSynth() ;   // con su propio instrumento y su lugar (sin Chancho alrededor)
+	// tocando el instrumento de una pista de Chancho (el plugin con Chancho
+	// adentro: ver world/). No es suyo: no lo borra
+	ChanchoSynth(SampleInstrument *instr, int slot) ;
 	~ChanchoSynth() ;
 	bool Ok() const { return slot_ >= 0 ; }   // (hay 8 lugares, como las pistas de Chancho)
 	int Slot() const { return slot_ ; }
@@ -51,6 +54,7 @@ public:
 
 private:
 	int slot_ ;
+	bool own_ ;   // (el instrumento y el lugar son suyos)
 	SampleInstrument *instr_ ;
 	PlayerChannel *channel_ ;
 	int liveNote_[4] ;

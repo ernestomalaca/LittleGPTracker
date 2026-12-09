@@ -6,9 +6,7 @@ on:
     branches: [efectos-sinte]
     paths:
       - 'plugin/**'
-      - 'sources/Application/Instruments/**'
-      - 'sources/Application/Player/PlayerChannel.*'
-      - 'sources/Application/Player/SyncMaster.*'
+      - 'sources/**'
       - '.github/workflows/chancho-sinte-mac.yml'
   workflow_dispatch:
 

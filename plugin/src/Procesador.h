@@ -1,0 +1,87 @@
+#pragma once
+// trk2als: Chancho Sinte para Live: cada instancia es una pista de Chancho
+// (Chancho corre entero dentro del plugin, ver world/). El sonido lo hace
+// ChanchoSynth con el instrumento de esa pista; la ventana muestra sus
+// pantallas tal cual las dibuja Chancho.
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_basics/juce_audio_basics.h>
+#include "../engine/ChanchoSynth.h"
+#include "../world/ChanchoWorld.h"
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+class ChanchoSinte : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener, private juce::AsyncUpdater {
+public:
+	ChanchoSinte() ;
+	~ChanchoSinte() override ;
+
+	const juce::String getName() const override { return "Chancho Sinte" ; }
+	bool acceptsMidi() const override { return true ; }
+	bool producesMidi() const override { return false ; }
+	double getTailLengthSeconds() const override { return 2.0 ; }
+	int getNumPrograms() override { return 1 ; }
+	int getCurrentProgram() override { return 0 ; }
+	void setCurrentProgram(int) override {}
+	const juce::String getProgramName(int) override { return {} ; }
+	void changeProgramName(int, const juce::String &) override {}
+	bool hasEditor() const override { return true ; }
+	juce::AudioProcessorEditor *createEditor() override ;
+	bool isBusesLayoutSupported(const BusesLayout &l) const override {
+		return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo() ;
+	}
+	void prepareToPlay(double sampleRate, int blockSize) override ;
+	void releaseResources() override {}
+	void processBlock(juce::AudioBuffer<float> &, juce::MidiBuffer &) override ;
+	void getStateInformation(juce::MemoryBlock &) override ;
+	void setStateInformation(const void *, int) override ;
+
+	// --- para la ventana
+	bool Vivo() const { return synth_ != nullptr ; }   // (Chancho arrancó y hay pista)
+	int Pista() const { return track_ ; }
+	struct Vista {   // lo último que se dibujó (lo comparte con el hilo de Chancho)
+		std::mutex m ;
+		ChanchoWorld::Panels p ;
+		std::atomic<bool> busy { false } ;
+		std::atomic<unsigned> serial { 0 } ;
+	} ;
+	std::shared_ptr<Vista> vista() { return vista_ ; }
+	void PedirDibujos() ;
+	void Tecla(const char *sdlName, bool down) ;
+	void IrADibujo(int k) ;
+	// presets
+	int NumPresets() const { return (int)names_.size() ; }
+	std::string Preset(int i) const { return i >= 0 && i < (int)names_.size() ? names_[(size_t)i] : "" ; }
+	int PresetActual() const ;
+	void PasoPreset(int d) ;
+	void CargarPreset(const std::string &name) ;   // (y lo elige en el parámetro)
+	bool GuardarPreset(const std::string &name) ;  // en Sintes/Mis sonidos/<name>
+	std::string Actual() const { return current_ ; }
+	void RehacerLista() ;
+	static juce::File Raiz() ;
+
+private:
+	int track_ = -1 ;
+	std::unique_ptr<ChanchoSynth> synth_ ;
+	std::shared_ptr<Vista> vista_ ;
+	std::vector<std::string> names_ ;
+	std::string current_ ;
+	juce::AudioParameterChoice *preset_ = nullptr ;
+	juce::CriticalSection lock_ ;
+	double ratio_ = 1 ;
+	bool direct_ = true ;
+	std::vector<float> fifo_[2] ;
+	juce::WindowedSincInterpolator interp_[2] ;
+	std::vector<float> tmp_ ;
+	std::atomic<int> wanted_ { -1 } ;
+	bool ignoreParam_ = false ;
+
+	void renderEngine(int frames) ;
+	bool loadPreset(const std::string &name) ;
+	void parameterValueChanged(int, float) override ;
+	void parameterGestureChanged(int, bool) override {}
+	void handleAsyncUpdate() override ;
+} ;

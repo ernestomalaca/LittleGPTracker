@@ -1,194 +1,283 @@
-// trk2als: Chancho Sinte para Live. El sonido lo hace ChanchoSynth (el mismo
-// código de la consola, a 44.1 kHz); aquí: las notas de Live, el tempo, los
-// presets y pasar de 44.1 kHz a lo que use Live.
-//
-// Versión 0.1: sin ventana propia (Live muestra el preset como parámetro).
-// La pantalla de la consola llega después.
+// trk2als: Chancho Sinte para Live (ver Procesador.h)
 
-#include <juce_audio_processors/juce_audio_processors.h>
-#include <juce_audio_basics/juce_audio_basics.h>
+#include "Procesador.h"
 #include "BinaryData.h"
-#include "../engine/ChanchoSynth.h"
-#include <atomic>
+#include "Application/Instruments/SampleInstrument.h"
 #include <cmath>
+
+juce::AudioProcessorEditor *crearVentana(ChanchoSinte &p) ;   // (Ventana.cpp)
 
 namespace {
 
-// ~/Documents/Chancho: como la carpeta de Chancho en la consola (presets/ adentro)
-juce::File chanchoRoot() {
+// las pistas de Chancho que ya tienen una instancia de Live
+std::mutex trackLock ;
+bool trackUsed[8] = {false, false, false, false, false, false, false, false} ;
+std::vector<std::string> paramNames ;   // (los del parámetro: los que había al cargar el plugin)
+
+void writeIfMissing(const juce::File &f, const char *text) {
+	if (!f.existsAsFile()) f.replaceWithText(juce::String::fromUTF8(text)) ;
+}
+
+// la carpeta de Chancho en la Mac: lo que la consola tiene en la suya
+void prepararRaiz(const juce::File &root) {
+	root.createDirectory() ;
+	if (!root.getChildFile("temas").isDirectory() || !root.getChildFile("presets").getChildFile("Sintes").isDirectory()) {
+		juce::MemoryInputStream in(BinaryData::recursos_zip, BinaryData::recursos_zipSize, false) ;
+		juce::ZipFile zip(in) ;
+		zip.uncompressTo(root, false) ;   // (no pisa lo que ya hay)
+	}
+	writeIfMissing(root.getChildFile("config.xml"),
+		"<CONFIG>\n"
+		"    <AUTO_LOAD_LAST value=\"YES\" />\n"
+		"    <THEME value=\"papel\" />\n"
+		"    <SCREENMULT value=\"2\" />\n"
+		"    <SPLASH value=\"0\" />\n"
+		"    <MAXTRACKS value=\"8\" />\n"
+		"</CONFIG>\n") ;
+	writeIfMissing(root.getChildFile("mapping.xml"),
+		"<MAPPINGS>\n"
+		"\t<MAP src=\"key:0:z\" dst=\"/event/a\" />\n"
+		"\t<MAP src=\"key:0:x\" dst=\"/event/b\" />\n"
+		"\t<MAP src=\"key:0:a\" dst=\"/event/lshoulder\" />\n"
+		"\t<MAP src=\"key:0:s\" dst=\"/event/rshoulder\" />\n"
+		"\t<MAP src=\"key:0:left shift\" dst=\"/event/select\" />\n"
+		"\t<MAP src=\"key:0:d\" dst=\"/event/x\" />\n"
+		"\t<MAP src=\"key:0:f\" dst=\"/event/y\" />\n"
+		"\t<MAP src=\"key:0:return\" dst=\"/event/start\" />\n"
+		"\t<MAP src=\"key:0:up\" dst=\"/event/up\" />\n"
+		"\t<MAP src=\"key:0:down\" dst=\"/event/down\" />\n"
+		"\t<MAP src=\"key:0:left\" dst=\"/event/left\" />\n"
+		"\t<MAP src=\"key:0:right\" dst=\"/event/right\" />\n"
+		"</MAPPINGS>\n") ;
+	// el proyecto de Chancho que vive dentro de Live (sus pistas son las de Live)
+	juce::File proj = root.getChildFile("live").getChildFile("chancho_Live") ;
+	proj.getChildFile("samples").createDirectory() ;
+	root.getChildFile("last_project").replaceWithText(proj.getFullPathName()) ;
+}
+
+std::string shortName(const std::string &n) {
+	return n.compare(0, 7, "Sintes/") == 0 ? n.substr(7) : n ;
+}
+
+}
+
+juce::File ChanchoSinte::Raiz() {
 	return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Chancho") ;
 }
 
-void bootOnce() {
-	static bool done = false ;
-	if (done) return ;
-	done = true ;
-	juce::File root = chanchoRoot() ;
-	root.createDirectory() ;
-	// la primera vez: los presets de sinte que trae el plugin
-	if (!root.getChildFile("presets").getChildFile("Sintes").isDirectory()) {
-		juce::MemoryInputStream in(BinaryData::presets_zip, BinaryData::presets_zipSize, false) ;
-		juce::ZipFile zip(in) ;
-		zip.uncompressTo(root.getChildFile("presets"), false) ;
+ChanchoSinte::ChanchoSinte()
+	: AudioProcessor(BusesProperties().withOutput("Salida", juce::AudioChannelSet::stereo(), true)),
+	  vista_(std::make_shared<Vista>()) {
+	static std::once_flag once ;
+	std::call_once(once, [] { prepararRaiz(Raiz()) ; }) ;
+	bool up = ChanchoWorld::Start(Raiz().getFullPathName().toStdString()) ;
+	{
+		std::lock_guard<std::mutex> g(trackLock) ;
+		for (int i = 0; i < 8; i++) if (!trackUsed[i]) { trackUsed[i] = true ; track_ = i ; break ; }
 	}
-	ChanchoEngine::Boot(root.getFullPathName().toRawUTF8()) ;
+	if (up && track_ >= 0) {
+		SampleInstrument *si = nullptr ;
+		int t = track_ ;
+		ChanchoWorld::RunSync([&] { si = ChanchoWorld::TrackInstrument(t) ; }) ;
+		if (si) synth_ = std::make_unique<ChanchoSynth>(si, track_) ;
+	}
+	RehacerLista() ;
+	if (paramNames.empty()) paramNames = names_ ;
+	juce::StringArray list ;
+	for (auto &n : paramNames) list.add(juce::String::fromUTF8(shortName(n).c_str())) ;
+	if (list.isEmpty()) list.add("(sin presets)") ;
+	int first = 0 ;
+	for (size_t i = 0; i < paramNames.size(); i++) if (paramNames[i].find("El espanto") != std::string::npos) first = (int)i ;
+	preset_ = new juce::AudioParameterChoice(juce::ParameterID("preset", 1), "Preset", list, first) ;
+	addParameter(preset_) ;
+	preset_->addListener(this) ;
+	if (first < (int)paramNames.size()) loadPreset(paramNames[(size_t)first]) ;
 }
 
+ChanchoSinte::~ChanchoSinte() {
+	preset_->removeListener(this) ;
+	cancelPendingUpdate() ;
+	{
+		juce::ScopedLock sl(lock_) ;
+		synth_.reset() ;
+	}
+	if (track_ >= 0) {
+		std::lock_guard<std::mutex> g(trackLock) ;
+		trackUsed[track_] = false ;
+	}
 }
 
-class ChanchoSinte : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener, private juce::AsyncUpdater {
-public:
-	ChanchoSinte()
-		: AudioProcessor(BusesProperties().withOutput("Salida", juce::AudioChannelSet::stereo(), true)) {
-		bootOnce() ;
-		synth_ = std::make_unique<ChanchoSynth>() ;
-		std::vector<std::string> names = ChanchoSynth::SynthPresets() ;
-		juce::StringArray list ;
-		for (auto &n : names) { names_.push_back(n) ; list.add(juce::String::fromUTF8(shortName(n).c_str())) ; }
-		if (list.isEmpty()) list.add("(sin presets)") ;
-		int first = 0 ;
-		for (size_t i = 0; i < names_.size(); i++) if (names_[i].find("El espanto") != std::string::npos) first = (int)i ;
-		preset_ = new juce::AudioParameterChoice(juce::ParameterID("preset", 1), "Preset", list, first) ;
-		addParameter(preset_) ;
-		preset_->addListener(this) ;
-		loadPreset(first) ;
-	}
+juce::AudioProcessorEditor *ChanchoSinte::createEditor() { return crearVentana(*this) ; }
 
-	~ChanchoSinte() override {
-		preset_->removeListener(this) ;
-		cancelPendingUpdate() ;
-	}
+void ChanchoSinte::RehacerLista() {
+	names_ = synth_ || ChanchoWorld::Ready() ? ChanchoSynth::SynthPresets() : std::vector<std::string>() ;
+}
 
-	const juce::String getName() const override { return "Chancho Sinte" ; }
-	bool acceptsMidi() const override { return true ; }
-	bool producesMidi() const override { return false ; }
-	double getTailLengthSeconds() const override { return 2.0 ; }
-	int getNumPrograms() override { return 1 ; }
-	int getCurrentProgram() override { return 0 ; }
-	void setCurrentProgram(int) override {}
-	const juce::String getProgramName(int) override { return {} ; }
-	void changeProgramName(int, const juce::String &) override {}
-	bool hasEditor() const override { return false ; }
-	juce::AudioProcessorEditor *createEditor() override { return nullptr ; }
+void ChanchoSinte::prepareToPlay(double sampleRate, int blockSize) {
+	ratio_ = 44100.0 / sampleRate ;   // cuadros del motor por cuadro de Live
+	direct_ = std::abs(sampleRate - 44100.0) < 0.5 ;
+	for (auto &f : fifo_) { f.clear() ; f.reserve((size_t)(blockSize * 4 + 4096)) ; }
+	for (auto &i : interp_) i.reset() ;
+	tmp_.assign((size_t)(blockSize * 4 + 4096) * 2, 0.0f) ;
+	setLatencySamples(direct_ ? 0 : (int)std::ceil(interp_[0].getBaseLatency() / ratio_)) ;
+}
 
-	bool isBusesLayoutSupported(const BusesLayout &l) const override {
-		return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo() ;
-	}
+void ChanchoSinte::renderEngine(int frames) {
+	if ((int)tmp_.size() < frames * 2) tmp_.resize((size_t)frames * 2) ;
+	synth_->Render(tmp_.data(), frames) ;
+}
 
-	void prepareToPlay(double sampleRate, int blockSize) override {
-		rate_ = sampleRate ;
-		ratio_ = ChanchoEngine::RATE / sampleRate ;   // cuadros del motor por cuadro de Live
-		direct_ = std::abs(sampleRate - ChanchoEngine::RATE) < 0.5 ;
-		for (auto &f : fifo_) { f.clear() ; f.reserve((size_t)(blockSize * 4 + 4096)) ; }
-		for (auto &i : interp_) i.reset() ;
-		tmp_.assign((size_t)(blockSize * 4 + 4096) * 2, 0.0f) ;
-		// (lo que se atrasa al cambiar de frecuencia: se le avisa a Live)
-		setLatencySamples(direct_ ? 0 : (int)std::ceil(interp_[0].getBaseLatency() / ratio_)) ;
-	}
-
-	void releaseResources() override {}
-
-	void processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi) override {
-		juce::ScopedNoDenormals nd ;
-		const int n = buffer.getNumSamples() ;
-		juce::ScopedTryLock tl(lock_) ;
-		if (!tl.isLocked()) { buffer.clear() ; return ; }   // (cargando un preset)
-
-		if (auto *ph = getPlayHead()) {
-			if (auto pos = ph->getPosition()) {
-				if (auto bpm = pos->getBpm()) synth_->SetTempo(*bpm) ;
-				if (pos->getIsPlaying())
-					if (auto ppq = pos->getPpqPosition()) synth_->SetSongBeats(*ppq) ;
-			}
+void ChanchoSinte::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi) {
+	juce::ScopedNoDenormals nd ;
+	const int n = buffer.getNumSamples() ;
+	juce::ScopedTryLock tl(lock_) ;
+	if (!tl.isLocked() || !synth_) { buffer.clear() ; return ; }
+	if (auto *ph = getPlayHead()) {
+		if (auto pos = ph->getPosition()) {
+			if (auto bpm = pos->getBpm()) synth_->SetTempo(*bpm) ;
+			if (pos->getIsPlaying())
+				if (auto ppq = pos->getPpqPosition()) synth_->SetSongBeats(*ppq) ;
 		}
-		// v0.1: las notas entran al inicio del bloque (como el teclado en Chancho)
-		for (const auto m : midi) {
-			const auto msg = m.getMessage() ;
-			if (msg.isNoteOn()) synth_->NoteOn(msg.getNoteNumber(), msg.getVelocity()) ;
-			else if (msg.isNoteOff()) synth_->NoteOff(msg.getNoteNumber()) ;
-			else if (msg.isAllNotesOff() || msg.isAllSoundOff()) synth_->AllNotesOff() ;
+	}
+	for (const auto m : midi) {   // (al inicio del bloque, como el teclado en Chancho)
+		const auto msg = m.getMessage() ;
+		if (msg.isNoteOn()) synth_->NoteOn(msg.getNoteNumber(), msg.getVelocity()) ;
+		else if (msg.isNoteOff()) synth_->NoteOff(msg.getNoteNumber()) ;
+		else if (msg.isAllNotesOff() || msg.isAllSoundOff()) synth_->AllNotesOff() ;
+	}
+	float *L = buffer.getWritePointer(0) ;
+	float *R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr ;
+	if (direct_) {   // Live a 44.1 kHz: lo mismo que la consola, cuadro por cuadro
+		renderEngine(n) ;
+		for (int i = 0; i < n; i++) {
+			L[i] = tmp_[(size_t)(2 * i)] ;
+			if (R) R[i] = tmp_[(size_t)(2 * i + 1)] ;
 		}
-
-		float *L = buffer.getWritePointer(0) ;
-		float *R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr ;
-		if (direct_) {   // Live a 44.1 kHz: lo mismo que la consola, cuadro por cuadro
-			renderEngine(n) ;
-			for (int i = 0; i < n; i++) {
-				L[i] = tmp_[(size_t)(2 * i)] ;
-				if (R) R[i] = tmp_[(size_t)(2 * i + 1)] ;
-			}
-			return ;
+		return ;
+	}
+	const int need = (int)std::ceil(n * ratio_) + 8 ;
+	while ((int)fifo_[0].size() < need) {
+		const int chunk = 64 ;
+		renderEngine(chunk) ;
+		for (int i = 0; i < chunk; i++) {
+			fifo_[0].push_back(tmp_[(size_t)(2 * i)]) ;
+			fifo_[1].push_back(tmp_[(size_t)(2 * i + 1)]) ;
 		}
-		// a otra frecuencia: lo del motor a una cola y de ahí, interpolado
-		const int need = (int)std::ceil(n * ratio_) + 8 ;
-		while ((int)fifo_[0].size() < need) {
-			const int chunk = 64 ;
-			renderEngine(chunk) ;
-			for (int i = 0; i < chunk; i++) {
-				fifo_[0].push_back(tmp_[(size_t)(2 * i)]) ;
-				fifo_[1].push_back(tmp_[(size_t)(2 * i + 1)]) ;
-			}
+	}
+	const int used = interp_[0].process(ratio_, fifo_[0].data(), L, n) ;
+	if (R) interp_[1].process(ratio_, fifo_[1].data(), R, n) ;
+	for (auto &f : fifo_) f.erase(f.begin(), f.begin() + used) ;
+}
+
+void ChanchoSinte::getStateInformation(juce::MemoryBlock &dest) {
+	if (!synth_) return ;
+	std::string state ;
+	ChanchoSynth *s = synth_.get() ;
+	ChanchoWorld::RunSync([&] { state = s->State() ; }) ;
+	juce::XmlElement x("CHANCHOSINTE") ;
+	x.setAttribute("preset", juce::String::fromUTF8(current_.c_str())) ;
+	x.addTextElement(juce::String::fromUTF8(state.c_str())) ;
+	copyXmlToBinary(x, dest) ;
+}
+
+void ChanchoSinte::setStateInformation(const void *data, int size) {
+	std::unique_ptr<juce::XmlElement> x(getXmlFromBinary(data, size)) ;
+	if (!x || !x->hasTagName("CHANCHOSINTE") || !synth_) return ;
+	current_ = x->getStringAttribute("preset").toStdString() ;
+	std::string state = x->getAllSubText().toStdString() ;
+	ChanchoSynth *s = synth_.get() ;
+	int t = track_ ;
+	ChanchoWorld::RunSync([&] { s->SetState(state) ; ChanchoWorld::Refresh(t) ; }) ;
+}
+
+bool ChanchoSinte::loadPreset(const std::string &name) {
+	if (!synth_) return false ;
+	bool ok = false ;
+	ChanchoSynth *s = synth_.get() ;
+	int t = track_ ;
+	ChanchoWorld::RunSync([&] { ok = s->LoadPreset(name) ; ChanchoWorld::Refresh(t) ; }) ;
+	if (ok) current_ = name ;
+	return ok ;
+}
+
+int ChanchoSinte::PresetActual() const {
+	for (size_t i = 0; i < names_.size(); i++) if (names_[i] == current_) return (int)i ;
+	return -1 ;
+}
+
+void ChanchoSinte::CargarPreset(const std::string &name) {
+	if (!loadPreset(name)) return ;
+	for (size_t i = 0; i < paramNames.size(); i++) {
+		if (paramNames[i] != name) continue ;
+		ignoreParam_ = true ;   // (ya está cargado: que el parámetro solo lo refleje)
+		preset_->beginChangeGesture() ;
+		*preset_ = (int)i ;
+		preset_->endChangeGesture() ;
+		ignoreParam_ = false ;
+	}
+}
+
+void ChanchoSinte::PasoPreset(int d) {
+	if (names_.empty()) return ;
+	int i = PresetActual() ;
+	i = i < 0 ? 0 : (i + d + (int)names_.size()) % (int)names_.size() ;
+	CargarPreset(names_[(size_t)i]) ;
+}
+
+bool ChanchoSinte::GuardarPreset(const std::string &name) {
+	if (!synth_ || name.empty()) return false ;
+	std::string full = "Sintes/Mis sonidos/" + name ;
+	bool ok = false ;
+	ChanchoSynth *s = synth_.get() ;
+	ChanchoWorld::RunSync([&] { ok = s->SavePreset(full) ; }) ;
+	if (ok) {
+		current_ = full ;
+		RehacerLista() ;
+	}
+	return ok ;
+}
+
+void ChanchoSinte::PedirDibujos() {
+	if (!synth_ || vista_->busy.exchange(true)) return ;
+	std::shared_ptr<Vista> v = vista_ ;
+	int t = track_ ;
+	ChanchoWorld::Run([v, t] {
+		ChanchoWorld::Panels p ;
+		ChanchoWorld::Capture(t, p) ;
+		{
+			std::lock_guard<std::mutex> g(v->m) ;
+			v->p.count = p.count ;
+			v->p.cur = p.cur ;
+			v->p.px.swap(p.px) ;
 		}
-		const int used = interp_[0].process(ratio_, fifo_[0].data(), L, n) ;
-		if (R) interp_[1].process(ratio_, fifo_[1].data(), R, n) ;
-		for (auto &f : fifo_) f.erase(f.begin(), f.begin() + used) ;
-	}
+		v->serial++ ;
+		v->busy = false ;
+	}) ;
+}
 
-	void getStateInformation(juce::MemoryBlock &dest) override {
-		juce::ScopedLock sl(lock_) ;
-		juce::XmlElement x("CHANCHOSINTE") ;
-		x.setAttribute("preset", juce::String::fromUTF8(current_.c_str())) ;
-		x.addTextElement(juce::String::fromUTF8(synth_->State().c_str())) ;
-		copyXmlToBinary(x, dest) ;
-	}
+void ChanchoSinte::Tecla(const char *sdlName, bool down) {
+	if (!synth_) return ;
+	int t = track_ ;
+	// (antes, que Chancho esté en esta pista: la tecla es para su instrumento)
+	if (down) ChanchoWorld::Run([t] { ChanchoWorld::GoDrawing(t, -1) ; }) ;
+	ChanchoWorld::Key(sdlName, down) ;
+}
 
-	void setStateInformation(const void *data, int size) override {
-		std::unique_ptr<juce::XmlElement> x(getXmlFromBinary(data, size)) ;
-		if (!x || !x->hasTagName("CHANCHOSINTE")) return ;
-		juce::ScopedLock sl(lock_) ;
-		current_ = x->getStringAttribute("preset").toStdString() ;
-		synth_->SetState(x->getAllSubText().toStdString()) ;
-	}
+void ChanchoSinte::IrADibujo(int k) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, k] { ChanchoWorld::GoDrawing(t, k) ; }) ;
+}
 
-private:
-	std::unique_ptr<ChanchoSynth> synth_ ;
-	std::vector<std::string> names_ ;
-	std::string current_ ;
-	juce::AudioParameterChoice *preset_ = nullptr ;
-	juce::CriticalSection lock_ ;
-	double rate_ = 44100, ratio_ = 1 ;
-	bool direct_ = true ;
-	std::vector<float> fifo_[2] ;
-	juce::WindowedSincInterpolator interp_[2] ;
-	std::vector<float> tmp_ ;
-	std::atomic<int> wanted_ { -1 } ;
+void ChanchoSinte::parameterValueChanged(int, float) {
+	if (ignoreParam_) return ;
+	wanted_ = preset_->getIndex() ;
+	triggerAsyncUpdate() ;
+}
 
-	static std::string shortName(const std::string &n) {
-		// "Sintes/DX/Bajos/Bajo 1" -> "DX/Bajos/Bajo 1"
-		return n.compare(0, 7, "Sintes/") == 0 ? n.substr(7) : n ;
-	}
-
-	void renderEngine(int frames) {
-		if ((int)tmp_.size() < frames * 2) tmp_.resize((size_t)frames * 2) ;
-		synth_->Render(tmp_.data(), frames) ;
-	}
-
-	void loadPreset(int i) {
-		if (i < 0 || i >= (int)names_.size()) return ;
-		juce::ScopedLock sl(lock_) ;
-		if (synth_->LoadPreset(names_[(size_t)i])) current_ = names_[(size_t)i] ;
-	}
-
-	// el preset cambió (desde Live o la automatización): se carga fuera del audio
-	void parameterValueChanged(int, float) override {
-		wanted_ = preset_->getIndex() ;
-		triggerAsyncUpdate() ;
-	}
-	void parameterGestureChanged(int, bool) override {}
-	void handleAsyncUpdate() override {
-		int w = wanted_.exchange(-1) ;
-		if (w >= 0) loadPreset(w) ;
-	}
-} ;
+void ChanchoSinte::handleAsyncUpdate() {
+	int w = wanted_.exchange(-1) ;
+	if (w >= 0 && w < (int)paramNames.size()) loadPreset(paramNames[(size_t)w]) ;
+}
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new ChanchoSinte() ; }

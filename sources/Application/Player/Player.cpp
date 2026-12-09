@@ -1310,7 +1310,12 @@ void Player::moveToNextChain(int channel, int hop) {
     }
 }
 
+// trk2als: el plugin de Live dice dónde va la canción (la de Live) mientras
+// calcula el sonido de una pista, en el hilo de esa pista
+__thread const double *g_hostSongBeats = 0;
+
 double Player::SongBeats() {
+    if (g_hostSongBeats) return *g_hostSongBeats;
     double sps = SyncMaster::GetInstance()->GetTickSampleCount();
     if (sps <= 0) return 0;
     double beat = 24.0 * sps;
