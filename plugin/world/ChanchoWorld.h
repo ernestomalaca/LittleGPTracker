@@ -29,9 +29,33 @@ namespace ChanchoWorld {
 
 	// la ventana: los dibujos del sinte de una pista, cada uno de 640 x 448
 	// (la pantalla sin la barra de arriba), XRGB. cur: el que tiene el cursor
+	// cada caja de un dibujo, para el mouse (en coordenadas de 640 x 448)
+	struct Box {
+		int x = 0, y = 0, w = 0, h = 0 ;
+		uint32_t id = 0 ;      // la variable (0: solo se lee)
+		std::string name ;
+		int bx = 0, by = 0, bw = 0 ;   // su rayita
+		float fr = -1 ;        // dónde va (0..1), -1 sin rayita
+		int dest = -1 ;        // qué destino de MOD es (1..8), -1 ninguno
+		bool pal = false ;     // una palanca la puede mover
+		int min = 0, max = 0, step = 1 ;
+		bool log = false ;     // (la frecuencia: sus flechas van por octavas)
+	} ;
+	struct Pad { int x = 0, y = 0, s = 0 ; } ;
+	// MOD: las cuatro fuentes (LFO 1, LFO 2, ENV 2, VEL) y sus 8 destinos
+	struct Mod {
+		std::string forma[4], ritmo[4] ;
+		std::string dest[9] ;  // 1..8
+		int amt[4][9] = {} ;
+	} ;
 	struct Panels {
 		int count = 0, cur = -1 ;
 		std::vector<std::vector<uint32_t>> px ;
+		std::vector<std::vector<Box>> boxes ;
+		std::vector<std::vector<Pad>> pads ;
+		std::vector<int> kind ;   // 5 MOD, 6 PALANCAS (los de drawColumn)
+		Mod mod ;
+		bool synth = false ;
 		unsigned serial = 0 ;   // cambia cada vez que se vuelven a dibujar
 	} ;
 	const int PW = 640, PH = 448, TOP = 32 ;
@@ -42,6 +66,14 @@ namespace ChanchoWorld {
 	void Refresh(int track) ;
 	// (en el hilo de Chancho) el cursor al dibujo k de esa pista (un clic)
 	void GoDrawing(int track, int k) ;
+
+	// (en el hilo de Chancho) lo que hace el mouse del plugin
+	// como A + flecha en la caja id del dibujo k (mask: EPBM_*), n veces
+	void Nudge(int track, int k, uint32_t id, int mask, int n) ;
+	void SetModAmount(int track, int src, int dest, int amt) ;
+	void StepMod(int track, int src, bool rate, int d) ;   // la forma o el ritmo de una fuente
+	// una palanca (eje 0 izq X, 1 izq Y, 2 der X, 3 der Y) a la caja id; false si ya mueve 3
+	bool AddStick(int track, int axis, uint32_t id) ;
 
 	// las teclas de la ventana, como las del teclado en Chancho
 	void Key(const char *sdlName, bool down) ;

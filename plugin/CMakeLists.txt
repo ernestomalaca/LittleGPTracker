@@ -3,7 +3,7 @@
 #   cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release
 
 cmake_minimum_required(VERSION 3.22)
-project(ChanchoSinte VERSION 0.2.1)
+project(ChanchoSinte VERSION 0.3.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "")

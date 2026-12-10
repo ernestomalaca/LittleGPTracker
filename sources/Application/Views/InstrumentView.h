@@ -2,6 +2,8 @@
 #define _INSTRUMENT_VIEW_H_
 
 class UIIntVarField ;
+#include <vector>
+#include <string>
 #include "Application/Views/SoundLauncher.h"
 #include "Application/FX/FxPrinter.h"
 #include "BaseClasses/FieldView.h"
@@ -14,8 +16,21 @@ class UIIntVarField ;
 
 class SampleInstrument ;
 
+extern bool g_chanchoHost ;   // trk2als: Chancho corre dentro del plugin de Live
+
 class InstrumentView: public FieldView, public I_Observer, public LaunchHost {
 public:
+	// trk2als: dentro del plugin de Live (g_chanchoHost): la navegación de
+	// Chancho se ve apagada, sin el recuadro del cursor, y cada dibujo anota
+	// dónde quedaron sus cajas y sus palancas (las mueve el mouse del plugin)
+	struct HostBox { int x,y,w,h ; FourCC id ; std::string name ; int bx,by,bw ; float fr ; int min,max,step ; bool log ; } ;
+	struct HostPad { int x,y,s ; } ;
+	static std::vector<HostBox> *hostBoxes_ ;
+	static std::vector<HostPad> *hostPads_ ;
+	bool HostNudge(FourCC id,unsigned short mask,int times) ;   // como A + flecha sobre esa caja
+	bool HostRange(FourCC id,int &min,int &max) ;
+	std::string HostDestName(int d) { return modDestName(d) ; }
+	int HostKinds(int *kd) ;   // de qué es cada dibujo (5 MOD, 6 PALANCAS...)
 	InstrumentView(GUIWindow &w,ViewData *data) ;
 	virtual ~InstrumentView() ;
 	void SurfaceToggleAutoRec() { toggleAutoRec() ; }   // trk2als: AUTO en el Maschine Mikro (como Y + Start)

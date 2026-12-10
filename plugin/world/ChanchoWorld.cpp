@@ -147,6 +147,7 @@ bool ChanchoWorld::Start(const std::string &root, int waitMs) {
 		std::lock_guard<std::mutex> g(startLock) ;
 		if (!started) {
 			started = true ;
+			g_chanchoHost = true ;   // (la navegación de Chancho se ve apagada)
 			// pila grande (en la Mac los hilos traen 512 KB; en la consola, 8 MB)
 			pthread_attr_t at ;
 			pthread_attr_init(&at) ;
@@ -216,37 +217,144 @@ void ChanchoWorld::GoDrawing(int track, int k) {
 }
 
 // cada dibujo, con su propia vista (así la de verdad no pierde dónde está)
+static std::vector<InstrumentView *> extra ;
+static std::vector<int> extraGen ;
+
+static InstrumentView *extraView(AppWindow *w, int k) {
+	while ((int)extra.size() <= k) { extra.push_back(new InstrumentView(*w, w->HostData())) ; extraGen.push_back(-1) ; }
+	if (extraGen[(size_t)k] != refreshGen) { extra[(size_t)k]->HostRefresh() ; extraGen[(size_t)k] = refreshGen ; }
+	extra[(size_t)k]->HostPrepare(k) ;
+	return extra[(size_t)k] ;
+}
+
+static int destOf(FourCC id) {
+	switch (id) {
+		case SIP_S_SHARM: return MD_M1 ;
+		case SIP_S_STIMB: return MD_M2 ;
+		case SIP_S_SMORPH: return MD_M3 ;
+		case SIP_S_FHZ: return MD_CUT ;
+		case SIP_S_FQ: return MD_RES ;
+		case SIP_S_VOL: return MD_VOL ;
+		case SIP_S_PAN: return MD_PAN ;
+		default: return -1 ;
+	}
+}
+
 void ChanchoWorld::Capture(int track, Panels &out) {
 	AppWindow *w = app() ;
 	if (!w || !w->HostData()) return ;
 	if (!w->HostShowInstrument(track)) return ;
 	InstrumentView *main = w->HostInstrumentView() ;
-	static std::vector<InstrumentView *> extra ;
-	static std::vector<int> extraGen ;
 	int cur = -1 ;
 	int n = main->HostDrawings(cur) ;
 	if (n > 8) n = 8 ;
-	while ((int)extra.size() < n) { extra.push_back(new InstrumentView(*w, w->HostData())) ; extraGen.push_back(-1) ; }
+	int kd[10] = {} ;
+	main->HostKinds(kd) ;
 	out.count = n ;
 	out.cur = cur ;
 	out.px.resize((size_t)n) ;
+	out.boxes.assign((size_t)n, std::vector<Box>()) ;
+	out.pads.assign((size_t)n, std::vector<Pad>()) ;
+	out.kind.assign(kd, kd + n) ;
 	SDL_Surface *sf = ChanchoScreen::Surface() ;
 	if (!sf) return ;
+	Project *pj = w->HostData()->project_ ;
+	SampleInstrument *si = 0 ;
+	{
+		int ii = pj->GetTrackInstrument(track) ;
+		I_Instrument *in = ii >= 0 ? pj->GetInstrumentBank()->GetInstrument(ii) : 0 ;
+		if (in && in->GetType() == IT_SAMPLE) si = (SampleInstrument *)in ;
+	}
+	out.synth = si && si->GetSimpler(SIP_S_MODE) == SM_SYNTH ;
 	for (int k = 0; k < n; k++) {
-		View *v = main ;
-		if (k != cur) {
-			if (extraGen[(size_t)k] != refreshGen) { extra[(size_t)k]->HostRefresh() ; extraGen[(size_t)k] = refreshGen ; }
-			extra[(size_t)k]->HostPrepare(k) ;
-			v = extra[(size_t)k] ;
-		}
+		InstrumentView *v = extraView(w, k) ;
+		std::vector<InstrumentView::HostBox> hb ;
+		std::vector<InstrumentView::HostPad> hp ;
+		InstrumentView::hostBoxes_ = &hb ;
+		InstrumentView::hostPads_ = &hp ;
 		w->HostDraw(v) ;
+		InstrumentView::hostBoxes_ = 0 ;
+		InstrumentView::hostPads_ = 0 ;
 		std::vector<uint32_t> &p = out.px[(size_t)k] ;
 		p.resize((size_t)PW * PH) ;
 		for (int y = 0; y < PH; y++)
 			memcpy(&p[(size_t)y * PW], (uint8_t *)sf->pixels + (size_t)(y + TOP) * sf->pitch, (size_t)PW * 4) ;
+		for (auto &b : hb) {
+			Box o ;
+			o.x = b.x ; o.y = b.y - TOP ; o.w = b.w ; o.h = b.h ;
+			o.id = b.id ; o.name = b.name ;
+			o.bx = b.bx ; o.by = b.by - TOP ; o.bw = b.bw ; o.fr = b.fr ;
+			o.min = b.min ; o.max = b.max ; o.step = b.step > 0 ? b.step : 1 ; o.log = b.log ;
+			o.dest = out.synth ? destOf(b.id) : -1 ;
+			o.pal = out.synth && b.id && !InstrumentView::StickNameOf(si, b.id).empty() ;
+			out.boxes[(size_t)k].push_back(o) ;
+		}
+		for (auto &q : hp) { Pad o ; o.x = q.x ; o.y = q.y - TOP ; o.s = q.s ; out.pads[(size_t)k].push_back(o) ; }
 	}
-	if (cur >= 0 || n == 0) w->HostDraw(main) ;   // (la de verdad queda en pantalla)
+	if (si && out.synth && n > 0) {
+		for (int q = 0; q < 4; q++) {
+			int sh = si->GetSimpler(SIP_M_SHAPE(q)), rt = si->GetSimpler(SIP_M_RATE(q)) ;
+			char b[32] ;
+			if (q < 2) { out.mod.forma[q] = SampleInstrument::ModShapeName(sh) ; out.mod.ritmo[q] = SampleInstrument::ModRateName(rt) ; }
+			else if (q == 2) {
+				snprintf(b, sizeof(b), "%dms", SampleInstrument::ModEnvMs(sh)) ; out.mod.forma[q] = b ;
+				snprintf(b, sizeof(b), "%dms", SampleInstrument::ModEnvMs(rt)) ; out.mod.ritmo[q] = b ;
+			} else { out.mod.forma[q] = "" ; out.mod.ritmo[q] = "" ; }
+			for (int d = 1; d < MD_COUNT && d < 9; d++) out.mod.amt[q][d] = si->ModAmount(q, d) ;
+		}
+		for (int d = 1; d < MD_COUNT && d < 9; d++) out.mod.dest[d] = extra[0]->HostDestName(d) ;
+	}
+	w->HostDraw(main) ;   // (la de verdad queda en pantalla)
 	out.serial++ ;
+}
+
+static SampleInstrument *trackSI(int track) {
+	AppWindow *w = app() ;
+	if (!w || !w->HostData() || !w->HostData()->project_) return 0 ;
+	Project *pj = w->HostData()->project_ ;
+	int ii = pj->GetTrackInstrument(track) ;
+	I_Instrument *in = ii >= 0 ? pj->GetInstrumentBank()->GetInstrument(ii) : 0 ;
+	return in && in->GetType() == IT_SAMPLE ? (SampleInstrument *)in : 0 ;
+}
+
+void ChanchoWorld::Nudge(int track, int k, uint32_t id, int mask, int n) {
+	AppWindow *w = app() ;
+	if (!w || !w->HostShowInstrument(track)) return ;
+	InstrumentView *v = extraView(w, k) ;
+	if (v->HostNudge((FourCC)id, (unsigned short)mask, n)) refreshGen++ ;
+}
+
+void ChanchoWorld::SetModAmount(int track, int src, int dest, int amt) {
+	SampleInstrument *si = trackSI(track) ;
+	if (!si || src < 0 || src > 3 || dest < 1 || dest >= MD_COUNT) return ;
+	Variable *v = si->FindVariable(SIP_M_DAMT(src, dest)) ;
+	if (!v) return ;
+	v->SetInt(amt < -100 ? -100 : amt > 100 ? 100 : amt) ;
+	refreshGen++ ;
+}
+
+void ChanchoWorld::StepMod(int track, int src, bool rate, int d) {
+	SampleInstrument *si = trackSI(track) ;
+	if (!si || src < 0 || src > 2) return ;
+	Variable *v = si->FindVariable(rate ? SIP_M_RATE(src) : SIP_M_SHAPE(src)) ;
+	if (!v) return ;
+	int mx = src == 2 ? SampleInstrument::ModEnvSteps() - 1 : rate ? SampleInstrument::ModRates() - 1 : SampleInstrument::ModShapes() - 1 ;
+	int x = v->GetInt() + d ;
+	v->SetInt(x < 0 ? 0 : x > mx ? mx : x) ;
+	refreshGen++ ;
+}
+
+bool ChanchoWorld::AddStick(int track, int axis, uint32_t id) {
+	AppWindow *w = app() ;
+	SampleInstrument *si = trackSI(track) ;
+	if (!w || !si || !w->HostShowInstrument(track)) return false ;
+	int lo = 0, hi = 0 ;
+	bool found = false ;
+	for (size_t k = 0; k < extra.size() && !found; k++) found = extra[k]->HostRange((FourCC)id, lo, hi) ;
+	if (!found) return false ;
+	bool ok = InstrumentView::StickAddMap(*extra[0], si, axis & 3, (FourCC)id, lo, hi) ;
+	refreshGen++ ;
+	return ok ;
 }
 
 void ChanchoWorld::Key(const char *name, bool down) {

@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.2)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.3)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:
@@ -15,22 +15,27 @@ INSTALAR
 
 USAR
 - Ponlo en una pista MIDI. Cada Chancho Sinte es una pista de Chancho.
-- La ventana muestra las 7 pantallas del sinte, en el orden de la flecha
-  abajo, y en el octavo lugar el preset.
+- La ventana muestra las 7 pantallas del sinte (en el orden de la flecha
+  abajo). Se estira: entre más grande, más grandes las pantallas.
+- Arriba: ‹ › pasan de sonido; el nombre abre el menú por carpetas;
+  Guardar, Enviar a consola, Traer de consola, y la dirección de la
+  consola (verde si contesta; prende el botón WEB en Proyecto).
 
-TECLAS (con la ventana enfocada; haz clic en ella)
-  flechas = cruceta      Z = A      X = B
-  Shift = Select         Enter = Start
-  A / S = L / R          D / F = X / Y
-  Clic en una pantalla = ir a esa pantalla.
+CON EL MOUSE
+- Arrastra un valor arriba / abajo para cambiarlo (con Shift, fino).
+  La rueda del mouse también.
+- MOD se ve completo: las 4 fuentes (LFO 1, LFO 2, ENV 2, VEL) y sus 8
+  destinos. Arrastra una fuente a un parámetro: se prende lo que puede
+  modular. Los montos: arrástralos arriba / abajo en la matriz, o la
+  puntita de la rayita de color debajo del valor. Doble clic: a 0.
+- Pads XY (pantalla SINTE): pásate encima, salen sus dos ejes; arrastra
+  uno a un parámetro y queda en esa palanca (como en Chancho: 3 por eje).
+- La navegación de Chancho (A, X, L R, flechitas) se ve apagada: aquí no
+  se usa.
 
-EL PRESET (octavo lugar)
-- < y > pasan de sonido. Clic en la lista = menú por carpetas.
-- GUARDAR: lo guarda en Documentos / Chancho / presets / Sintes / Mis sonidos.
-- CONSOLA: escribe la dirección de Chancho (sale en Proyecto; prende el
-  botón WEB). Normalmente es chancho.local. El punto se pone verde si contesta.
-- ENVIAR: guarda y lo manda a la consola (Sintes / Mis sonidos).
-- TRAER: lista los sonidos de la consola y baja el que elijas.
+TECLAS (haz clic en la ventana)
+  ← →  otro parámetro       ↑ ↓  cambia el valor (Shift: fino)
 
 TODAVÍA NO
+- Editar los renglones de PALANCAS con el mouse (desde / hasta).
 - Los parámetros para las perillas de Live (macros, pads XY).

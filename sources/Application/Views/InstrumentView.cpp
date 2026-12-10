@@ -97,6 +97,22 @@ private:
 #include "System/System/System.h"
 #include "Services/Audio/Audio.h"
 
+bool g_chanchoHost=false ;
+std::vector<InstrumentView::HostBox> *InstrumentView::hostBoxes_=0 ;
+std::vector<InstrumentView::HostPad> *InstrumentView::hostPads_=0 ;
+
+// trk2als: un color por fuente de MOD, el mismo que en el plugin de Live
+// (como el Wavetable de Live: los LFO amarillos, la envolvente celeste, la
+// velocity verde); con fondo oscuro, más claros
+static GUIColor modInk(int q,GUIColor bg) {
+	static const unsigned char claro[MOD_SOURCES][3]={{0xB8,0x8E,0x00},{0xC2,0x76,0x00},{0x15,0x8F,0xC4},{0x2B,0x9A,0x4A}} ;
+	static const unsigned char oscuro[MOD_SOURCES][3]={{0xFF,0xD8,0x4A},{0xFF,0xB4,0x38},{0x72,0xD4,0xFF},{0x5F,0xD9,0x8A}} ;
+	bool light=bg._r*77+bg._g*151+bg._b*28>128*256 ;
+	const unsigned char *c=light?claro[q&3]:oscuro[q&3] ;
+	return GUIColor(c[0],c[1],c[2]) ;
+}
+
+
 // trk2als: frecuencia de corte en Hz. A+izq/der: un semitono; A+arr/aba:
 // una octava. Se muestra en Hz o kHz
 // trk2als: rebanadas del Sampler en un solo campo: "slices: 8" (partes
@@ -2346,7 +2362,7 @@ void InstrumentView::drawGrid() {
 		// después del globo, se movían con lo largo del nombre)
 		GUIColor off=Mix(bg,fg,18) ;
 		int ax=18 ;
-		GUIColor cu=(colCur>0)?fg:off, cd=(colCur<colN-1)?fg:off ;
+		GUIColor cu=(colCur>0 && !g_chanchoHost)?fg:off, cd=(colCur<colN-1 && !g_chanchoHost)?fg:off ;
 		for (int q=0;q<9;q++) { int tw=2*q+1 ; FillRect(ax-tw/2,GRID_TABS_Y+1+q,tw,1,cu) ; }        // ▲
 		for (int q=0;q<9;q++) { int tw=2*q+1 ; FillRect(ax-tw/2,GRID_TABS_Y+26-q,tw,1,cd) ; }       // ▼
 		int x=36 ;
@@ -2494,6 +2510,7 @@ void InstrumentView::drawGrid() {
 		if (modEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==modBox_ ;
 		if (palEdit_) flagBox=!f.IsStatic() && ((UIIntVarField &)f).GetVariableID()==palBox_ ;
 		bool here=drawEditing()?flagBox:(&f==focus) ;
+		if (g_chanchoHost) here=false ;   // (el cursor es el del plugin)
 		bool moving=here && aHeld && !f.IsStatic() ;
 		GUIColor box=moving?fg:card, ink=moving?bg:fg, soft=Mix(box,ink,55) ;
 		bool off=false ;
@@ -2561,7 +2578,24 @@ void InstrumentView::drawGrid() {
 		int gw=0 ;
 		if (!f.IsStatic() && drawEditing()) {
 			const char *g=boxGesture(((UIIntVarField &)f).GetVariableID()) ;
-			if (g) gw=drawGesture(cx+cw-10,cy+ch-10,g,off?Mix(bg,fg,28):(flagBox?ink:Mix(box,ink,55)),box)+8 ;
+			if (g) gw=drawGesture(cx+cw-10,cy+ch-10,g,g_chanchoHost?Mix(bg,fg,16):off?Mix(bg,fg,28):(flagBox?ink:Mix(box,ink,55)),box)+8 ;
+		}
+		if (hostBoxes_) {
+			HostBox hb ;
+			hb.x=cx ; hb.y=cy ; hb.w=cw ; hb.h=ch ;
+			hb.id=f.IsStatic()?0:((UIIntVarField &)f).GetVariableID() ;
+			hb.name=name ; hb.bx=cx+12 ; hb.by=cy+ch-12 ; hb.bw=cw-24-gw ; hb.fr=-1 ;
+			hb.min=f.IsStatic()?0:((UIIntVarField &)f).Min() ; hb.max=f.IsStatic()?0:((UIIntVarField &)f).Max() ;
+			hb.step=f.IsStatic()?1:((UIIntVarField &)f).GetStep() ; hb.log=!f.IsStatic() && ((UIIntVarField &)f).IsLog() ;
+			if (!f.IsStatic() && number) {
+				UIIntVarField &vf=(UIIntVarField &)f ;
+				if (vf.GetVariable().GetType()==Variable::INT && vf.Max()>vf.Min()) {
+					float fr=float(vf.GetVariable().GetInt()-vf.Min())/float(vf.Max()-vf.Min()) ;
+					if (vf.GetVariableID()==SIP_S_FHZ) fr=logf(float(vf.GetVariable().GetInt())/vf.Min())/logf(float(vf.Max())/vf.Min()) ;
+					hb.fr=fr<0?0:fr>1?1:fr ;
+				}
+			}
+			hostBoxes_->push_back(hb) ;
 		}
 		// la rayita: cuánto va (solo los números con rango)
 		if (!f.IsStatic() && number) {
@@ -2585,7 +2619,7 @@ void InstrumentView::drawGrid() {
 					else if (a>0) hi=fr+a ; else lo=fr+a ;
 					if (lo<0) lo=0 ;
 					if (hi>1) hi=1 ;
-					if (hi>lo) FillRect(bx+int(bw*lo),by+6,int(bw*(hi-lo))<3?3:int(bw*(hi-lo)),2,Mix(box,ink,60),1) ;
+					if (hi>lo && !g_chanchoHost) FillRect(bx+int(bw*lo),by+6,int(bw*(hi-lo))<3?3:int(bw*(hi-lo)),2,modInk(msrc,bg),1) ;   // (en el plugin: las rayitas de todas, las dibuja él)
 				}
 			}
 		}
@@ -2593,13 +2627,13 @@ void InstrumentView::drawGrid() {
 		if (!f.IsStatic() && isSynth()) {
 			int mamt=0, msrc=0 ;
 			const char *tg=modTag(((UIIntVarField &)f).GetVariableID(),mamt,msrc) ;
-			if (tg) {
+			if (tg && !g_chanchoHost) {
 				int tw=8*int(strlen(tg))+10 ;
 				// junto al nombre si cabe; si no (MATERIAL, FEEDBACK...), a la
 				// derecha del número, para no encimarse
 				int ty=cy+9 ;
 				if (cx+12+16*TextLen(name)+6>cx+cw-tw-8) ty=cy+38 ;
-				FillRect(cx+cw-tw-8,ty,tw,16,off?Mix(bg,fg,30):Mix(box,ink,62),8) ;
+				FillRect(cx+cw-tw-8,ty,tw,16,off?Mix(bg,fg,30):modInk(msrc,bg),8) ;
 				DrawText(cx+cw-tw-3,ty+2,tg,box,0) ;
 			}
 		}
@@ -4277,6 +4311,34 @@ void InstrumentView::drawColumnHint(int X,int Y,int W,int H) {
 	if (cur<n-1) for (int r=0;r<6;r++) FillRect(ax-r,y0+colH+15-r,2*r+1,1,fg) ;
 }
 
+bool InstrumentView::HostNudge(FourCC id,unsigned short mask,int times) {
+	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		UIField &f=it->CurrentItem() ;
+		if (f.IsStatic() || ((UIIntVarField &)f).GetVariableID()!=id) continue ;
+		for (int i=0;i<times;i++) f.ProcessArrow(mask) ;
+		isDirty_=true ;
+		return true ;
+	}
+	return false ;
+}
+
+bool InstrumentView::HostRange(FourCC id,int &min,int &max) {
+	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		UIField &f=it->CurrentItem() ;
+		if (f.IsStatic() || ((UIIntVarField &)f).GetVariableID()!=id) continue ;
+		min=((UIIntVarField &)f).Min() ; max=((UIIntVarField &)f).Max() ;
+		return true ;
+	}
+	return false ;
+}
+
+int InstrumentView::HostKinds(int *kd) {
+	int pg[10], cur ;
+	return drawColumn(pg,kd,cur) ;
+}
+
 int InstrumentView::HostDrawings(int &cur) {
 	int pg[10], kd[10] ;
 	return drawColumn(pg,kd,cur) ;
@@ -4573,8 +4635,9 @@ void InstrumentView::drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) 
 	for (int q=0;q<MOD_SOURCES;q++) {
 		int y=Y+6+q*RH ;
 		bool on=modAny(si,q) ;
-		GUIColor ink=on?fg:dim ;
-		if (q==k) { FillRect(X,y-3,W,RH-4,fg,8) ; ink=panel ; }
+		GUIColor mc=modInk(q,bg) ;
+		GUIColor ink=on?mc:dim ;
+		if (q==k) { FillRect(X,y-3,W,RH-4,on?mc:fg,8) ; ink=panel ; }
 		DrawText(X+10,y+4,srcN[q],ink,1) ;
 		int px=X+106, pw=40, ph=16, py0=y+4, pyl=-1 ;
 		for (int x=0;x<=pw;x+=2) {
@@ -4593,7 +4656,7 @@ void InstrumentView::drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) 
 			int tw=8*TextLen(t)+14 ;
 			if (cx+tw>cxEnd) { DrawText(cx,y+7,"...",ink,0) ; break ; }
 			FillRect(cx,y,tw,22,ink,11) ;
-			FillRect(cx+2,y+2,tw-4,18,q==k?fg:panel,9) ;
+			FillRect(cx+2,y+2,tw-4,18,q==k?mc:panel,9) ;
 			DrawText(cx+7,y+7,t,ink,0) ;
 			cx+=tw+6 ;
 		}
@@ -4618,7 +4681,7 @@ void InstrumentView::drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) 
 		FillRect(bx,cy,bw,1,faint) ;
 		FillRect(bx+bw/2,cy-3,1,7,ink) ;
 		int len=bw/2*(a<0?-a:a)/100 ;
-		if (len>0) FillRect(a<0?bx+bw/2-len:bx+bw/2,cy-2,len,5,ink,1) ;
+		if (len>0) FillRect(a<0?bx+bw/2-len:bx+bw/2,cy-2,len,5,modInk(k,bg),1) ;
 		char t[8] ;
 		snprintf(t,sizeof(t),a?"%+d":".",a) ;
 		DrawText(lx+lw-8*int(strlen(t)),y+(lh-12)/2,t,ink,0) ;
@@ -4628,7 +4691,7 @@ void InstrumentView::drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) 
 	if (!amt) for (int d=1;d<MD_COUNT;d++) { int a=si->ModAmount(k,d) ; if ((a<0?-a:a)>(amt<0?-amt:amt)) amt=a ; }
 	float depth=(amt<0?-amt:amt)/100.0f ;
 	if (depth<0.12f) depth=0.12f ;
-	GUIColor ink=amt?fg:dim ;
+	GUIColor ink=amt?modInk(k,bg):dim ;
 	int gx=X+8, gw=W/2-24, gTop=sepY+10, gBot=Y+H-10 ;
 	int mid=(gTop+gBot)/2, half=(gBot-gTop)/2 ;
 	if (k<2) {
@@ -4908,7 +4971,7 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 		if (pads) DrawText(X+8,ny+36,PlaitsVoice::DxPatchName(pa),Mix(bg,fg,65),1) ;
 		else DrawText(nx,Y+H-28,PlaitsVoice::DxPatchName(pa),Mix(bg,fg,65),1) ;
 	}
-	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,50),1) ;
+	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,g_chanchoHost?16:50),1) ;
 	if (!pads) return ;
 	// trk2als: las palancas: cada eje con lo que tiene mapeado (el primero; si
 	// hay más, "+n"). El punto va dentro del recorrido de ese mapeo y se mueve
@@ -5330,7 +5393,7 @@ void InstrumentView::drawStickList(SampleInstrument *si,int X,int Y,int W,int H)
 		int sel=(palRow_<0)?0:(palRow_>=n?n-1:palRow_) ;
 		snprintf(t,sizeof(t),"%d/%d",sel+1,n) ;
 		DrawText(X+8+16*9,Y+6,t,dim,1) ;
-		DrawText(X+W-8-16*3,Y+6,"L R",palEdit_?fg:dim,1) ;
+		DrawText(X+W-8-16*3,Y+6,"L R",g_chanchoHost?Mix(bg,fg,16):palEdit_?fg:dim,1) ;
 	}
 	if (n<=0) {
 		DrawText(X+8,Y+60,"sin mapeos",fg,1) ;
@@ -5474,6 +5537,7 @@ bool InstrumentView::StickAddMap(View &v,SampleInstrument *si,int axis,FourCC id
 // trk2als: una palanca: un marco, una cruz que sigue al punto y el punto.
 // Arriba el nombre y valor del eje Y, abajo los del X
 void InstrumentView::drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot) {
+	if (hostPads_) { HostPad hp ; hp.x=x ; hp.y=y ; hp.s=s ; hostPads_->push_back(hp) ; }
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
 	GUIColor dim=Mix(bg,fg,50) ;
 	if (xf<0) xf=0 ;

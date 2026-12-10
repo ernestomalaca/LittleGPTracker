@@ -246,9 +246,9 @@ void ChanchoSinte::PedirDibujos() {
 		ChanchoWorld::Capture(t, p) ;
 		{
 			std::lock_guard<std::mutex> g(v->m) ;
-			v->p.count = p.count ;
-			v->p.cur = p.cur ;
-			v->p.px.swap(p.px) ;
+			unsigned sr = v->p.serial ;
+			v->p = std::move(p) ;
+			v->p.serial = sr + 1 ;
 		}
 		v->serial++ ;
 		v->busy = false ;
@@ -261,6 +261,38 @@ void ChanchoSinte::Tecla(const char *sdlName, bool down) {
 	// (antes, que Chancho esté en esta pista: la tecla es para su instrumento)
 	if (down) ChanchoWorld::Run([t] { ChanchoWorld::GoDrawing(t, -1) ; }) ;
 	ChanchoWorld::Key(sdlName, down) ;
+}
+
+// --- lo que hace el mouse (en el hilo de Chancho; luego se vuelve a dibujar)
+void ChanchoSinte::Mover(int k, uint32_t id, int mask, int n) {
+	if (!synth_ || n <= 0) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, k, id, mask, n] { ChanchoWorld::Nudge(t, k, id, mask, n) ; }) ;
+	PedirDibujos() ;
+}
+
+void ChanchoSinte::Monto(int src, int dest, int amt) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, src, dest, amt] { ChanchoWorld::SetModAmount(t, src, dest, amt) ; }) ;
+	PedirDibujos() ;
+}
+
+void ChanchoSinte::PasoMod(int src, bool rate, int d) {
+	if (!synth_ || !d) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, src, rate, d] { ChanchoWorld::StepMod(t, src, rate, d) ; }) ;
+	PedirDibujos() ;
+}
+
+void ChanchoSinte::Palanca(int axis, uint32_t id, std::function<void(bool)> hecho) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, axis, id, hecho] {
+		bool ok = ChanchoWorld::AddStick(t, axis, id) ;
+		juce::MessageManager::callAsync([hecho, ok] { if (hecho) hecho(ok) ; }) ;
+	}) ;
+	PedirDibujos() ;
 }
 
 void ChanchoSinte::IrADibujo(int k) {

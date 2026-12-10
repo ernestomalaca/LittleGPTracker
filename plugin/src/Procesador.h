@@ -9,6 +9,7 @@
 #include "../engine/ChanchoSynth.h"
 #include "../world/ChanchoWorld.h"
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -52,6 +53,12 @@ public:
 	void PedirDibujos() ;
 	void Tecla(const char *sdlName, bool down) ;
 	void IrADibujo(int k) ;
+	// el mouse: como A + flecha en una caja (k: el dibujo), un monto de MOD,
+	// la forma / ritmo de una fuente, una palanca a una caja
+	void Mover(int k, uint32_t id, int mask, int n) ;
+	void Monto(int src, int dest, int amt) ;
+	void PasoMod(int src, bool rate, int d) ;
+	void Palanca(int axis, uint32_t id, std::function<void(bool)> hecho) ;
 	// presets
 	int NumPresets() const { return (int)names_.size() ; }
 	std::string Preset(int i) const { return i >= 0 && i < (int)names_.size() ? names_[(size_t)i] : "" ; }
