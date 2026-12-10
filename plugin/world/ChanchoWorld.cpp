@@ -1,5 +1,6 @@
 // trk2als: Chancho entero dentro del plugin (ver ChanchoWorld.h)
 
+#include <pthread.h>
 #include "ChanchoWorld.h"
 #include <SDL2/SDL.h>
 #include "Adapters/SDL2/GUI/GUIFactory.h"
@@ -146,7 +147,20 @@ bool ChanchoWorld::Start(const std::string &root, int waitMs) {
 		std::lock_guard<std::mutex> g(startLock) ;
 		if (!started) {
 			started = true ;
-			std::thread(worldMain, root).detach() ;
+			// pila grande (en la Mac los hilos traen 512 KB; en la consola, 8 MB)
+			pthread_attr_t at ;
+			pthread_attr_init(&at) ;
+			pthread_attr_setstacksize(&at, 8 * 1024 * 1024) ;
+			pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED) ;
+			pthread_t th ;
+			std::string *r = new std::string(root) ;
+			if (pthread_create(&th, &at, [](void *a) -> void * {
+				std::string *rr = (std::string *)a ;
+				worldMain(*rr) ;
+				delete rr ;
+				return 0 ;
+			}, r) != 0) { delete r ; std::thread(worldMain, root).detach() ; }
+			pthread_attr_destroy(&at) ;
 		}
 	}
 	for (int t = 0; t < waitMs && !ready; t += 20) SDL_Delay(20) ;

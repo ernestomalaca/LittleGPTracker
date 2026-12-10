@@ -15,7 +15,9 @@
 
 // trk2als: si el programa truena, deja crash.log (en la carpeta raíz) con la
 // pila de llamadas: dónde falló, para poder arreglarlo
-#if defined(__APPLE__) || defined(__linux__)
+// (dentro del plugin de Live no: los avisos de crash son de todo el programa
+// y le quitarían los suyos a Live)
+#if (defined(__APPLE__) || defined(__linux__)) && !defined(CHANCHO_PLUGIN)
 #include <execinfo.h>
 #include <signal.h>
 #include <fcntl.h>

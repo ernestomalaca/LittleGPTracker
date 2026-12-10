@@ -56,7 +56,7 @@ target_include_directories(ChanchoSinte PRIVATE
     ../sources)
 
 target_compile_definitions(ChanchoSinte PRIVATE
-    _64BIT CPP_MEMORY SDL2 _FEAT_MIDI_LOCK
+    _64BIT CPP_MEMORY SDL2 _FEAT_MIDI_LOCK CHANCHO_PLUGIN
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 

@@ -44,7 +44,7 @@ clean:
 #   make build/worldtest
 WSRC := $(shell cat world/fuentes.txt)
 WOBJ := $(patsubst %,wbuild/%.o,$(subst ../,,$(WSRC)))
-WDEF := -D_64BIT -DCPP_MEMORY -DSDL2 -D_FEAT_MIDI_LOCK
+WDEF := -D_64BIT -DCPP_MEMORY -DSDL2 -D_FEAT_MIDI_LOCK -DCHANCHO_PLUGIN
 wbuild/%.cpp.o: CXXFLAGS = -O2 -g -std=gnu++03 $(WDEF) $(INC) -w
 wbuild/%.CPP.o: CXXFLAGS = -O2 -g -std=gnu++03 $(WDEF) $(INC) -w
 wbuild/%.cc.o: CXXFLAGS = -O2 -g -std=gnu++11 $(WDEF) $(INC) -w
