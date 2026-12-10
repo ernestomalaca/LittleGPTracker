@@ -31,6 +31,12 @@ jobs:
           cp -R "build/ChanchoSinte_artefacts/Release/AU/Chancho Sinte.component" salida/
           cp -R "build/ChanchoSinte_artefacts/Release/VST3/Chancho Sinte.vst3" salida/
           cp plugin/LEEME-mac.txt salida/
+          # firmar otra vez (ad hoc) con todo adentro: JUCE firma el VST3 antes
+          # de poner moduleinfo.json y Live lo rechaza ("sealed resource")
+          for b in "salida/Chancho Sinte.component" "salida/Chancho Sinte.vst3"; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --deep --strict --verbose=2 "$b"
+          done
           cd salida && ditto -c -k --sequesterRsrc --keepParent . ../Chancho-Sinte-mac.zip
       - uses: actions/upload-artifact@v4
         with:
