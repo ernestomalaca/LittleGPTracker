@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.5)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.6)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:
@@ -18,7 +18,14 @@ USAR
 - Arriba, la barra: el logo, ‹ el sonido › y su carpeta (menú; la rueda
   también pasa de sonido), guardar, a consola, de consola, la dirección de
   la consola (verde si contesta; prende el botón WEB en Proyecto) y el tema.
-- Guardar (y a consola): el nombre y la carpeta; "+ carpeta nueva" la crea.
+- Cada sonido lleva una etiqueta: bass, lead, pluck, keys, pad, chord, fx u
+  other (la píldora junto al nombre). ‹ › pasan entre los de la misma
+  etiqueta; clic en la píldora: todos, por etiqueta. Los DX de fábrica la
+  sacan de su carpeta; los tuyos sin etiqueta van en other.
+- Guardar (y a consola): el nombre, la etiqueta y la carpeta; "+ carpeta
+  nueva" la crea.
+- Borrar: el sonido que suena (pregunta antes; no se puede deshacer). Los DX
+  de fábrica no se borran.
 - Abajo, las 7 pantallas del sinte (en el orden de la flecha abajo). En el
   octavo lugar, una frase al azar cada vez que lo abres (clic: otra) y de
   dónde viene (clic en una caja: su página). Las frases están en

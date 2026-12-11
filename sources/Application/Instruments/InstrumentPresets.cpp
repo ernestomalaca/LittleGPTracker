@@ -96,6 +96,112 @@ static bool byName(const std::string &a,const std::string &b) {
 	return ka!=kb?ka<kb:a<b ;
 }
 
+/************************************************************
+ trk2als: etiquetas (y borrar)
+ ************************************************************/
+
+static int tagCacheGen = 0 ;   // cambia al guardar o borrar: se vuelve a leer
+struct TagInfo { int tag, kind, gen ; } ;
+static std::map<std::string, TagInfo> &tagCache() {
+	static std::map<std::string, TagInfo> c ;
+	return c ;
+}
+
+const char *InstrumentPresets::TagName(int tag) {
+	static const char *names[TAG_COUNT] = {"bass", "lead", "pluck", "keys", "pad", "chord", "fx", "other"} ;
+	return tag >= 0 && tag < TAG_COUNT ? names[tag] : "" ;
+}
+
+// los de fábrica (sin etiqueta): por su carpeta ("Sintes/DX/Bajos/...")
+static int tagFromFolder(const std::string &name) {
+	std::string low = sortKey(name) ;
+	struct M { const char *word ; int tag ; } ms[] = {
+		{"/bajos/", 0}, {"/metales/", 1}, {"/pulsadas/", 2}, {"/pianos/", 3}, {"/organos/", 3},
+		{"/campanas/", 3}, {"/pads/", 4}, {"/cuerdas/", 4}, {"/raros/", 6},
+		{"/bass/", 0}, {"/lead/", 1}, {"/pluck/", 2}, {"/keys/", 3}, {"/pad/", 4}, {"/chord/", 5}, {"/fx/", 6},
+	} ;
+	low = "/" + low ;
+	for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++)
+		if (low.find(ms[i].word) != std::string::npos) return ms[i].tag ;
+	return InstrumentPresets::TAG_OTHER ;
+}
+
+static bool tagLookup(const std::string &name, int &tag, int &kind) {
+	std::map<std::string, TagInfo> &c = tagCache() ;
+	std::map<std::string, TagInfo>::iterator it = c.find(name) ;
+	if (it != c.end() && it->second.gen == tagCacheGen) { tag = it->second.tag ; kind = it->second.kind ; return true ; }
+	InstrumentPresets::Info info ;
+	if (!InstrumentPresets::Describe(name, info)) return false ;
+	kind = info.kind ;
+	tag = kind == InstrumentPresets::PK_KIT ? -1 : (info.tag >= 0 ? info.tag : tagFromFolder(name)) ;
+	TagInfo ti ;
+	ti.tag = tag ; ti.kind = kind ; ti.gen = tagCacheGen ;
+	c[name] = ti ;
+	return true ;
+}
+
+int InstrumentPresets::TagOf(const std::string &name) {
+	int tag, kind ;
+	if (IsLib(name)) return TAG_OTHER ;
+	return tagLookup(name, tag, kind) ? tag : (int)TAG_OTHER ;
+}
+
+static void listTagged(const std::string &folder, int tag, int kind, std::vector<std::string> &out) {
+	std::vector<std::string> folders, presets ;
+	InstrumentPresets::ListFolder(folder, folders, presets) ;
+	for (size_t i = 0; i < presets.size(); i++) {
+		std::string n = folder.empty() ? presets[i] : folder + "/" + presets[i] ;
+		int t, k ;
+		if (!tagLookup(n, t, k) || t < 0) continue ;   // (los kits no)
+		if (kind >= 0 && k != kind) continue ;
+		if (tag >= 0 && t != tag) continue ;
+		out.push_back(n) ;
+	}
+	for (size_t i = 0; i < folders.size(); i++) {
+		if (folder.empty() && folders[i] == InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT)) continue ;
+		listTagged(folder.empty() ? folders[i] : folder + "/" + folders[i], tag, kind, out) ;
+	}
+}
+
+static bool byLeaf(const std::string &a, const std::string &b) {
+	size_t pa = a.rfind('/'), pb = b.rfind('/') ;
+	return byName(pa == std::string::npos ? a : a.substr(pa + 1), pb == std::string::npos ? b : b.substr(pb + 1)) ;
+}
+
+void InstrumentPresets::ListByTag(int tag, int kind, std::vector<std::string> &out) {
+	out.clear() ;
+	listTagged("", tag, kind, out) ;
+	std::stable_sort(out.begin(), out.end(), byLeaf) ;
+}
+
+bool InstrumentPresets::CanRemove(const std::string &name) {
+	if (name.empty() || IsLib(name) || !Exists(name)) return false ;
+	return sortKey(name).find("sintes/dx/") != 0 ;   // (los de fábrica)
+}
+
+bool InstrumentPresets::Remove(const std::string &name) {
+	if (!CanRemove(name)) return false ;
+	Path folder = presetPath(name) ;
+	FileSystem *fs = FileSystem::GetInstance() ;
+	I_Dir *dir = fs->Open(folder.GetPath().c_str()) ;
+	if (dir) {   // lo de adentro (preset.xml, sus .wav, la muestra)
+		dir->GetContent((char *)"*") ;
+		IteratorPtr<Path> it(dir->GetIterator()) ;
+		std::vector<std::string> files ;
+		for (it->Begin(); !it->IsDone(); it->Next()) {
+			Path p = it->CurrentItem() ;
+			std::string n = p.GetName() ;
+			if (n == "." || n == ".." || p.IsDirectory()) continue ;
+			files.push_back(p.GetPath()) ;
+		}
+		delete dir ;
+		for (size_t i = 0; i < files.size(); i++) fs->Delete(files[i].c_str()) ;
+	}
+	fs->Delete(folder.GetPath().c_str()) ;   // (la carpeta, ya vacía)
+	tagCacheGen++ ;
+	return !folder.Exists() ;
+}
+
 std::string &InstrumentPresets::LastFolder() {
 	static std::string last ;
 	return last ;
@@ -230,6 +336,7 @@ bool InstrumentPresets::Save(SampleInstrument *instr, const std::string &name) {
 	}
 	top.InsertEndChild(data) ;
 	doc.InsertEndChild(top) ;
+	tagCacheGen++ ;   // (la etiqueta de este pudo cambiar)
 	return doc.SaveFile() ;
 }
 
@@ -328,6 +435,10 @@ bool InstrumentPresets::Load(SampleInstrument *instr, const std::string &name) {
 	}
 	instr->FindVariable(SIP_S_SDET)->Reset() ;
 	instr->FindVariable(SIP_P_MAP)->SetString("") ;   // trk2als: palancas: las de fábrica si el preset no trae
+	{   // trk2als: la etiqueta: la del preset; si no trae, la de su carpeta (o other)
+		int tg = TagOf(name) ;
+		instr->FindVariable(SIP_S_TAG)->SetInt(tg < 0 ? (int)TAG_OTHER : tg) ;
+	}
 	// luego todos los parámetros (los que este instrumento conozca)
 	bool newFilter = false ;
 	for (TiXmlElement *p = data->FirstChildElement("PARAM"); p; p = p->NextSiblingElement("PARAM")) {
@@ -511,6 +622,9 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 		if (!strcmp(n, "s patch")) out.synthPatch = atoi(v) ;
 		if (!strcmp(n, "s desafina")) out.synthDet = atoi(v) ;
 		if (!strcmp(n, "s transpose")) out.transpose = atoi(v) ;
+		if (!strcmp(n, "s tag")) {
+			for (int k = 0; k < TAG_COUNT; k++) if (!strcmp(v, TagName(k))) out.tag = k ;
+		}
 	}
 	size_t pos = 0 ;
 	while (pos < zones.size()) {

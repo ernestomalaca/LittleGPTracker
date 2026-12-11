@@ -3,6 +3,10 @@
 #include "Application/Instruments/SamplePool.h"
 #include "PresetDialog.h"
 #include "Application/Instruments/InstrumentPresets.h"
+#include "Application/Instruments/SampleInstrument.h"
+#include "Application/Instruments/InstrumentBank.h"
+#include "Application/Model/Project.h"
+#include "MessageBox.h"
 #include "Application/Instruments/WavFile.h"
 #include "Application/Instruments/WarpStretch.h"
 #include "Application/Player/Player.h"
@@ -21,8 +25,6 @@
 
 #define PD_WIDTH 28
 #define PD_ROWS 12
-#define LIST_ROWS 6
-#define TREE_ROWS 8
 #define PREVIEW_WAIT 380   // ms quieto en un preset antes de que suene
 
 static const char *previewTmp = "root:presetpreview.wav" ;
@@ -38,6 +40,7 @@ static int autoCloseOn = -1 ;
 // trk2als: Favoritos: los sonidos marcados con X (bin:favoritos.txt, uno por
 // renglón con su carpeta). Una categoría más, la última de la izquierda
 static const char *FAV = "*fav" ;   // (con * no puede ser una carpeta de verdad)
+static const char *TAGV = "*tag" ;   // trk2als: todos los de una etiqueta
 static std::vector<std::string> &favs() {
 	static std::vector<std::string> list ;
 	static bool loaded = false ;
@@ -106,6 +109,9 @@ PresetDialog::PresetDialog(View &view, bool forSave, int kind)
 	marqLen_ = marqRoom_ = marqShown_ = 0 ;
 	pick_ = PICK_NONE ;
 	pickInstr_ = -1 ;
+	tag_ = -1 ;
+	bBack_ = bCombo_ = false ;
+	tagsOn_ = kind_ != InstrumentPresets::PK_KIT ;   // (los kits no llevan etiqueta)
 	InstrumentPresets::ForgetLibCounts() ;   // por si se agregaron samples (p. ej. desde chancho.local)
 	folder_ = InstrumentPresets::LastFolder() ;   // se abre donde se quedó
 	if (kind_ >= 0) {   // solo un tipo: en su carpeta (Kits...) si la hay
@@ -141,6 +147,59 @@ PresetDialog::PresetDialog(View &view, bool forSave, int kind)
 	bool any = false ;
 	for (size_t i = 0; i < entries_.size(); i++) if (entries_[i].kind != K_UP) any = true ;
 	col_ = any ? 1 : 0 ;
+	// trk2als: se abre en la etiqueta del sonido que tiene (al guardar: la fila
+	// dice con cuál se guarda)
+	if (tagsOn_) {
+		SampleInstrument *si = curInstr() ;
+		int tg = si && !si->IsKit() ? si->GetSimpler(SIP_S_TAG) : -1 ;
+		if (forSave_) tag_ = tg < 0 ? (int)InstrumentPresets::TAG_OTHER : tg ;
+		else if (tg >= 0) setTag(tg) ;
+	}
+}
+
+void PresetDialog::SetLauncher(PresetLauncher *l) {
+	launcher_ = l ;
+	if (!l) return ;
+	std::string cur = l->LaunchCurrent() ;
+	// trk2als: la etiqueta del sonido que tiene esa pista (un kit: las carpetas)
+	if (tagsOn_ && !forSave_ && cur.find('/') != std::string::npos) {
+		int tg = InstrumentPresets::TagOf(cur) ;
+		if (tg != tag_) setTag(tg) ;
+	}
+	if (folder_ != TAGV) return ;   // (en la etiqueta: el que tiene la pista, elegido)
+	for (size_t i = 0; i < entries_.size(); i++)
+		if (entries_[i].kind == K_PRESET && full(entries_[i].name) == cur) selected_ = (int)i ;
+	if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
+}
+
+SampleInstrument *PresetDialog::curInstr() {
+	if (!viewData_ || !viewData_->project_) return 0 ;
+	I_Instrument *in = viewData_->project_->GetInstrumentBank()->GetInstrument(viewData_->currentInstrument_) ;
+	return in && in->GetType() == IT_SAMPLE ? (SampleInstrument *)in : 0 ;
+}
+
+// otra etiqueta: -1 = "all" (las carpetas de siempre)
+void PresetDialog::setTag(int t) {
+	stopPreview() ;
+	if (forSave_) {   // al guardar: la etiqueta del sonido
+		tag_ = t < 0 ? 0 : t ;
+		SampleInstrument *si = curInstr() ;
+		if (si) si->FindVariable(SIP_S_TAG)->SetInt(tag_) ;
+		return ;
+	}
+	if (tag_ < 0 && folder_ != TAGV) allFolder_ = folder_ ;
+	tag_ = t ;
+	if (t >= 0) folder_ = TAGV ;
+	else {
+		folder_ = allFolder_ ;
+		buildTree() ;
+	}
+	load() ;
+	// el que tiene la pista, elegido
+	std::string cur = launcher_ ? launcher_->LaunchCurrent() : std::string() ;
+	for (size_t i = 0; i < entries_.size(); i++)
+		if (entries_[i].kind == K_PRESET && !cur.empty() && full(entries_[i].name) == cur) selected_ = (int)i ;
+	if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
 }
 
 // la última carpeta de la samplelib (aparte de la de los presets)
@@ -158,6 +217,8 @@ void PresetDialog::SetPick(int mode, int toInstr, int current) {
 	pick_ = mode ;
 	pickInstr_ = toInstr ;
 	pickCurrent_.clear() ;
+	tagsOn_ = false ;   // (la samplelib: archivos, sin etiquetas)
+	tag_ = -1 ;
 	// el archivo que tiene ahora, si viene de la samplelib: palomita y flechas
 	SamplePool *pool = SamplePool::GetInstance() ;
 	if (current >= 0 && current < pool->GetNameListSize()) {
@@ -179,7 +240,7 @@ void PresetDialog::SetPick(int mode, int toInstr, int current) {
 	buildTree() ;
 	for (size_t i = 0; i < entries_.size(); i++)
 		if (entries_[i].kind == K_PRESET && full(entries_[i].name) == pickCurrent_) selected_ = int(i) ;
-	if (selected_ >= LIST_ROWS) top_ = selected_ - LIST_ROWS + 1 ;
+	if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
 	col_ = entries_.empty() ? 0 : 1 ;
 }
 
@@ -206,7 +267,7 @@ static bool splitSf2(const std::string &full, std::string &file, int &idx) {
 }
 
 std::string PresetDialog::full(const std::string &n) {
-	if (folder_ == FAV) return n ;   // en Favoritos cada uno trae su carpeta
+	if (folder_ == FAV || folder_ == TAGV) return n ;   // en Favoritos (y en una etiqueta) cada uno trae su carpeta
 	return folder_.empty() ? n : folder_ + "/" + n ;
 }
 
@@ -309,6 +370,22 @@ void PresetDialog::load() {
 	entries_.clear() ;
 	Entry e ;
 	e.ptype = -1 ; e.zones = 0 ;
+	if (folder_ == TAGV) {   // trk2als: todos los de la etiqueta, de cualquier carpeta
+		std::vector<std::string> names ;
+		InstrumentPresets::ListByTag(tag_, kind_, names) ;
+		for (size_t i = 0; i < names.size(); i++) {
+			InstrumentPresets::Info info ;
+			if (!InstrumentPresets::Describe(names[i], info)) continue ;
+			e.kind = K_PRESET ;
+			e.name = names[i] ;
+			e.ptype = info.kind ;
+			e.zones = info.zones ;
+			entries_.push_back(e) ;
+		}
+		selected_ = 0 ;
+		top_ = 0 ;
+		return ;
+	}
 	if (folder_ == FAV) {   // los favoritos que todavía existen (y son del tipo que se busca)
 		std::vector<std::string> &f = favs() ;
 		for (size_t i = 0; i < f.size(); i++) {
@@ -491,6 +568,7 @@ int PresetDialog::countSounds(const std::string &f) {
 // trk2als: atrás (← o B): a la carpeta de arriba, o a las categorías
 void PresetDialog::goBack() {
 	stopPreview() ;
+	if (folder_ == TAGV) { col_ = 2 ; return ; }   // (en una etiqueta: arriba, a las etiquetas)
 	if (depthOf(folder_) >= 2 && !(pick_ && folder_ == InstrumentPresets::LibFolder())) {
 		size_t slash = folder_.find_last_of('/') ;
 		std::string child = folder_.substr(slash + 1) + "/" ;
@@ -877,6 +955,38 @@ void PresetDialog::checkBadge(int bx, int by, GUIColor fg, GUIColor bg) {
 	for (int k = 0; k < 6; k++) FillRect(bx + 5 + k, by + 9 - k, 2, 2, bg) ;
 }
 
+// trk2als: la fila de etiquetas (all y las 8; al guardar, sin all). No caben
+// todas con la letra grande: se ven las que caben alrededor de la elegida
+void PresetDialog::drawTags(int y, GUIColor fg, GUIColor bg, GUIColor acc, GUIColor dim) {
+	int x0 = 24, xr = 616 ;
+	if (forSave_) { DrawText(x0, y + 7, "con:", dim, 1) ; x0 += 16 * 5 ; }
+	int first = forSave_ ? 0 : -1, last = InstrumentPresets::TAG_COUNT - 1 ;
+	const int gap = 6 ;
+	// desde cuál se dibuja: la elegida, y hacia atrás mientras quepa con las de después
+	int sel = tag_ < first ? first : tag_ ;
+	int from = sel, used = 0 ;
+	for (int t = sel; t <= last; t++) used += 16 * (int)strlen(t < 0 ? "all" : InstrumentPresets::TagName(t)) + 16 + gap ;
+	int room = xr - x0 - 24 ;
+	while (from > first) {
+		int w = 16 * (int)strlen(from - 1 < 0 ? "all" : InstrumentPresets::TagName(from - 1)) + 16 + gap ;
+		if (used + w > room) break ;
+		used += w ;
+		from-- ;
+	}
+	int x = x0 ;
+	if (from > first) { DrawText(x, y + 7, "<", dim, 1) ; x += 20 ; }
+	for (int t = from; t <= last; t++) {
+		const char *nm = t < 0 ? "all" : InstrumentPresets::TagName(t) ;
+		int w = 16 * (int)strlen(nm) + 16 ;
+		if (x + w > xr - (t < last ? 20 : 0)) { DrawText(xr - 16, y + 7, ">", dim, 1) ; break ; }
+		bool on = t == tag_ ;
+		if (on) FillRect(x, y, w, 30, col_ == 2 ? acc : Mix(bg, fg, 80), 15) ;
+		else FrameRect(x, y, w, 30, Mix(bg, fg, 30), 15, 2) ;
+		DrawText(x + 8, y + 7, nm, on ? bg : dim, 1) ;
+		x += w + gap ;
+	}
+}
+
 void PresetDialog::drawShapes() {
 	marqLen_ = marqRoom_ = 0 ;
 	const int PX = 8, PY = 8, PW = 624, PH = 464 ;
@@ -889,7 +999,8 @@ void PresetDialog::drawShapes() {
 	const char *t = pick_ == PICK_SF2 ? "SOUNDFONTS" : pick_ == PICK_LOOP ? "LOOPS" : pick_ ? "SAMPLES" :
 	                forSave_ ? "GUARDAR EN" : (kind_ == InstrumentPresets::PK_KIT ? "KITS" : "SONIDOS") ;
 	DrawText(32, 24, t, acc, 1) ;
-	std::string where = folder_.empty() ? std::string("sueltos") : folder_ == FAV ? std::string("Favoritos") : folder_ ;
+	std::string where = folder_.empty() ? std::string("sueltos") : folder_ == FAV ? std::string("Favoritos") :
+	                    folder_ == TAGV ? std::string("de todas las carpetas") : folder_ ;
 	if (pick_ && InstrumentPresets::IsLib(where)) where = where.substr(where.find('/') + 1) ;   // "Librería/Drums"
 	for (size_t i = 0; (i = where.find('/', i)) != std::string::npos; i += 3) where.replace(i, 1, " / ") ;
 	{   // trk2als: grande, en lo que deja el título
@@ -900,12 +1011,17 @@ void PresetDialog::drawShapes() {
 		DrawText(PX + PW - 24 - 16 * TextLen(where), 24, where.c_str(), dim, 1) ;
 	}
 
+	// trk2als: las etiquetas, arriba
+	int top0 = 56 ;
+	if (tagsOn_) { drawTags(56, fg, bg, acc, dim) ; top0 = 100 ; }
+	bool byTag = folder_ == TAGV ;   // (una etiqueta: sin carpetas, la lista a lo ancho)
+
 	// columna de carpetas
-	const int TX = 24, TY = 56, TW = 196, TH = 340, TR = 40 ;
-	FillRect(TX, TY, TW, TH, colBg, 8) ;
+	const int TX = 24, TY = top0, TW = 196, TH = tagsOn_ ? 296 : 340, TR = 40 ;
+	if (!byTag) FillRect(TX, TY, TW, TH, colBg, 8) ;
 	if (treeSel_ < treeTop_) treeTop_ = treeSel_ ;
-	if (treeSel_ >= treeTop_ + TREE_ROWS) treeTop_ = treeSel_ - TREE_ROWS + 1 ;
-	for (int i = 0; i < TREE_ROWS && treeTop_ + i < (int)tree_.size(); i++) {
+	if (treeSel_ >= treeTop_ + treeRows()) treeTop_ = treeSel_ - treeRows() + 1 ;
+	for (int i = 0; !byTag && i < treeRows() && treeTop_ + i < (int)tree_.size(); i++) {
 		const Node &n = tree_[treeTop_ + i] ;
 		int y = TY + 10 + i * TR ;
 		bool sel = (treeTop_ + i == treeSel_) ;
@@ -932,11 +1048,14 @@ void PresetDialog::drawShapes() {
 	}
 
 	// la lista
-	const int LX = 232, LW = 384, LY = 56, RH = 54 ;
+	const int LX = byTag ? 24 : 232, LW = byTag ? 584 : 384, LY = top0, RH = 54 ;
 	int n = (int)entries_.size() ;
 	if (selected_ < top_) top_ = selected_ ;
-	if (selected_ >= top_ + LIST_ROWS) top_ = selected_ - LIST_ROWS + 1 ;
-	if (n == 0 && folder_ == FAV) {
+	if (selected_ >= top_ + listRows()) top_ = selected_ - listRows() + 1 ;
+	if (n == 0 && byTag) {
+		DrawText(LX + 8, LY + 12, "Nada con esta etiqueta", fg, 1) ;
+		DrawText(LX + 8, LY + 36, "guarda un sonido con ella", dim, 1) ;
+	} else if (n == 0 && folder_ == FAV) {
 		DrawText(LX + 8, LY + 12, "Todavía no hay", fg, 1) ;
 		DrawText(LX + 8, LY + 36, "X en un sonido lo", dim, 1) ;
 		DrawText(LX + 8, LY + 60, "agrega aquí", dim, 1) ;
@@ -944,7 +1063,7 @@ void PresetDialog::drawShapes() {
 		DrawText(LX + 8, LY + 12, kind_ == InstrumentPresets::PK_KIT ? "Todavía no hay kits aquí" : "Elige una carpeta", fg, 1) ;
 		DrawText(LX + 8, LY + 36, "a la izquierda", dim, 1) ;
 	}
-	for (int i = 0; i < LIST_ROWS && top_ + i < n; i++) {
+	for (int i = 0; i < listRows() && top_ + i < n; i++) {
 		const Entry &e = entries_[top_ + i] ;
 		int y = LY + i * RH ;
 		bool sel = (top_ + i == selected_) ;
@@ -969,7 +1088,7 @@ void PresetDialog::drawShapes() {
 			else if (e.ptype == InstrumentPresets::PK_MULTI) snprintf(b, sizeof(b), "%d zonas", e.zones) ;
 			else b[0] = 0 ;   // un sample: ya lo dice su apartado
 			sub = b ;
-			if (folder_ == FAV) {   // su nombre, y abajo de dónde es
+			if (folder_ == FAV || byTag) {   // su nombre, y abajo de dónde es
 				name = leafOf(e.name) ;
 				if (name.size() > 4 && (name.compare(name.size() - 4, 4, ".wav") == 0 || name.compare(name.size() - 4, 4, ".WAV") == 0))
 					name = name.substr(0, name.size() - 4) ;
@@ -1089,8 +1208,8 @@ void PresetDialog::drawShapes() {
 			}
 		}
 	}
-	if (n > LIST_ROWS) {   // barrita de lugar
-		int bh = LIST_ROWS * RH - 6, sy = LY + bh * top_ / n, sh = bh * LIST_ROWS / n ;
+	if (n > listRows()) {   // barrita de lugar
+		int bh = listRows() * RH - 6, sy = LY + bh * top_ / n, sh = bh * listRows() / n ;
 		if (sh < 12) sh = 12 ;
 		FillRect(LX + LW + 4, LY, 3, bh, card, 1) ;
 		FillRect(LX + LW + 4, sy, 3, sh, dim, 1) ;
@@ -1117,8 +1236,12 @@ void PresetDialog::drawShapes() {
 		if (forSave_) h = col_ == 0 ? "A entra · B cancela" : "A elige · < atrás" ;
 		else if (launcher_) h = col_ == 0 ? "A entra · B cierra" : "A lanza · B atrás" ;
 		else h = col_ == 0 ? "A entra · B cierra" : pick_ ? "A elige · < atrás" : "A carga · < atrás" ;
+		if (col_ == 2) h = forSave_ ? "< > etiqueta · abajo: carpetas" : "< > etiqueta · abajo: sonidos" ;
+		else if (col_ == 1 && !pick_ && !forSave_ && !entries_.empty() && entries_[selected_].kind == K_PRESET &&
+		         InstrumentPresets::CanRemove(full(entries_[selected_].name)))
+			h = launcher_ ? "A lanza · B+A borra" : "A carga · B+A borra" ;
 		DrawText(32, BY + 9, h, dim, 1) ;
-		if (!forSave_) {
+		if (!forSave_ && col_ != 2) {   // (en las etiquetas, la ayuda ocupa todo)
 			int x = R ;
 			if (launcher_) {
 				x -= 16 * 8 ;
@@ -1147,20 +1270,60 @@ void PresetDialog::OnFocus() {
 	schedulePreview() ;
 }
 
+static void DeleteCallback(View &v, ModalView &dialog) {
+	if (dialog.GetReturnCode() == MBL_YES) ((PresetDialog &)v).OnDelete() ;
+}
+
+void PresetDialog::OnDelete() {
+	if (delName_.empty()) return ;
+	bool ok = InstrumentPresets::Remove(delName_) ;
+	if (ok && isFav(delName_)) toggleFav(delName_) ;
+	View::SetNotification(ok ? "borrado" : "no se pudo borrar") ;
+	delName_.clear() ;
+	int keep = selected_ ;
+	load() ;
+	selected_ = entries_.empty() ? 0 : std::min(keep, (int)entries_.size() - 1) ;
+	if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
+	if (entries_.empty()) col_ = folder_ == TAGV ? 2 : 0 ;
+	isDirty_ = true ;
+}
+
 void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
+	// trk2als: B + A sobre un sonido: borrarlo (antes pregunta; los de fábrica no)
+	if (pressed && (mask & EPBM_A) && (bAt_ || (mask & EPBM_B)) && col_ == 1 && !pick_ && !forSave_ &&
+	    !entries_.empty() && entries_[selected_].kind == K_PRESET) {
+		bCombo_ = true ;
+		bHint_ = false ;
+		bAt_ = 0 ;        // (B ya se usó: ni sube ni cierra al soltarlo)
+		bBack_ = false ;
+		isDirty_ = true ;
+		std::string nm = full(entries_[selected_].name) ;
+		if (!InstrumentPresets::CanRemove(nm)) { View::SetNotification("los de fábrica no se borran") ; return ; }
+		stopPreview() ;
+		delName_ = nm ;
+		MessageBox *mb = new MessageBox(*this, "", MBBF_YES | MBBF_NO) ;
+		std::string tt = std::string("¿Borrar ") + leafOf(nm) + "?\nno se puede deshacer" ;
+		mb->Title(tt.c_str()).Label(MBL_YES, "Borrar").Label(MBL_NO, "No") ;
+		DoModal(mb, DeleteCallback) ;
+		return ;
+	}
 	// trk2als: B apretado un rato y soltado: sale del navegador desde
-	// cualquier carpeta (al apretarlo ya subió una; donde quedó se recuerda)
+	// cualquier carpeta (donde quedó se recuerda). En la lista, B solo sube
+	// al soltarlo (así B + A puede borrar)
 	if (!pressed) {
 		if (bAt_ && !(mask & EPBM_B)) {
 			bool hold = bLong(bAt_) ;
+			bool combo = bCombo_, back = bBack_ ;
 			bAt_ = 0 ;
 			bHint_ = false ;
+			bCombo_ = bBack_ = false ;
 			isDirty_ = true ;
-			if (hold && !IsFinished()) {
+			if (combo || IsFinished()) return ;
+			if (hold) {
 				if (pick_) pickLast() = bFolder_ ; else InstrumentPresets::LastFolder() = bFolder_ ;
 				stopPreview() ;
 				EndModal(launcher_ ? PD_CLOSED : 0) ;
-			}
+			} else if (back) goBack() ;
 		}
 		return ;   // soltar el botón que abrió la ventana no cuenta
 	}
@@ -1200,6 +1363,25 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 		else stopPreview() ;
 		return ;
 	}
+	if (col_ == 2) {   // trk2als: las etiquetas
+		if (mask & EPBM_B) {   // ya afuera: se cierra
+			stopPreview() ;
+			EndModal(launcher_ ? PD_CLOSED : 0) ;
+			return ;
+		}
+		if (mask == EPBM_LEFT || mask == EPBM_RIGHT) {
+			int first = forSave_ ? 0 : -1, cnt = InstrumentPresets::TAG_COUNT - first ;
+			int k = (tag_ - first + (mask == EPBM_RIGHT ? 1 : cnt - 1)) % cnt ;
+			setTag(k + first) ;
+			return ;
+		}
+		if (mask == EPBM_DOWN || mask == EPBM_A) {
+			if (!entries_.empty()) { col_ = 1 ; schedulePreview() ; }
+			else if (folder_ != TAGV && !tree_.empty()) col_ = 0 ;
+			return ;
+		}
+		return ;
+	}
 	if (col_ == 0) {   // las categorías
 		if (mask & EPBM_B) {   // ya afuera: se cierra
 			stopPreview() ;
@@ -1208,6 +1390,7 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 		}
 		int tn = (int)tree_.size() ;
 		if (tn == 0) { if (mask & EPBM_A) EndModal(0) ; return ; }
+		if (mask == EPBM_UP && treeSel_ == 0 && tagsOn_) { col_ = 2 ; return ; }   // (arriba: las etiquetas)
 		if (mask == EPBM_UP || mask == EPBM_DOWN) {
 			treeSel_ = (treeSel_ + (mask == EPBM_UP ? tn - 1 : 1)) % tn ;
 			folder_ = tree_[treeSel_].path ;
@@ -1222,12 +1405,14 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 		return ;
 	}
 	// la lista
-	if (mask == EPBM_B || mask == EPBM_LEFT) { goBack() ; return ; }
+	if (mask == EPBM_LEFT) { goBack() ; return ; }
+	if (mask == EPBM_B) { bBack_ = true ; return ; }   // (sube al soltarlo)
 	if (n == 0) return ;
+	if (mask == EPBM_UP && selected_ == 0 && tagsOn_) { stopPreview() ; col_ = 2 ; return ; }   // (arriba: las etiquetas)
 	if (mask == EPBM_UP) { selected_ = (selected_ + n - 1) % n ; schedulePreview() ; return ; }
 	if (mask == EPBM_DOWN) { selected_ = (selected_ + 1) % n ; schedulePreview() ; return ; }
-	if (mask == EPBM_L) { selected_ = selected_ >= LIST_ROWS ? selected_ - LIST_ROWS : 0 ; schedulePreview() ; return ; }
-	if (mask == EPBM_R) { selected_ = selected_ + LIST_ROWS < n ? selected_ + LIST_ROWS : n - 1 ; schedulePreview() ; return ; }
+	if (mask == EPBM_L) { selected_ = selected_ >= listRows() ? selected_ - listRows() : 0 ; schedulePreview() ; return ; }
+	if (mask == EPBM_R) { selected_ = selected_ + listRows() < n ? selected_ + listRows() : n - 1 ; schedulePreview() ; return ; }
 	if (mask == EPBM_RIGHT && entries_[selected_].kind == K_FOLDER) mask = EPBM_A ;   // → entra
 	if (mask == EPBM_A) {
 		Entry &e = entries_[selected_] ;

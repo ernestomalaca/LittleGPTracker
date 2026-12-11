@@ -14,6 +14,8 @@
 #include "Application/Views/ModalDialogs/SelectProjectDialog.h"
 #include "Application/Views/ModalDialogs/PresetDialog.h"
 #include "Application/Instruments/InstrumentPresets.h"
+#include "Application/Instruments/SampleInstrument.h"
+#include "Application/Views/SoundLauncher.h"
 #include "Foundation/Variables/WatchedVariable.h"
 #include "Player/Player.h"
 #include "Services/Midi/MidiService.h"
@@ -24,6 +26,7 @@
 #include <strings.h>
 #include <math.h>
 #include <stdlib.h>
+#include <time.h>
 #if defined(__unix__) || defined(__APPLE__)
 #include <utime.h>
 #endif
@@ -882,6 +885,48 @@ void AppWindow::Flush() {
     memcpy(_preScreenProp, _charScreenProp, 1200);
 };
 
+// trk2als: un proyecto nuevo trae un sonido al azar en cada pista, cada uno
+// de su etiqueta (como el Move): DRUMS un kit, BASS bass, HARMONY keys / pad /
+// chord / pluck, LEAD lead / pluck. (En el plugin no: cada pista de Live trae el suyo)
+#ifndef CHANCHO_PLUGIN
+static void kitsIn(const std::string &folder, std::vector<std::string> &out) {
+    std::vector<std::string> folders, presets;
+    InstrumentPresets::ListFolder(folder, folders, presets);
+    for (size_t i = 0; i < presets.size(); i++)
+        if (InstrumentPresets::KindOf(folder + "/" + presets[i]) == InstrumentPresets::PK_KIT)
+            out.push_back(folder + "/" + presets[i]);
+    for (size_t i = 0; i < folders.size(); i++) kitsIn(folder + "/" + folders[i], out);
+}
+
+static void fillNewProject(Project *project) {
+    srand((unsigned)System::GetInstance()->GetClock() ^ (unsigned)time(0));
+    static const int bass[1] = {0}, harm[4] = {3, 4, 5, 2}, lead[2] = {1, 2};
+    const int *tags[4] = {0, bass, harm, lead};
+    const int ntags[4] = {0, 1, 4, 2};
+    SoundLauncher *launcher = SoundLauncher::Current();
+    for (int ch = 0; ch < 4; ch++) {
+        if (!project->TrackExists(ch)) continue;
+        std::vector<std::string> pick;
+        if (ch == 0) kitsIn(InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT), pick);
+        else
+            for (int k = 0; k < ntags[ch]; k++) {
+                std::vector<std::string> v;
+                InstrumentPresets::ListByTag(tags[ch][k], -1, v);
+                pick.insert(pick.end(), v.begin(), v.end());
+            }
+        if (pick.empty()) continue;
+        std::string name = pick[(size_t)(rand() % (int)pick.size())];
+        int owner = project->GetTrackInstrument(ch);
+        I_Instrument *in = owner >= 0 ? project->GetInstrumentBank()->GetInstrument(owner) : 0;
+        if (!in || in->GetType() != IT_SAMPLE) continue;
+        if (!InstrumentPresets::Prepare(name) || !InstrumentPresets::Load((SampleInstrument *)in, name)) continue;
+        project->SetTrackName(ch, SoundLauncher::DisplayName(name).c_str());
+        if (launcher) launcher->SetPreset(owner, name);
+        Trace::Log("NUEVO", "pista %d: %s", ch + 1, name.c_str());
+    }
+}
+#endif
+
 void AppWindow::LoadProject(const Path &p) {
     Trace::Log("LoadProject", "%s\n", p.GetPath().c_str());
     _root = p;
@@ -967,6 +1012,9 @@ void AppWindow::LoadProject(const Path &p) {
     _clipView->AddObserver(*this);
 
     _currentView = _songView;
+#ifndef CHANCHO_PLUGIN
+    if (!succeeded) fillNewProject(project);   // trk2als: un proyecto nuevo: sus 4 sonidos al azar
+#endif
     if (missingSamples > 0) {   // trk2als: se movió o borró algo de la librería
         char m[96];
         snprintf(m, sizeof(m), "%s\nSe movieron o borraron de la\nlibrería o de los presets",

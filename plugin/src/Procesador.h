@@ -66,11 +66,16 @@ public:
 	void Palanca(int axis, uint32_t id, std::function<void(bool)> hecho) ;
 	// presets
 	int NumPresets() const { return (int)names_.size() ; }
+	int Etiqueta(int i) const { return i >= 0 && i < (int)tags_.size() ? tags_[(size_t)i] : 7 ; }   // (bass, lead... InstrumentPresets::TagName)
+	int EtiquetaActual() const ;
+	static const char *NombreEtiqueta(int t) ;
+	bool SePuedeBorrar() const ;   // (los de fábrica, DX, no)
+	bool BorrarPreset() ;          // el que suena (sigue sonando; ya no está en la lista)
 	std::string Preset(int i) const { return i >= 0 && i < (int)names_.size() ? names_[(size_t)i] : "" ; }
 	int PresetActual() const ;
-	void PasoPreset(int d) ;
+	void PasoPreset(int d) ;   // (entre los de su misma etiqueta)
 	void CargarPreset(const std::string &name) ;   // (y lo elige en el parámetro)
-	bool GuardarPreset(const std::string &carpeta, const std::string &name) ;  // en Sintes/<carpeta>/<name>
+	bool GuardarPreset(const std::string &carpeta, const std::string &name, int etiqueta) ;  // en Sintes/<carpeta>/<name>
 	std::vector<std::string> Carpetas() const ;   // las de Sintes donde se guarda (sin las de fábrica: DX)
 	std::string CarpetaActual() const ;           // la del sonido que suena ("" si es de fábrica)
 	// una palanca empujada con el mouse (eje 0..3, -1..1; 0: se suelta). Live la ve
@@ -84,6 +89,8 @@ private:
 	std::unique_ptr<ChanchoSynth> synth_ ;
 	std::shared_ptr<Vista> vista_ ;
 	std::vector<std::string> names_ ;
+	std::vector<int> tags_ ;
+	int tagActual_ = 7 ;
 	std::string current_ ;
 	juce::AudioParameterChoice *preset_ = nullptr ;
 	juce::CriticalSection lock_ ;

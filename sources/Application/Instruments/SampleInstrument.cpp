@@ -321,6 +321,10 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s acid slide",SIP_S_ASLD,10)) ;
 	 static const char *acidWaves[2]={"sierra","cuadrada"} ;
 	 Insert(new Variable("s acid onda",SIP_S_AWAV,acidWaves,2,0)) ;
+	 {   // trk2als: la etiqueta del sonido (la misma lista que InstrumentPresets::TagName)
+		 static const char *tags[8]={"bass","lead","pluck","keys","pad","chord","fx","other"} ;
+		 Insert(new Variable("s tag",SIP_S_TAG,tags,8,7)) ;
+	 }
 	 Insert(new Variable("s poly",SIP_S_POLY,4)) ;   // voces: hasta 4 notas a la vez   // por defecto: al cruce por cero
 	 Insert(new Variable("audio clip",SIP_CLIP,0)) ;
 	 Insert(new Variable("audio clip off",SIP_CLIPOFF,0)) ;

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/PlaitsVoice.h"
+#include "Application/Instruments/InstrumentPresets.h"
 #include <cmath>
 
 juce::AudioProcessorEditor *crearVentana(ChanchoSinte &p) ;   // (Ventana.cpp)
@@ -271,8 +272,16 @@ ChanchoSinte::~ChanchoSinte() {
 
 juce::AudioProcessorEditor *ChanchoSinte::createEditor() { return crearVentana(*this) ; }
 
+const char *ChanchoSinte::NombreEtiqueta(int t) { return InstrumentPresets::TagName(t) ; }
+
 void ChanchoSinte::RehacerLista() {
 	names_ = synth_ || ChanchoWorld::Ready() ? ChanchoSynth::SynthPresets() : std::vector<std::string>() ;
+	// la etiqueta de cada uno (lee sus preset.xml: en el hilo de Chancho)
+	auto tg = std::make_shared<std::vector<int>>() ;
+	std::vector<std::string> ns = names_ ;
+	if (ChanchoWorld::RunSync([tg, ns] { for (auto &n : ns) tg->push_back(InstrumentPresets::TagOf(n)) ; }, 4000) && tg->size() == ns.size())
+		tags_ = *tg ;
+	else tags_.assign(names_.size(), (int)InstrumentPresets::TAG_OTHER) ;
 }
 
 void ChanchoSinte::prepareToPlay(double sampleRate, int blockSize) {
@@ -380,11 +389,33 @@ void ChanchoSinte::CargarPreset(const std::string &name) {
 	}
 }
 
+int ChanchoSinte::EtiquetaActual() const {
+	int i = PresetActual() ;
+	return i >= 0 ? Etiqueta(i) : tagActual_ ;   // (ya no está en la lista: la que tenía)
+}
+
+// el siguiente (o el de antes) de su misma etiqueta
 void ChanchoSinte::PasoPreset(int d) {
 	if (names_.empty()) return ;
-	int i = PresetActual() ;
-	i = i < 0 ? 0 : (i + d + (int)names_.size()) % (int)names_.size() ;
-	CargarPreset(names_[(size_t)i]) ;
+	int n = (int)names_.size(), i = PresetActual(), tg = EtiquetaActual() ;
+	if (i < 0) i = d > 0 ? n - 1 : 0 ;
+	for (int k = 1; k <= n; k++) {
+		int j = ((i + d * k) % n + n) % n ;
+		if (Etiqueta(j) == tg) { CargarPreset(names_[(size_t)j]) ; return ; }
+	}
+}
+
+bool ChanchoSinte::SePuedeBorrar() const {
+	return !current_.empty() && current_.compare(0, 10, "Sintes/DX/") != 0 && PresetActual() >= 0 ;
+}
+
+bool ChanchoSinte::BorrarPreset() {
+	if (!SePuedeBorrar()) return false ;
+	bool ok = false ;
+	std::string n = current_ ;
+	ChanchoWorld::RunSync([&ok, n] { ok = InstrumentPresets::Remove(n) ; }) ;
+	if (ok) { tagActual_ = EtiquetaActual() ; RehacerLista() ; }
+	return ok ;
 }
 
 std::vector<std::string> ChanchoSinte::Carpetas() const {
@@ -426,8 +457,12 @@ void ChanchoSinte::Empujar(int axis, float v) {
 		}
 }
 
-bool ChanchoSinte::GuardarPreset(const std::string &carpeta, const std::string &name) {
+bool ChanchoSinte::GuardarPreset(const std::string &carpeta, const std::string &name, int etiqueta) {
 	if (!synth_ || name.empty()) return false ;
+	if (etiqueta >= 0 && etiqueta < InstrumentPresets::TAG_COUNT) {   // (va en el preset)
+		int t = track_ ;
+		ChanchoWorld::RunSync([t, etiqueta] { ChanchoWorld::SetVar(t, SIP_S_TAG, etiqueta) ; }) ;
+	}
 	std::string full = "Sintes/" + (carpeta.empty() ? std::string("Mis sonidos") : carpeta) + "/" + name ;
 	bool ok = false ;
 	ChanchoSynth *s = synth_.get() ;

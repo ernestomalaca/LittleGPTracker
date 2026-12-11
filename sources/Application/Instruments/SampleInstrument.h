@@ -147,6 +147,7 @@ enum SampleInstrumentLoopMode {
 // los destinos: 0 nada, 1..3 las macros, 4 afinación, 5 corte, 6 resonancia, 7 volumen, 8 paneo
 enum { MD_NONE=0, MD_M1, MD_M2, MD_M3, MD_PITCH, MD_CUT, MD_RES, MD_VOL, MD_PAN, MD_COUNT } ;   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
 #define SIP_S_POLY MAKE_FOURCC('S', 'P', 'L', 'Y') // voces: notas a la vez (1 = mono, con glide)
+#define SIP_S_TAG MAKE_FOURCC('S', 'T', 'A', 'G')   // trk2als: la etiqueta del sonido (bass, lead... ver InstrumentPresets::TagName)
 #define SIP_S_SNAP MAKE_FOURCC('S', 'S', 'N', 'P') // snap: al cruce por cero más cercano
 #define SIP_S_SLICEBY MAKE_FOURCC('S', 'S', 'B', 'Y') // slice by: region / manual
 #define SIP_S_MARKS MAKE_FOURCC('S', 'M', 'R', 'K')   // marcas manuales (cuadros, "a,b,c")

@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+class SampleInstrument ;
+
 // trk2als: el navegador de sonidos (presets por categorías: carpetas dentro
 // de presets/). A pantalla completa, en dos columnas: a la izquierda las
 // carpetas, a la derecha lo que hay adentro. Al detenerse en un preset suena
@@ -54,7 +56,8 @@ public:
 	std::string GetFolder() { return folder_ ; }
 	// trk2als: "Kit vacío" / "Importar .sf2" / "Sample vacío" en cada categoría
 	void SetEmptyOptions(bool on) { emptyOptions_ = on ; load() ; }
-	void SetLauncher(PresetLauncher *l) { launcher_ = l ; }
+	void SetLauncher(PresetLauncher *l) ;
+	void OnDelete() ;   // trk2als: (el diálogo dijo que sí) se borra el sonido elegido
 	// trk2als: elegir un archivo de la samplelib para el instrumento toInstr
 	// (el sample de un pad, el del instrumento, un loop o un .sf2). A lo
 	// importa y cierra con 1. current: el índice del pool que tiene ahora
@@ -116,5 +119,19 @@ private:
 	int pickInstr_ ;
 	std::string pickCurrent_ ;   // el archivo que tiene (nombre del navegador)
 	int pickWhat() ;
+	// trk2als: las etiquetas (bass, lead...): una fila arriba. tag_ -1 = "all"
+	// (las carpetas, como siempre); si no, la lista de todos los de esa
+	// etiqueta. Al guardar, la fila elige la etiqueta del sonido
+	int tag_ ;
+	bool tagsOn_ ;
+	bool bBack_ ;      // B en la lista: sube al soltarlo (B + A borra)
+	bool bCombo_ ;
+	std::string allFolder_ ;   // la carpeta de "all" (se vuelve ahí)
+	std::string delName_ ;
+	int listRows() { return tagsOn_ ? 5 : 6 ; }
+	int treeRows() { return tagsOn_ ? 7 : 8 ; }
+	void setTag(int t) ;
+	void drawTags(int y, GUIColor fg, GUIColor bg, GUIColor acc, GUIColor dim) ;
+	SampleInstrument *curInstr() ;
 } ;
 #endif

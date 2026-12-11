@@ -62,10 +62,24 @@ namespace InstrumentPresets {
 		// trk2als: un sinte: su motor, sus macros (0..100), el patch y la
 		// desafinación del dx y el transporte (para su pre-escucha)
 		int synthEng, synthHarm, synthTimb, synthMorph, synthPatch, synthDet, transpose ;
+		int tag ;   // trk2als: su etiqueta (-1: el preset no la trae)
 		Info() : kind(PK_SAMPLE), zones(0), synthEng(0), synthHarm(50), synthTimb(50), synthMorph(50),
-		         synthPatch(0), synthDet(0), transpose(0) {}
+		         synthPatch(0), synthDet(0), transpose(0), tag(-1) {}
 	} ;
 	bool Describe(const std::string &name, Info &out) ;
+	// trk2als: las etiquetas de los sonidos (bass, lead, pluck, keys, pad,
+	// chord, fx, other). Cada preset trae la suya ("s tag"); los de fábrica sin
+	// etiqueta la sacan de su carpeta (DX/Bajos: bass...); lo demás, other.
+	// Los kits no llevan (son batería): -1
+	enum { TAG_COUNT = 8, TAG_OTHER = 7 } ;
+	const char *TagName(int tag) ;
+	int TagOf(const std::string &name) ;
+	// los presets (de cualquier carpeta, menos los kits y la samplelib) con esa
+	// etiqueta (-1: todos); kind >= 0: solo de ese tipo. En orden por nombre
+	void ListByTag(int tag, int kind, std::vector<std::string> &out) ;
+	// trk2als: borrar un preset (su carpeta entera). Los de fábrica (DX) no
+	bool CanRemove(const std::string &name) ;
+	bool Remove(const std::string &name) ;
 	// trk2als: una foto del instrumento en memoria (para deshacer un cambio
 	// de sonido); los samples siguen en el pool
 	struct Snapshot {
