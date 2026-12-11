@@ -101,6 +101,7 @@ bool g_chanchoHost=false ;
 std::vector<InstrumentView::HostBox> *InstrumentView::hostBoxes_=0 ;
 std::vector<InstrumentView::HostPad> *InstrumentView::hostPads_=0 ;
 std::vector<InstrumentView::HostEnv> *InstrumentView::hostEnvs_=0 ;
+std::vector<InstrumentView::HostFilt> *InstrumentView::hostFilts_=0 ;
 std::vector<InstrumentView::HostMod> *InstrumentView::hostMods_=0 ;
 
 // trk2als: un color por fuente de MOD, el mismo que en el plugin de Live
@@ -4972,8 +4973,9 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	float raw[4] ;
 	for (int k=0;k<4;k++) raw[k]=mine?chanchoStick[k]:0.0f ;
 	const int S=160, PY=Y+84 ;
-	drawStickPad(X+W/4-S/2,PY,S,nmTxt[1].c_str(),valTxt[1].c_str(),frac[1],nmTxt[0].c_str(),valTxt[0].c_str(),frac[0],raw[0]!=0 || raw[1]!=0) ;
-	drawStickPad(X+3*W/4-S/2,PY,S,nmTxt[3].c_str(),valTxt[3].c_str(),frac[3],nmTxt[2].c_str(),valTxt[2].c_str(),frac[2],raw[2]!=0 || raw[3]!=0) ;
+	int topLim=eng==16?Y+64:Y+42 ;   // (el nombre de lado no tapa el del motor ni el patch del dx)
+	drawStickPad(X+W/4-S/2,PY,S,nmTxt[1].c_str(),valTxt[1].c_str(),frac[1],nmTxt[0].c_str(),valTxt[0].c_str(),frac[0],raw[0]!=0 || raw[1]!=0,topLim) ;
+	drawStickPad(X+3*W/4-S/2,PY,S,nmTxt[3].c_str(),valTxt[3].c_str(),frac[3],nmTxt[2].c_str(),valTxt[2].c_str(),frac[2],raw[2]!=0 || raw[3]!=0,topLim) ;
 }
 
 // trk2als: el nombre corto de lo que mueve una palanca, y su valor
@@ -5497,9 +5499,9 @@ bool InstrumentView::StickAddMap(View &v,SampleInstrument *si,int axis,FourCC id
 }
 
 // trk2als: una palanca: un marco, una cruz que sigue al punto y el punto.
-// Arriba el nombre y valor del eje Y, abajo los del X
-void InstrumentView::drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot) {
-	if (hostPads_) { HostPad hp ; hp.x=x ; hp.y=y ; hp.s=s ; hostPads_->push_back(hp) ; }
+// Cada eje escrito en su eje: el X abajo, acostado; el Y a la izquierda, de
+// lado (se lee de abajo hacia arriba), centrado en el pad
+void InstrumentView::drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot,int topLimit) {
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
 	GUIColor dim=Mix(bg,fg,50) ;
 	if (xf<0) xf=0 ;
@@ -5512,10 +5514,25 @@ void InstrumentView::drawStickPad(int x,int y,int s,const char *yn,const char *y
 	FillRect(px,y+2,1,s-4,ln) ;
 	FillRect(x+2,py,s-4,1,ln) ;
 	FillRect(px-6,py-6,13,13,fg) ;
-	DrawText(x,y-26,yn,dim,1) ;
-	DrawText(x+16*int(strlen(yn))+16,y-26,yv,fg,1) ;
 	DrawText(x,y+s+8,xn,dim,1) ;
 	DrawText(x+16*int(strlen(xn))+16,y+s+8,xv,fg,1) ;
+	// el Y: nombre (abajo) y valor (arriba), de lado; si no cabe, el nombre se acorta
+	std::string nm=yn, vl=yv ;
+	int botLimit=y+s+24 ;
+	int room=(botLimit-topLimit)/16 ;
+	if ((int)(nm.size()+1+vl.size())>room) {
+		int keep=room-1-(int)vl.size() ;
+		if (keep<3) keep=3 ;
+		if ((int)nm.size()>keep) nm=nm.substr(0,keep) ;
+	}
+	int len=(int)(nm.size()+1+vl.size()) ;
+	int top=y+s/2-len*8 ;
+	if (top+len*16>botLimit) top=botLimit-len*16 ;
+	if (top<topLimit) top=topLimit ;
+	int lx=x-24 ;
+	DrawTextUp(lx,top+(len-(int)nm.size())*16,nm.c_str(),dim) ;
+	DrawTextUp(lx,top,vl.c_str(),fg) ;
+	if (hostPads_) { HostPad hp ; hp.x=x ; hp.y=y ; hp.s=s ; hp.yTop=top ; hp.yLen=len*16 ; hp.xLen=16*int(strlen(xn)+1+strlen(xv)) ; hostPads_->push_back(hp) ; }
 }
 
 // trk2als: la envolvente del sinte (volumen o la del corte) sin sample
@@ -5727,6 +5744,13 @@ void InstrumentView::drawFilterCurve(SampleInstrument *si,int X,int Y,int W,int 
 	// el corte: una guía
 	int cx=X+int(float(W-1)*logf(fc/30.0f)/logf(22000.0f/30.0f)) ;
 	FillRect(cx,Y+4,1,H-8,Mix(ColorOf(CD_BACKGROUND),ColorOf(CD_NORMAL),45)) ;
+	if (hostFilts_) {   // (el plugin pone ahí un punto que se arrastra)
+		HostFilt hf ;
+		hf.X=X ; hf.Y=Y ; hf.W=W ; hf.H=H ; hf.cx=cx ;
+		int i=cx-X ;
+		hf.cy=(i>=0 && i<(int)ys.size())?ys[(size_t)i]:y0 ;
+		hostFilts_->push_back(hf) ;
+	}
 }
 
 bool InstrumentView::canMark() {

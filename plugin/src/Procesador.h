@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-class ChanchoSinte : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener, private juce::AsyncUpdater {
+class ChanchoSinte : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener, private juce::AsyncUpdater, private juce::Timer {
 public:
 	ChanchoSinte() ;
 	~ChanchoSinte() override ;
@@ -70,7 +70,11 @@ public:
 	int PresetActual() const ;
 	void PasoPreset(int d) ;
 	void CargarPreset(const std::string &name) ;   // (y lo elige en el parámetro)
-	bool GuardarPreset(const std::string &name) ;  // en Sintes/Mis sonidos/<name>
+	bool GuardarPreset(const std::string &carpeta, const std::string &name) ;  // en Sintes/<carpeta>/<name>
+	std::vector<std::string> Carpetas() const ;   // las de Sintes donde se guarda (sin las de fábrica: DX)
+	std::string CarpetaActual() const ;           // la del sonido que suena ("" si es de fábrica)
+	// una palanca empujada con el mouse (eje 0..3, -1..1; 0: se suelta). Live la ve
+	void Empujar(int axis, float v) ;
 	std::string Actual() const { return current_ ; }
 	void RehacerLista() ;
 	static juce::File Raiz() ;
@@ -90,6 +94,22 @@ private:
 	std::vector<float> tmp_ ;
 	std::atomic<int> wanted_ { -1 } ;
 	bool ignoreParam_ = false ;
+	// lo que ve Live: los parámetros automatizables (ChanchoWorld::LiveParams)
+	std::vector<juce::RangedAudioParameter *> params_ ;
+	std::vector<uint32_t> ids_ ;
+	std::vector<int> visto_ ;                     // el último valor que se leyó de Chancho
+	std::unique_ptr<std::atomic<float>[]> pend_ ; // lo que pidió Live (NaN: nada)
+	std::atomic<bool> leyendo_ { false } ;
+	struct Leido { std::mutex m ; std::vector<int> v ; std::string macro[3] ; int motor = 0 ; bool nuevo = false ; } ;
+	std::shared_ptr<Leido> leido_ ;
+	std::mutex macroLock_ ;
+	std::string macro_[3] ;
+	int motor_ = 0 ;
+	void crearParametros() ;
+	std::vector<int> leerAhora() ;
+	void sincronizar() ;
+	void timerCallback() override ;
+	juce::String texto(int i, float v) ;
 
 	void renderEngine(int frames) ;
 	bool loadPreset(const std::string &name) ;

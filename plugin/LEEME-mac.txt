@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.4)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.5)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:
@@ -15,29 +15,42 @@ INSTALAR
 
 USAR
 - Ponlo en una pista MIDI. Cada Chancho Sinte es una pista de Chancho.
-- La ventana muestra las 7 pantallas del sinte (en el orden de la flecha
-  abajo) y en el octavo lugar PRESET. Se estira guardando su proporción.
-- PRESET: la carpeta (menú), la lista de sonidos (clic o la rueda),
-  el tema (todos los de Chancho) y las cajas GUARDAR, ENVIAR, TRAER y
-  CONSOLA (verde si contesta; prende el botón WEB en Proyecto).
+- Arriba, la barra: el logo, ‹ el sonido › y su carpeta (menú; la rueda
+  también pasa de sonido), guardar, a consola, de consola, la dirección de
+  la consola (verde si contesta; prende el botón WEB en Proyecto) y el tema.
+- Guardar (y a consola): el nombre y la carpeta; "+ carpeta nueva" la crea.
+- Abajo, las 7 pantallas del sinte (en el orden de la flecha abajo). En el
+  octavo lugar, una frase al azar cada vez que lo abres (clic: otra) y de
+  dónde viene (clic en una caja: su página). Las frases están en
+  Documentos/Chancho/frases.txt: cámbialas o pon las tuyas.
+- La ventana se estira guardando su proporción.
 
 CON EL MOUSE
 - Arrastra un valor arriba / abajo para cambiarlo (con Shift, fino).
   La rueda del mouse también.
 - Envolventes: arrastra sus puntos (attack; decay de lado y sustain
   arriba / abajo; release). Cada punto en su tramo, sin zoom.
+- Filtro: arrastra su punto: de lado FREQ, arriba / abajo RESO.
 - MOD (el mismo dibujo que en la consola): clic en una fuente la elige
   para sus cajas de abajo; arrástrala a un parámetro para modularlo (se
   prende lo que se puede). Los montos: arriba / abajo en la matriz, o la
   puntita de la rayita de color debajo del valor. Doble clic: a 0.
-- Pads XY (pantalla SINTE): pásate encima, salen sus dos ejes; arrastra
-  uno a un parámetro y queda en esa palanca (como en Chancho: 3 por eje).
+- Pads XY (pantalla SINTE): el punto es la palanca: arrástralo (al soltar
+  hace lo de la consola: regresa o se queda). Cada eje tiene su barra (X
+  abajo, Y de lado a la izquierda): arrástrala a un parámetro y queda en
+  esa palanca (como en Chancho: 3 por eje).
 - La navegación de Chancho (A, X, L R, flechitas) se ve apagada: aquí no
   se usa.
 
 TECLAS (haz clic en la ventana)
   ← →  otro parámetro       ↑ ↓  cambia el valor (Shift: fino)
 
+EN LIVE
+- Live ve los parámetros que en Chancho se pueden automatizar (macros,
+  envolventes, filtro, volumen, pan, transp) y las 4 palancas. Los nombres
+  son fijos: las macros se llaman Macro 1, 2 y 3 (el valor dice qué son).
+- Lo que mueves en la ventana, Live lo ve (y lo graba si estás grabando
+  automatización).
+
 TODAVÍA NO
 - Editar los renglones de PALANCAS con el mouse (desde / hasta).
-- Los parámetros para las perillas de Live (macros, pads XY).

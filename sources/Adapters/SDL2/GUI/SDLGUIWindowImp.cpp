@@ -532,6 +532,12 @@ void SDLGUIWindowImp::FrameRoundRect(GUIRect &r, int radius, int thick,
 void SDLGUIWindowImp::BlendText(const char *s, GUIPoint &pos, GUIColor &c,
                                 int scale) {
     if (scale < 0) scale = 0;
+    // trk2als: TEXT_UP: de lado, se lee de abajo hacia arriba (el eje Y de
+    // un pad XY); pos es la esquina de arriba a la izquierda de lo que ocupa
+    if (scale & TEXT_UP) {
+        blendTextUp(s, pos, c, scale & 0xFF);
+        return;
+    }
     // scale 0: letra chica (8x12); 2: la de 32 px (JetBrains Mono, nítida);
     // si no, la de 16x16 ampliada
     bool big = scale == 2;
@@ -573,6 +579,45 @@ void SDLGUIWindowImp::BlendText(const char *s, GUIPoint &pos, GUIColor &c,
         }
     }
     markUpdate(x0, y, x - x0, sizeY);
+}
+
+void SDLGUIWindowImp::blendTextUp(const char *s, GUIPoint &pos, GUIColor &c, int scale) {
+    if (scale < 1) scale = 1;
+    if (scale > 1) scale = 1;   // (la de 16, ampliada: la que va de lado)
+    int gw = HDFONT_SIZE, gh = HDFONT_SIZE;
+    int size = hdToWin(HDFONT_SIZE);
+    if (size < 1) return;
+    int n = (int)strlen(s);
+    int x = appAnchorX_ + hdToWin(pos._x);
+    int y0 = appAnchorY_ + hdToWin(pos._y);
+    int maxX = appAnchorX_ + hdToWin(640), maxY = appAnchorY_ + hdToWin(480);
+    for (int i = 0; i < n; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (ch == ' ') continue;
+        int y = y0 + (n - 1 - i) * size;   // la primera letra, abajo
+        if (x + size > maxX || y + size > maxY || x < 0 || y < 0) continue;
+        Fonts::Data *fd = Fonts::Current();
+        const unsigned char *g = fd ? fd->hd[ch] : hdfont[ch];
+        for (int ddy = 0; ddy < size; ddy++) {
+            int sx = (size - 1 - ddy) * gw / size;   // (girada: arriba de la letra, a la izquierda)
+            for (int ddx = 0; ddx < size; ddx++) {
+                int sy = ddx * gh / size;
+                int a = g[sy * gw + sx];
+                if (a == 0) continue;
+                Uint8 br, bgc, bb;
+                if (a < 255) {
+                    SDL_GetRGB(readPixel(x + ddx, y + ddy), surface_->format, &br, &bgc, &bb);
+                } else {
+                    br = bgc = bb = 0;
+                }
+                Uint8 r = (br * (255 - a) + (c._r & 0xFF) * a) / 255;
+                Uint8 gg = (bgc * (255 - a) + (c._g & 0xFF) * a) / 255;
+                Uint8 b = (bb * (255 - a) + (c._b & 0xFF) * a) / 255;
+                writePixel(x + ddx, y + ddy, SDL_MapRGB(surface_->format, r, gg, b));
+            }
+        }
+    }
+    markUpdate(x, y0, size, n * size);
 }
 
 void SDLGUIWindowImp::transform(const GUIRect &srcRect, SDL_Rect *dstRect) {

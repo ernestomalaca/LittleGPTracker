@@ -352,6 +352,9 @@ void View::FrameRect(int x, int y, int w, int h, GUIColor c, int radius, int thi
 void View::DrawText(int x, int y, const char *txt, GUIColor c, int scale) {
 	((AppWindow &)w_).AddText(x, y, txt, c, scale);
 }
+void View::DrawTextUp(int x, int y, const char *txt, GUIColor c) {
+	((AppWindow &)w_).AddText(x, y, txt, c, 1 | TEXT_UP);
+}
 // un color del tema en config.xml ("RRGGBB"; con idx, el n-ésimo de una lista "a,b,c")
 bool View::ThemeColor(const char *key, GUIColor &out, int idx) {
 	const char *v = Config::GetInstance()->GetValue(key) ;

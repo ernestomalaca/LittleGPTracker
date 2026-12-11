@@ -41,7 +41,9 @@ namespace ChanchoWorld {
 		int min = 0, max = 0, step = 1, val = 0 ;
 		bool log = false ;     // (la frecuencia: sus flechas van por octavas)
 	} ;
-	struct Pad { int x = 0, y = 0, s = 0 ; } ;
+	struct Pad { int x = 0, y = 0, s = 0, yTop = 0, yLen = 0, xLen = 0 ; } ;   // (yTop, yLen: el nombre del eje Y, de lado; xLen: el del X)
+	// el FILTRO: dónde corta (cx, cy: el punto) y las variables que mueve
+	struct Filt { int X = 0, Y = 0, W = 0, H = 0, cx = 0, cy = 0 ; uint32_t hz = 0, q = 0 ; } ;
 	// una envolvente: sus tres puntos (attack, decay / sustain, release)
 	struct Env { int X = 0, W = 0, top = 0, hh = 0 ; float msPerPx = 1 ; int nx[3] = {}, ny[3] = {} ; bool filt = false ; uint32_t id[4] = {} ;
 	                int zx[3] = {}, zw[3] = {}, zmax[3] = {} ; } ;   // (cada punto, su tramo: de 0 a su máximo, en log)
@@ -58,6 +60,7 @@ namespace ChanchoWorld {
 		std::vector<std::vector<Box>> boxes ;
 		std::vector<std::vector<Pad>> pads ;
 		std::vector<std::vector<Env>> envs ;
+		std::vector<std::vector<Filt>> filts ;
 		struct ModGeom { int X = 0, Y = 0, W = 0, H = 0, nw = 0, hh = 0, cw = 0, y0 = 0, rh = 0 ; bool ok = false ; } ;
 		std::vector<ModGeom> modGeom ;   // (en el dibujo de MOD)
 		std::vector<int> kind ;   // 5 MOD, 6 PALANCAS (los de drawColumn)
@@ -87,6 +90,20 @@ namespace ChanchoWorld {
 	int GetVar(int track, uint32_t id) ;
 	// una palanca (eje 0 izq X, 1 izq Y, 2 der X, 3 der Y) a la caja id; false si ya mueve 3
 	bool AddStick(int track, int axis, uint32_t id) ;
+
+	// una palanca empujada con el mouse (eje 0..3, -1..1; 0 la suelta), en esa pista
+	void Stick(int track, int axis, float v) ;
+	float StickNow(int axis) ;
+	int StickMode() ;   // 0 regresan, 1 se quedan (como en Proyecto)
+	// las variables que ve Live (ids de Chancho), todas a la vez
+	void GetVars(int track, const std::vector<uint32_t> &ids, std::vector<int> &out) ;
+	// los parámetros que Live puede automatizar: los mismos que se automatizan
+	// en Chancho (InstrumentView::automatable) que tiene el sinte, más las 4
+	// palancas (id 0, axis 0..3). Nombres fijos: las macros son "Macro 1..3"
+	struct LiveParam { uint32_t id ; int axis ; const char *key, *name, *unit ; int min, max ; bool log ; } ;
+	const std::vector<LiveParam> &LiveParams() ;
+	// (en el hilo de Chancho) cómo se llaman ahora las 3 macros del motor de esa pista (y cuál es el motor)
+	int MacroNames(int track, std::string out[3]) ;
 
 	// las teclas de la ventana, como las del teclado en Chancho
 	void Key(const char *sdlName, bool down) ;

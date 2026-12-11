@@ -9,6 +9,8 @@
 
 // Interface definition for a graphical port.
 
+enum { TEXT_UP = 0x100 } ;   // trk2als: BlendText de lado
+
 class I_GUIGraphics {
 public:
 	virtual ~I_GUIGraphics() {} ;
@@ -24,6 +26,7 @@ public:
 	virtual void FillRoundRect(GUIRect &,int radius,GUIColor &) {} ;
 	virtual void FrameRoundRect(GUIRect &,int radius,int thick,GUIColor &) {} ;
 	// texto encima de lo que ya está dibujado (sin fondo); scale 1 = celda de 16; 0 = letra chica de 8x12
+	// (scale | TEXT_UP: de lado, de abajo hacia arriba)
 	virtual void BlendText(const char *,GUIPoint &,GUIColor &,int scale) {} ;
 
 	virtual GUIRect GetRect()=0 ;

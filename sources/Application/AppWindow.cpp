@@ -2049,7 +2049,10 @@ void AppWindow::markCells(std::vector<Shape> &v) {
     for (size_t i = 0; i < v.size(); i++) {
         Shape &sh = v[i];
         int w = sh.w, h = sh.h;
-        if (sh.type == 1) {
+        if (sh.type == 1 && (sh.scale & TEXT_UP)) {   // de lado: una columna de letras
+            w = 16;
+            h = 16 * (int)sh.text.size();
+        } else if (sh.type == 1) {
             w = (sh.scale > 0 ? 16 * sh.scale : 8) * (int)sh.text.size();
             h = sh.scale > 0 ? 16 * sh.scale : 12;
         }

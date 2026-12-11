@@ -75,6 +75,7 @@ public: // trk2als: pinceles
 	virtual void FillRoundRect(GUIRect &,int radius,GUIColor &) ;
 	virtual void FrameRoundRect(GUIRect &,int radius,int thick,GUIColor &) ;
 	virtual void BlendText(const char *,GUIPoint &,GUIColor &,int scale) ;
+	void blendTextUp(const char *,GUIPoint &,GUIColor &,int scale) ;
 private:
 	int hdToWin(int v) { return (v*mult_)/2 ; } ;
 	void markUpdate(int x,int y,int w,int h) ;

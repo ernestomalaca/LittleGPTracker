@@ -17,6 +17,8 @@
 #include "Application/Model/Config.h"
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/InstrumentBank.h"
+#include "Application/Instruments/Sticks.h"
+#include "Application/Instruments/PlaitsVoice.h"
 #include "Services/Audio/Audio.h"
 #include "Services/Audio/AudioOut.h"
 #include "Services/Midi/MidiService.h"
@@ -257,6 +259,7 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 	out.boxes.assign((size_t)n, std::vector<Box>()) ;
 	out.pads.assign((size_t)n, std::vector<Pad>()) ;
 	out.envs.assign((size_t)n, std::vector<Env>()) ;
+	out.filts.assign((size_t)n, std::vector<Filt>()) ;
 	out.modGeom.assign((size_t)n, Panels::ModGeom()) ;
 	out.kind.assign(kd, kd + n) ;
 	SDL_Surface *sf = ChanchoScreen::Surface() ;
@@ -281,7 +284,9 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 		std::vector<InstrumentView::HostPad> hp ;
 		std::vector<InstrumentView::HostEnv> he ;
 		std::vector<InstrumentView::HostMod> hm ;
+		std::vector<InstrumentView::HostFilt> hf ;
 		InstrumentView::hostMods_ = &hm ;
+		InstrumentView::hostFilts_ = &hf ;
 		InstrumentView::hostBoxes_ = &hb ;
 		InstrumentView::hostPads_ = &hp ;
 		InstrumentView::hostEnvs_ = &he ;
@@ -290,6 +295,13 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 		InstrumentView::hostPads_ = 0 ;
 		InstrumentView::hostEnvs_ = 0 ;
 		InstrumentView::hostMods_ = 0 ;
+		InstrumentView::hostFilts_ = 0 ;
+		for (auto &q : hf) {
+			Filt o ;
+			o.X = q.X ; o.Y = q.Y - TOP ; o.W = q.W ; o.H = q.H ; o.cx = q.cx ; o.cy = q.cy - TOP ;
+			o.hz = SIP_S_FHZ ; o.q = SIP_S_FQ ;
+			out.filts[(size_t)k].push_back(o) ;
+		}
 		if (!hm.empty()) {
 			Panels::ModGeom &g = out.modGeom[(size_t)k] ;
 			g.X = hm[0].X ; g.Y = hm[0].Y - TOP ; g.W = hm[0].W ; g.H = hm[0].H ; g.nw = hm[0].nw ; g.hh = hm[0].hh ;
@@ -309,7 +321,7 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 			o.pal = out.synth && b.id && !InstrumentView::StickNameOf(si, b.id).empty() ;
 			out.boxes[(size_t)k].push_back(o) ;
 		}
-		for (auto &q : hp) { Pad o ; o.x = q.x ; o.y = q.y - TOP ; o.s = q.s ; out.pads[(size_t)k].push_back(o) ; }
+		for (auto &q : hp) { Pad o ; o.x = q.x ; o.y = q.y - TOP ; o.s = q.s ; o.yTop = q.yTop - TOP ; o.yLen = q.yLen ; o.xLen = q.xLen ; out.pads[(size_t)k].push_back(o) ; }
 		for (auto &q : he) {
 			Env o ;
 			o.X = q.X ; o.W = q.W ; o.top = q.top - TOP ; o.hh = q.hh ; o.msPerPx = q.msPerPx ; o.filt = q.filt ;
@@ -427,6 +439,68 @@ bool ChanchoWorld::AddStick(int track, int axis, uint32_t id) {
 	bool ok = InstrumentView::StickAddMap(*extra[0], si, axis & 3, (FourCC)id, lo, hi) ;
 	refreshGen++ ;
 	return ok ;
+}
+
+void ChanchoWorld::Stick(int track, int axis, float v) {
+	if (axis < 0 || axis > 3) return ;
+	if (v != 0) {   // (que muevan el instrumento de esta pista)
+		AppWindow *w = app() ;
+		if (w && trackSI(track) && chanchoStickTarget != (void *)trackSI(track)) w->HostShowInstrument(track) ;
+	}
+	chanchoStick[axis] = v < -1 ? -1 : v > 1 ? 1 : v ;
+}
+
+float ChanchoWorld::StickNow(int axis) { return axis >= 0 && axis < 4 ? chanchoStick[axis] : 0.0f ; }
+int ChanchoWorld::StickMode() { return chanchoStickMode ; }
+
+void ChanchoWorld::GetVars(int track, const std::vector<uint32_t> &ids, std::vector<int> &out) {
+	SampleInstrument *si = trackSI(track) ;
+	out.assign(ids.size(), 0) ;
+	if (!si) return ;
+	for (size_t i = 0; i < ids.size(); i++) {
+		Variable *v = si->FindVariable((FourCC)ids[i]) ;
+		out[i] = v ? v->GetInt() : 0 ;
+	}
+}
+
+const std::vector<ChanchoWorld::LiveParam> &ChanchoWorld::LiveParams() {
+	static const std::vector<LiveParam> v = {
+		{SIP_S_SHARM, -1, "m1", "Macro 1", "", 0, 100, false},
+		{SIP_S_STIMB, -1, "m2", "Macro 2", "", 0, 100, false},
+		{SIP_S_SMORPH, -1, "m3", "Macro 3", "", 0, 100, false},
+		{SIP_S_SDET, -1, "desafina", "Desafina (dx)", "ct", 0, 100, false},
+		{SIP_S_SCOLOR, -1, "color", "Color", "%", 0, 100, false},
+		{SIP_S_ATK, -1, "va", "Vol Attack", "ms", 0, 5000, false},
+		{SIP_S_DEC, -1, "vd", "Vol Decay", "ms", 0, 10000, false},
+		{SIP_S_SUS, -1, "vs", "Vol Sustain", "dB", -60, 0, false},
+		{SIP_S_REL, -1, "vr", "Vol Release", "ms", 0, 10000, false},
+		{SIP_S_FTYPE, -1, "filtro", "Filtro", "", 0, 2, false},
+		{SIP_S_FHZ, -1, "freq", "Freq", "Hz", 30, 22000, true},
+		{SIP_S_FQ, -1, "reso", "Reso", "%", 0, 100, false},
+		{SIP_S_FST, -1, "fenv", "Env", "st", -72, 72, false},
+		{SIP_S_FATK, -1, "fa", "Filt Attack", "ms", 0, 5000, false},
+		{SIP_S_FDEC, -1, "fd", "Filt Decay", "ms", 0, 10000, false},
+		{SIP_S_FSUS, -1, "fs", "Filt Sustain", "dB", -60, 0, false},
+		{SIP_S_FREL, -1, "fr", "Filt Release", "ms", 0, 10000, false},
+		{SIP_S_VOL, -1, "vol", "Volumen", "dB", -36, 6, false},
+		{SIP_S_PAN, -1, "pan", "Pan", "", -50, 50, false},
+		{SIP_S_TRANSP, -1, "transp", "Transp", "st", -48, 48, false},
+		{0, 0, "pal0", "Palanca izq X", "", -1, 1, false},
+		{0, 1, "pal1", "Palanca izq Y", "", -1, 1, false},
+		{0, 2, "pal2", "Palanca der X", "", -1, 1, false},
+		{0, 3, "pal3", "Palanca der Y", "", -1, 1, false},
+	} ;
+	return v ;
+}
+
+int ChanchoWorld::MacroNames(int track, std::string out[3]) {
+	SampleInstrument *si = trackSI(track) ;
+	int eng = si ? si->GetSimpler(SIP_S_SENG) : 0 ;
+	for (int i = 0; i < 3; i++) {
+		const char *n = PlaitsVoice::MacroName(eng, i) ;
+		out[i] = n ? n : "" ;
+	}
+	return eng ;
 }
 
 void ChanchoWorld::Key(const char *name, bool down) {

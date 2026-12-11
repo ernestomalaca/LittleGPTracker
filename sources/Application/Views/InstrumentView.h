@@ -24,13 +24,16 @@ public:
 	// Chancho se ve apagada, sin el recuadro del cursor, y cada dibujo anota
 	// dónde quedaron sus cajas y sus palancas (las mueve el mouse del plugin)
 	struct HostBox { int x,y,w,h ; FourCC id ; std::string name ; int bx,by,bw ; float fr ; int min,max,step,val ; bool log ; } ;
-	struct HostPad { int x,y,s ; } ;
+	struct HostPad { int x,y,s ; int yTop,yLen,xLen ; } ;   // (yTop, yLen: el nombre del eje Y, de lado a la izquierda; xLen: el del X, abajo)
 	// una envolvente (ENV VOLUMEN / ENV FILTRO): sus tres puntos y su escala
 	struct HostEnv { int X,W,top,hh ; float msPerPx ; int nx[3],ny[3] ; bool filt ; int zx[3],zw[3],zmax[3] ; } ;
 	static std::vector<HostEnv> *hostEnvs_ ;
 	// MOD: dónde quedaron sus columnas (fuentes) y renglones (destinos)
 	struct HostMod { int X,Y,W,H,nw,hh,cw,y0,rh ; } ;
 	static std::vector<HostMod> *hostMods_ ;
+	// el FILTRO: dónde corta (el punto que arrastra el mouse) y su escala
+	struct HostFilt { int X,Y,W,H,cx,cy ; } ;
+	static std::vector<HostFilt> *hostFilts_ ;
 	void HostModSelect(int q,int d) ;   // la fuente (y su destino) que editan las cajas de abajo
 	static std::vector<HostBox> *hostBoxes_ ;
 	static std::vector<HostPad> *hostPads_ ;
@@ -197,7 +200,7 @@ private:       // el sinte, MÁS: volumen, paneo, transporte y voces
 	std::string modDestName(int dest) ;
 	const char *modTag(FourCC id,int &amt,int &src) ;   // el destino id lo mueve una fuente: su nombre
 	void drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool pads=false) ;
-	void drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot) ;
+	void drawStickPad(int x,int y,int s,const char *yn,const char *yv,float yf,const char *xn,const char *xv,float xf,bool hot,int topLimit) ;
 	int stickShown_[4] ;          // trk2als: las palancas como se dibujaron la última vez
 	unsigned long stickDrawAt_ ;
 	bool stickAnyShown_ ;   // la última vez se dibujó una caja movida por una palanca
