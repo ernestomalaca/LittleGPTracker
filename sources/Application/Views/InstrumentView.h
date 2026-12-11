@@ -23,14 +23,22 @@ public:
 	// trk2als: dentro del plugin de Live (g_chanchoHost): la navegación de
 	// Chancho se ve apagada, sin el recuadro del cursor, y cada dibujo anota
 	// dónde quedaron sus cajas y sus palancas (las mueve el mouse del plugin)
-	struct HostBox { int x,y,w,h ; FourCC id ; std::string name ; int bx,by,bw ; float fr ; int min,max,step ; bool log ; } ;
+	struct HostBox { int x,y,w,h ; FourCC id ; std::string name ; int bx,by,bw ; float fr ; int min,max,step,val ; bool log ; } ;
 	struct HostPad { int x,y,s ; } ;
+	// una envolvente (ENV VOLUMEN / ENV FILTRO): sus tres puntos y su escala
+	struct HostEnv { int X,W,top,hh ; float msPerPx ; int nx[3],ny[3] ; bool filt ; int zx[3],zw[3],zmax[3] ; } ;
+	static std::vector<HostEnv> *hostEnvs_ ;
+	// MOD: dónde quedaron sus columnas (fuentes) y renglones (destinos)
+	struct HostMod { int X,Y,W,H,nw,hh,cw,y0,rh ; } ;
+	static std::vector<HostMod> *hostMods_ ;
+	void HostModSelect(int q,int d) ;   // la fuente (y su destino) que editan las cajas de abajo
 	static std::vector<HostBox> *hostBoxes_ ;
 	static std::vector<HostPad> *hostPads_ ;
 	bool HostNudge(FourCC id,unsigned short mask,int times) ;   // como A + flecha sobre esa caja
 	bool HostRange(FourCC id,int &min,int &max) ;
 	std::string HostDestName(int d) { return modDestName(d) ; }
-	int HostKinds(int *kd) ;   // de qué es cada dibujo (5 MOD, 6 PALANCAS...)
+	int HostKinds(int *kd) ;
+	static float HostShape(SampleInstrument *si,int k,float t) ;   // la forma de una fuente de MOD (-1..1)   // de qué es cada dibujo (5 MOD, 6 PALANCAS...)
 	InstrumentView(GUIWindow &w,ViewData *data) ;
 	virtual ~InstrumentView() ;
 	void SurfaceToggleAutoRec() { toggleAutoRec() ; }   // trk2als: AUTO en el Maschine Mikro (como Y + Start)

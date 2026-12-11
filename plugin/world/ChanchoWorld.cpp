@@ -14,6 +14,7 @@
 #include "Application/Views/ViewData.h"
 #include "Application/Views/InstrumentView.h"
 #include "Application/Model/Project.h"
+#include "Application/Model/Config.h"
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/InstrumentBank.h"
 #include "Services/Audio/Audio.h"
@@ -255,6 +256,8 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 	out.px.resize((size_t)n) ;
 	out.boxes.assign((size_t)n, std::vector<Box>()) ;
 	out.pads.assign((size_t)n, std::vector<Pad>()) ;
+	out.envs.assign((size_t)n, std::vector<Env>()) ;
+	out.modGeom.assign((size_t)n, Panels::ModGeom()) ;
 	out.kind.assign(kd, kd + n) ;
 	SDL_Surface *sf = ChanchoScreen::Surface() ;
 	if (!sf) return ;
@@ -266,15 +269,32 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 		if (in && in->GetType() == IT_SAMPLE) si = (SampleInstrument *)in ;
 	}
 	out.synth = si && si->GetSimpler(SIP_S_MODE) == SM_SYNTH ;
+	{
+		Config *cfg = Config::GetInstance() ;
+		Variable *b = cfg ? cfg->FindVariable("BACKGROUND") : 0, *f = cfg ? cfg->FindVariable("FOREGROUND") : 0 ;
+		if (b && b->GetString() && *b->GetString()) out.bg = (uint32_t)strtoul(b->GetString(), 0, 16) ;
+		if (f && f->GetString() && *f->GetString()) out.fg = (uint32_t)strtoul(f->GetString(), 0, 16) ;
+	}
 	for (int k = 0; k < n; k++) {
 		InstrumentView *v = extraView(w, k) ;
 		std::vector<InstrumentView::HostBox> hb ;
 		std::vector<InstrumentView::HostPad> hp ;
+		std::vector<InstrumentView::HostEnv> he ;
+		std::vector<InstrumentView::HostMod> hm ;
+		InstrumentView::hostMods_ = &hm ;
 		InstrumentView::hostBoxes_ = &hb ;
 		InstrumentView::hostPads_ = &hp ;
+		InstrumentView::hostEnvs_ = &he ;
 		w->HostDraw(v) ;
 		InstrumentView::hostBoxes_ = 0 ;
 		InstrumentView::hostPads_ = 0 ;
+		InstrumentView::hostEnvs_ = 0 ;
+		InstrumentView::hostMods_ = 0 ;
+		if (!hm.empty()) {
+			Panels::ModGeom &g = out.modGeom[(size_t)k] ;
+			g.X = hm[0].X ; g.Y = hm[0].Y - TOP ; g.W = hm[0].W ; g.H = hm[0].H ; g.nw = hm[0].nw ; g.hh = hm[0].hh ;
+			g.cw = hm[0].cw ; g.y0 = hm[0].y0 - TOP ; g.rh = hm[0].rh ; g.ok = true ;
+		}
 		std::vector<uint32_t> &p = out.px[(size_t)k] ;
 		p.resize((size_t)PW * PH) ;
 		for (int y = 0; y < PH; y++)
@@ -284,12 +304,21 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 			o.x = b.x ; o.y = b.y - TOP ; o.w = b.w ; o.h = b.h ;
 			o.id = b.id ; o.name = b.name ;
 			o.bx = b.bx ; o.by = b.by - TOP ; o.bw = b.bw ; o.fr = b.fr ;
-			o.min = b.min ; o.max = b.max ; o.step = b.step > 0 ? b.step : 1 ; o.log = b.log ;
+			o.min = b.min ; o.max = b.max ; o.step = b.step > 0 ? b.step : 1 ; o.log = b.log ; o.val = b.val ;
 			o.dest = out.synth ? destOf(b.id) : -1 ;
 			o.pal = out.synth && b.id && !InstrumentView::StickNameOf(si, b.id).empty() ;
 			out.boxes[(size_t)k].push_back(o) ;
 		}
 		for (auto &q : hp) { Pad o ; o.x = q.x ; o.y = q.y - TOP ; o.s = q.s ; out.pads[(size_t)k].push_back(o) ; }
+		for (auto &q : he) {
+			Env o ;
+			o.X = q.X ; o.W = q.W ; o.top = q.top - TOP ; o.hh = q.hh ; o.msPerPx = q.msPerPx ; o.filt = q.filt ;
+			for (int j = 0; j < 3; j++) { o.nx[j] = q.nx[j] ; o.ny[j] = q.ny[j] - TOP ; }
+			static const uint32_t a[4] = {SIP_S_ATK, SIP_S_DEC, SIP_S_SUS, SIP_S_REL}, f[4] = {SIP_S_FATK, SIP_S_FDEC, SIP_S_FSUS, SIP_S_FREL} ;
+			for (int j = 0; j < 4; j++) o.id[j] = q.filt ? f[j] : a[j] ;
+			for (int j = 0; j < 3; j++) { o.zx[j] = q.zx[j] ; o.zw[j] = q.zw[j] ; o.zmax[j] = q.zmax[j] ; }
+			out.envs[(size_t)k].push_back(o) ;
+		}
 	}
 	if (si && out.synth && n > 0) {
 		for (int q = 0; q < 4; q++) {
@@ -301,6 +330,7 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 				snprintf(b, sizeof(b), "%dms", SampleInstrument::ModEnvMs(rt)) ; out.mod.ritmo[q] = b ;
 			} else { out.mod.forma[q] = "" ; out.mod.ritmo[q] = "" ; }
 			for (int d = 1; d < MD_COUNT && d < 9; d++) out.mod.amt[q][d] = si->ModAmount(q, d) ;
+			for (int i = 0; i < 64; i++) out.mod.onda[q][i] = InstrumentView::HostShape(si, q, i / 63.0f) ;
 		}
 		for (int d = 1; d < MD_COUNT && d < 9; d++) out.mod.dest[d] = extra[0]->HostDestName(d) ;
 	}
@@ -342,6 +372,48 @@ void ChanchoWorld::StepMod(int track, int src, bool rate, int d) {
 	int x = v->GetInt() + d ;
 	v->SetInt(x < 0 ? 0 : x > mx ? mx : x) ;
 	refreshGen++ ;
+}
+
+void ChanchoWorld::SetTheme(const std::string &name) {
+	AppWindow *w = app() ;
+	Config *cfg = Config::GetInstance() ;
+	if (!w || !cfg) return ;
+	cfg->ApplyTheme(name.c_str()) ;
+	cfg->SetPersistent("THEME", name.c_str()) ;   // (queda en config.xml, como en la consola)
+	w->ReloadTheme() ;
+	refreshGen++ ;
+}
+
+std::string ChanchoWorld::Theme() {
+	Config *cfg = Config::GetInstance() ;
+	Variable *v = cfg ? cfg->FindVariable("THEME") : 0 ;
+	return v && v->GetString() ? v->GetString() : "" ;
+}
+
+void ChanchoWorld::ModSelect(int track, int k, int src, int dest) {
+	AppWindow *w = app() ;
+	if (!w || !w->HostShowInstrument(track)) return ;
+	extraView(w, k)->HostModSelect(src, dest) ;
+	refreshGen++ ;
+}
+
+void ChanchoWorld::SetVar(int track, uint32_t id, int val) {
+	SampleInstrument *si = trackSI(track) ;
+	if (!si) return ;
+	Variable *v = si->FindVariable((FourCC)id) ;
+	if (!v) return ;
+	int lo = 0, hi = 0 ;
+	bool found = false ;
+	for (size_t k = 0; k < extra.size() && !found; k++) found = extra[k]->HostRange((FourCC)id, lo, hi) ;
+	if (found) val = val < lo ? lo : val > hi ? hi : val ;
+	v->SetInt(val) ;
+	refreshGen++ ;
+}
+
+int ChanchoWorld::GetVar(int track, uint32_t id) {
+	SampleInstrument *si = trackSI(track) ;
+	Variable *v = si ? si->FindVariable((FourCC)id) : 0 ;
+	return v ? v->GetInt() : 0 ;
 }
 
 bool ChanchoWorld::AddStick(int track, int axis, uint32_t id) {

@@ -38,24 +38,32 @@ namespace ChanchoWorld {
 		float fr = -1 ;        // dónde va (0..1), -1 sin rayita
 		int dest = -1 ;        // qué destino de MOD es (1..8), -1 ninguno
 		bool pal = false ;     // una palanca la puede mover
-		int min = 0, max = 0, step = 1 ;
+		int min = 0, max = 0, step = 1, val = 0 ;
 		bool log = false ;     // (la frecuencia: sus flechas van por octavas)
 	} ;
 	struct Pad { int x = 0, y = 0, s = 0 ; } ;
+	// una envolvente: sus tres puntos (attack, decay / sustain, release)
+	struct Env { int X = 0, W = 0, top = 0, hh = 0 ; float msPerPx = 1 ; int nx[3] = {}, ny[3] = {} ; bool filt = false ; uint32_t id[4] = {} ;
+	                int zx[3] = {}, zw[3] = {}, zmax[3] = {} ; } ;   // (cada punto, su tramo: de 0 a su máximo, en log)
 	// MOD: las cuatro fuentes (LFO 1, LFO 2, ENV 2, VEL) y sus 8 destinos
 	struct Mod {
 		std::string forma[4], ritmo[4] ;
 		std::string dest[9] ;  // 1..8
 		int amt[4][9] = {} ;
+		float onda[4][64] = {} ;   // su forma (-1..1), como la dibuja Chancho
 	} ;
 	struct Panels {
 		int count = 0, cur = -1 ;
 		std::vector<std::vector<uint32_t>> px ;
 		std::vector<std::vector<Box>> boxes ;
 		std::vector<std::vector<Pad>> pads ;
+		std::vector<std::vector<Env>> envs ;
+		struct ModGeom { int X = 0, Y = 0, W = 0, H = 0, nw = 0, hh = 0, cw = 0, y0 = 0, rh = 0 ; bool ok = false ; } ;
+		std::vector<ModGeom> modGeom ;   // (en el dibujo de MOD)
 		std::vector<int> kind ;   // 5 MOD, 6 PALANCAS (los de drawColumn)
 		Mod mod ;
 		bool synth = false ;
+		uint32_t bg = 0xF4F3EF, fg = 0x141414 ;   // los colores del tema (fondo y tinta)
 		unsigned serial = 0 ;   // cambia cada vez que se vuelven a dibujar
 	} ;
 	const int PW = 640, PH = 448, TOP = 32 ;
@@ -72,6 +80,11 @@ namespace ChanchoWorld {
 	void Nudge(int track, int k, uint32_t id, int mask, int n) ;
 	void SetModAmount(int track, int src, int dest, int amt) ;
 	void StepMod(int track, int src, bool rate, int d) ;   // la forma o el ritmo de una fuente
+	void ModSelect(int track, int k, int src, int dest) ;
+	void SetTheme(const std::string &name) ;   // un tema de Documentos/Chancho/temas (como en Proyecto)
+	std::string Theme() ;   // en MOD: qué fuente (y destino) editan las cajas
+	void SetVar(int track, uint32_t id, int v) ;   // (con el rango de su caja)
+	int GetVar(int track, uint32_t id) ;
 	// una palanca (eje 0 izq X, 1 izq Y, 2 der X, 3 der Y) a la caja id; false si ya mueve 3
 	bool AddStick(int track, int axis, uint32_t id) ;
 

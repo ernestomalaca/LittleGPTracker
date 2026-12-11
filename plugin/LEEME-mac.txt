@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.3)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.4)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:
@@ -16,17 +16,19 @@ INSTALAR
 USAR
 - Ponlo en una pista MIDI. Cada Chancho Sinte es una pista de Chancho.
 - La ventana muestra las 7 pantallas del sinte (en el orden de la flecha
-  abajo). Se estira: entre más grande, más grandes las pantallas.
-- Arriba: ‹ › pasan de sonido; el nombre abre el menú por carpetas;
-  Guardar, Enviar a consola, Traer de consola, y la dirección de la
-  consola (verde si contesta; prende el botón WEB en Proyecto).
+  abajo) y en el octavo lugar PRESET. Se estira guardando su proporción.
+- PRESET: la carpeta (menú), la lista de sonidos (clic o la rueda),
+  el tema (todos los de Chancho) y las cajas GUARDAR, ENVIAR, TRAER y
+  CONSOLA (verde si contesta; prende el botón WEB en Proyecto).
 
 CON EL MOUSE
 - Arrastra un valor arriba / abajo para cambiarlo (con Shift, fino).
   La rueda del mouse también.
-- MOD se ve completo: las 4 fuentes (LFO 1, LFO 2, ENV 2, VEL) y sus 8
-  destinos. Arrastra una fuente a un parámetro: se prende lo que puede
-  modular. Los montos: arrástralos arriba / abajo en la matriz, o la
+- Envolventes: arrastra sus puntos (attack; decay de lado y sustain
+  arriba / abajo; release). Cada punto en su tramo, sin zoom.
+- MOD (el mismo dibujo que en la consola): clic en una fuente la elige
+  para sus cajas de abajo; arrástrala a un parámetro para modularlo (se
+  prende lo que se puede). Los montos: arriba / abajo en la matriz, o la
   puntita de la rayita de color debajo del valor. Doble clic: a 0.
 - Pads XY (pantalla SINTE): pásate encima, salen sus dos ejes; arrastra
   uno a un parámetro y queda en esa palanca (como en Chancho: 3 por eje).

@@ -1,13 +1,16 @@
 // trk2als: la ventana de Chancho Sinte: todas las pantallas del sinte a la
-// vez, tal cual las dibuja Chancho (en el orden de la flecha abajo), con lo
-// de computadora encima: arriba la barra del preset y la consola; las cajas
+// vez, tal cual las dibuja Chancho (en el orden de la flecha abajo), de orilla
+// a orilla (MOD a doble ancho), con lo de computadora encima, en la letra de
+// Chancho: arriba la barra del preset y la consola; las cajas
 // se mueven con el mouse (arriba / abajo, Shift fino) y con las flechas
 // (← → de caja en caja, ↑ ↓ el valor); MOD se ve completo (las 4 fuentes y
 // sus 8 destinos) y sus fuentes se arrastran a un parámetro; los ejes de los
-// pads XY se arrastran a lo que mueve una palanca. La navegación de Chancho
-// se ve apagada (no se usa aquí). La ventana se estira.
+// pads XY se arrastran a lo que mueve una palanca; los puntos de las
+// envolventes se arrastran. La navegación de Chancho se ve apagada (no se usa
+// aquí). La ventana se estira guardando su proporción (sin bandas vacías).
 
 #include "Procesador.h"
+#include "BinaryData.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <map>
 
@@ -72,104 +75,71 @@ juce::Colour colorFuente(int q, bool claro) {
 }
 const char *NOMBRE_FUENTE[4] = {"LFO 1", "LFO 2", "ENV 2", "VEL"} ;
 enum { M_LEFT = 1, M_DOWN = 2, M_RIGHT = 4, M_UP = 8 } ;   // (EPBM_* de Chancho)
-const int BARRA = 64, PIE = 34, G = 10 ;
-const juce::Colour MARCO(0xff1d1d1f), NARANJA(0xffff8a1c) ;
+// todo se mide en "puntos" de Chancho: 4 pantallas de 640 de ancho, 2 pisos de
+// 448, la barra de arriba y la de abajo. La ventana guarda esa proporción
+const float ANCHO = 2560, BARRA = 0, PIE = 46 ;   // (lo de la barra de arriba vive en el octavo lugar: PRESET)
+const juce::Colour NARANJA(0xffff8a1c) ;
 
-struct Letra : public juce::LookAndFeel_V4 {
-	Letra() {
-		setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3a3a3e)) ;
-		setColour(juce::TextButton::textColourOffId, juce::Colour(0xfff1f1f3)) ;
-		setColour(juce::TextButton::textColourOnId, juce::Colour(0xfff1f1f3)) ;
-		setColour(juce::ComboBox::outlineColourId, juce::Colours::transparentBlack) ;
-	}
-	juce::Font getTextButtonFont(juce::TextButton &, int h) override {
-		return juce::Font(juce::FontOptions(juce::jmin(20.0f, h * 0.5f), juce::Font::bold)) ;
-	}
-} ;
+// la letra de Chancho (DejaVu Sans Mono Bold, la de fábrica de la consola)
+juce::Font letraChancho(float h) {
+	static juce::Typeface::Ptr tf = juce::Typeface::createSystemTypefaceFor(BinaryData::DejaVuSansMonoBold_ttf, BinaryData::DejaVuSansMonoBold_ttfSize) ;
+	return juce::Font(juce::FontOptions(tf).withHeight(h)) ;
+}
 
 } // namespace
 
 class Ventana : public juce::AudioProcessorEditor, private juce::Timer {
 public:
 	explicit Ventana(ChanchoSinte &p) : AudioProcessorEditor(p), proc_(p) {
-		setLookAndFeel(&letra_) ;
-		for (juce::TextButton *b : {&bAnt_, &bSig_, &bGuardar_, &bEnviar_, &bTraer_, &bConsola_}) {
-			addAndMakeVisible(*b) ;
-			b->setWantsKeyboardFocus(false) ;
-		}
-		bAnt_.onClick = [this] { proc_.PasoPreset(-1) ; repaint() ; } ;
-		bSig_.onClick = [this] { proc_.PasoPreset(1) ; repaint() ; } ;
-		bGuardar_.onClick = [this] {
-			pedirNombre("Guardar el sonido", [this](juce::String n) {
-				aviso_ = proc_.GuardarPreset(n.toStdString()) ? "guardado: " + n : "no se pudo guardar" ;
-				repaint() ;
-			}) ;
-		} ;
-		bEnviar_.onClick = [this] { enviar() ; } ;
-		bTraer_.onClick = [this] { traer() ; } ;
-		bConsola_.onClick = [this] { buscarConsola() ; } ;
 		setResizable(true, true) ;
-		setResizeLimits(720, 420, 5000, 3200) ;
-		setSize(1400, 680) ;
+		setResizeLimits(900, 300, 6000, 3000) ;
+		altoPuntos_ = BARRA + 2 * 448 + PIE ;
+		if (auto *c = getConstrainer()) c->setFixedAspectRatio(ANCHO / altoPuntos_) ;
+		setSize(1400, (int)std::lround(1400 * altoPuntos_ / ANCHO)) ;
 		setWantsKeyboardFocus(true) ;
 		setOpaque(true) ;
 		startTimerHz(15) ;
 		consola_ = direccionConsola() ;
+		if (proc_.Vivo()) temaActual_ = juce::String::fromUTF8(proc_.TemaActual().c_str()) ;
 		probar(true) ;   // calladito: si la consola contesta, el punto se pone verde
 	}
-	~Ventana() override { setLookAndFeel(nullptr) ; }
 
-	void resized() override {
-		auto r = getLocalBounds().removeFromTop(BARRA).reduced(G, 10) ;
-		bAnt_.setBounds(r.removeFromLeft(48)) ;
-		nombreArea_ = r.removeFromLeft(juce::jmin(340, r.getWidth() / 3)).reduced(8, 0) ;
-		bSig_.setBounds(r.removeFromLeft(48)) ;
-		bConsola_.setBounds(r.removeFromRight(190)) ;
-		r.removeFromRight(8) ;
-		bTraer_.setBounds(r.removeFromRight(170)) ;
-		r.removeFromRight(8) ;
-		bEnviar_.setBounds(r.removeFromRight(170)) ;
-		r.removeFromRight(8) ;
-		bGuardar_.setBounds(r.removeFromRight(110)) ;
-		acomodar() ;
-	}
+	void resized() override { acomodar() ; }
 
 	void paint(juce::Graphics &g) override {
-		g.fillAll(MARCO) ;
-		pintarNombre(g) ;
+		g.fillAll(fondo_) ;
+		float u = escala() ;
+		botones_.clear() ;
 		if (!proc_.Vivo()) {
-			g.setColour(juce::Colours::white) ;
-			g.setFont(juce::Font(juce::FontOptions(22.0f))) ;
+			g.setColour(tinta_) ;
+			g.setFont(letraChancho(32 * u)) ;
 			g.drawText(juce::String::fromUTF8("Chancho no arrancó (revisa Documentos/Chancho)"), getLocalBounds(), juce::Justification::centred) ;
 			return ;
 		}
 		g.setImageResamplingQuality(juce::Graphics::highResamplingQuality) ;
-		for (int i = 0; i < (int)celdas_.size(); i++) {
-			juce::Rectangle<int> r = celdas_[(size_t)i] ;
-			if (i >= count_) { pintarAyuda(g, r) ; continue ; }
-			if (esMod(i)) pintarMod(g, r) ;
-			else {
-				if (img_[i].isValid()) g.drawImage(img_[i], r.toFloat()) ;
-				pintarEncima(g, i, r) ;
-			}
+		puntas_.clear() ;
+		for (int i = 0; i < (int)celdas_.size() && i < count_; i++) {
+			juce::Rectangle<float> r = celdas_[(size_t)i] ;
+			g.setOpacity(1.0f) ;   // (drawImage usa la opacidad del color de antes)
+			if (img_[i].isValid()) g.drawImage(img_[i], r) ;
+			pintarEncima(g, i, r) ;
+			g.setColour(tinta_.withAlpha(0.12f)) ;   // (la rayita entre pantallas)
+			g.drawRect(r, 1.0f) ;
 		}
+		if (!celdaPreset_.isEmpty()) pintarPreset(g, celdaPreset_) ;
 		// lo que se arrastra
 		if (arr_ == A_FUENTE || arr_ == A_EJE) {
 			juce::Colour c = arr_ == A_FUENTE ? colorFuente(fuente_, claro()) : NARANJA ;
-			juce::String t = arr_ == A_FUENTE ? NOMBRE_FUENTE[fuente_] : juce::String::fromUTF8(eje_ & 1 ? "↕ palanca" : "↔ palanca") ;
-			juce::Rectangle<float> e((float)raton_.x - 140, (float)raton_.y - 54, 120, 34) ;   // (arriba a la izquierda: no tapa a dónde va)
+			juce::String t = arr_ == A_FUENTE ? NOMBRE_FUENTE[fuente_] : juce::String("palanca ") + EJES[eje_ & 3] ;
+			g.setFont(letraChancho(juce::jmax(15.0f, 30 * u))) ;
+			float w = g.getCurrentFont().getStringWidthFloat(t) + 24 ;
+			juce::Rectangle<float> e((float)raton_.x - w - 16, (float)raton_.y - 54, w, 36) ;   // (arriba a la izquierda: no tapa a dónde va)
 			g.setColour(c) ;
-			g.fillRoundedRectangle(e, 7) ;
+			g.fillRoundedRectangle(e, 8) ;
 			g.setColour(claro() ? juce::Colours::white : juce::Colour(0xff141414)) ;
-			g.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold))) ;
 			g.drawText(t, e, juce::Justification::centred) ;
 		}
-		// el pie: lo que pasó / qué hacer
-		g.setColour(juce::Colour(0xffe8e8ea)) ;
-		g.setFont(juce::Font(juce::FontOptions(18.0f))) ;
-		juce::String pie = aviso_.isNotEmpty() ? aviso_
-		                 : juce::String::fromUTF8("← → otro parámetro · ↑ ↓ el valor (Shift: fino) · arrastra un LFO, ENV o VEL a un parámetro") ;
-		g.drawText(pie, getLocalBounds().removeFromBottom(PIE).reduced(G + 6, 0), juce::Justification::centredLeft) ;
+		pintarPie(g, u) ;
 	}
 
 	// --- teclado: ← → de parámetro en parámetro; ↑ ↓ cambian (Shift: fino)
@@ -186,7 +156,7 @@ public:
 			if (!b) return true ;
 			bool up = c == juce::KeyPress::upKey ;
 			proc_.Mover(curK_, b->id, shift ? (up ? M_RIGHT : M_LEFT) : (up ? M_UP : M_DOWN), 1) ;
-			aviso_ = juce::String::fromUTF8(b->name.c_str()) + (shift ? " (fino)" : "") ;
+			avisar(juce::String::fromUTF8(b->name.c_str()), shift ? "fino" : "") ;
 			return true ;
 		}
 		return false ;   // (lo demás es de Live: la barra espaciadora, etc.)
@@ -196,18 +166,24 @@ public:
 	void mouseMove(const juce::MouseEvent &e) override {
 		raton_ = e.getPosition() ;
 		int k ; juce::Point<float> l ;
-		int pad = -1 ;
+		int pad = -1, nodo = -1 ;
 		if (enCelda(raton_, k, l) && !esMod(k)) {
 			const auto &pads = vista_.pads[(size_t)k] ;
 			for (int i = 0; i < (int)pads.size(); i++) {
 				juce::Rectangle<float> pr((float)pads[(size_t)i].x - 30, (float)pads[(size_t)i].y - 40, (float)pads[(size_t)i].s + 60, (float)pads[(size_t)i].s + 80) ;
 				if (pr.contains(l)) { pad = i ; padK_ = k ; }
 			}
+			nodo = nodoBajo(k, l) ;
+			if (nodo >= 0) nodoK_ = k ;
 		}
-		if (pad != padHover_) { padHover_ = pad ; repaint() ; }
+		if (pad != padHover_ || nodo != nodoHover_) { padHover_ = pad ; nodoHover_ = nodo ; repaint() ; }
+		juce::String h = botonBajo(raton_) ;
+		if (h != botonHover_) { botonHover_ = h ; repaint() ; }
 		setMouseCursor(cursorPara(raton_)) ;
 	}
-	void mouseExit(const juce::MouseEvent &) override { if (padHover_ >= 0 && arr_ != A_EJE) { padHover_ = -1 ; repaint() ; } }
+	void mouseExit(const juce::MouseEvent &) override {
+		if (arr_ == A_NADA) { padHover_ = -1 ; nodoHover_ = -1 ; botonHover_ = {} ; repaint() ; }
+	}
 
 	void mouseDown(const juce::MouseEvent &e) override {
 		grabKeyboardFocus() ;
@@ -215,16 +191,43 @@ public:
 		inicio_ = raton_ ;
 		acum_ = 0 ;
 		arr_ = A_NADA ;
-		if (nombreArea_.contains(raton_)) { menuPresets() ; return ; }
+		// la barra de arriba
+		juce::String b = botonBajo(raton_) ;
+		if (b == "ant") { proc_.PasoPreset(-1) ; repaint() ; return ; }
+		if (b == "sig") { proc_.PasoPreset(1) ; repaint() ; return ; }
+		if (b == "nombre") { menuPresets() ; return ; }
+		if (b == "tema") { menuTemas() ; return ; }
+		if (b.startsWith("p")) { proc_.CargarPreset(proc_.Preset(b.substring(1).getIntValue())) ; repaint() ; return ; }
+		if (b == "guardar") {
+			pedirNombre("Guardar el sonido", [this](juce::String n) {
+				avisar(proc_.GuardarPreset(n.toStdString()) ? "guardado" : "no se pudo guardar", n) ;
+			}) ;
+			return ;
+		}
+		if (b == "enviar") { enviar() ; return ; }
+		if (b == "traer") { traer() ; return ; }
+		if (b == "consola") { buscarConsola() ; return ; }
 		int k ; juce::Point<float> l ;
 		if (!enCelda(raton_, k, l)) return ;
-		if (esMod(k)) { downMod(k, l, e) ; return ; }
+		if (esMod(k) && downMod(k, l)) return ;
 		// la puntita de una rayita de color: el monto
 		for (auto &h : puntas_)
 			if (h.k == k && h.r.expanded(4).contains(raton_.toFloat())) {
 				arr_ = A_MONTO ; fuente_ = h.q ; dest_ = h.d ; monto0_ = vista_.mod.amt[h.q][h.d] ; anchoRaya_ = h.ancho ;
 				return ;
 			}
+		// un punto de una envolvente
+		int nodo = nodoBajo(k, l) ;
+		if (nodo >= 0) {
+			const auto &en = vista_.envs[(size_t)k][0] ;
+			arr_ = A_NODO ; nodoK_ = k ; nodoHover_ = nodo ;
+			altoNodo_ = (float)en.hh ;
+			idNodo_ = en.id[nodo == 2 ? 3 : nodo] ;
+			valNodo_ = (float)valor(k, idNodo_) ;
+			susNodo_ = (float)valor(k, en.id[2]) ;
+			startTimerHz(30) ;
+			return ;
+		}
 		// los ejes de un pad XY (al pasar encima)
 		if (padHover_ >= 0 && padK_ == k) {
 			const auto &p = vista_.pads[(size_t)k][(size_t)padHover_] ;
@@ -232,19 +235,18 @@ public:
 			if (vert.contains(l) || hor.contains(l)) {
 				arr_ = A_EJE ;
 				eje_ = padHover_ * 2 + (vert.contains(l) ? 1 : 0) ;   // 0 izq X, 1 izq Y, 2 der X, 3 der Y
-				aviso_ = juce::String::fromUTF8("suelta el eje en un parámetro que se prende") ;
+				avisar(juce::String("palanca ") + EJES[eje_ & 3], juce::String::fromUTF8("suéltala en un parámetro que se prende")) ;
 				startTimerHz(30) ;
 				repaint() ;
 				return ;
 			}
 		}
 		// una caja: el cursor ahí, y arrastrar cambia su valor
-		const auto &bs = vista_.boxes[(size_t)k] ;
-		for (auto &b : bs)
-			if (b.id && usable(k) && juce::Rectangle<float>((float)b.x, (float)b.y, (float)b.w, (float)b.h).contains(l)) {
-				curK_ = k ; curId_ = b.id ;
+		for (auto &bx : vista_.boxes[(size_t)k])
+			if (bx.id && usable(k) && juce::Rectangle<float>((float)bx.x, (float)bx.y, (float)bx.w, (float)bx.h).contains(l)) {
+				curK_ = k ; curId_ = bx.id ;
 				arr_ = A_VALOR ;
-				aviso_ = juce::String::fromUTF8(b.name.c_str()) ;
+				avisar(juce::String::fromUTF8(bx.name.c_str()), "") ;
 				startTimerHz(30) ;
 				repaint() ;
 				return ;
@@ -255,6 +257,7 @@ public:
 		juce::Point<int> antes = raton_ ;
 		raton_ = e.getPosition() ;
 		bool fino = e.mods.isShiftDown() ;
+		float pp = puntosPorPixel(nodoK_) ;
 		if (arr_ == A_VALOR) {
 			const ChanchoWorld::Box *b = caja(curK_, curId_) ;
 			if (!b) return ;
@@ -264,8 +267,33 @@ public:
 			if (n) {
 				acum_ -= n * porPaso ;
 				proc_.Mover(curK_, b->id, n > 0 ? M_RIGHT : M_LEFT, std::abs(n)) ;
-				aviso_ = juce::String::fromUTF8(b->name.c_str()) + (fino ? " (fino)" : "") ;
+				avisar(juce::String::fromUTF8(b->name.c_str()), fino ? "fino" : "") ;
 			}
+		} else if (arr_ == A_NODO) {
+			// de lado: el tiempo (attack, decay, release), en su tramo (como lo dibuja
+			// Chancho: log, de 0 a su máximo); arriba / abajo: el sustain
+			float f = fino ? 0.2f : 1.0f ;
+			const auto &ev = vista_.envs[(size_t)nodoK_][0] ;
+			int z = nodoHover_ ;
+			float zw = (float)juce::jmax(1, ev.zw[z]), zm = (float)juce::jmax(1, ev.zmax[z]) ;
+			float L = std::log(1.0f + zm / 5.0f) ;
+			float pos = zw * std::log(1.0f + valNodo_ / 5.0f) / L ;   // dónde va el punto en su tramo
+			pos = juce::jlimit(0.0f, zw, pos + (raton_.x - antes.x) * pp * f) ;
+			valNodo_ = juce::jlimit(0.0f, zm, 5.0f * (std::exp(pos / zw * L) - 1.0f)) ;
+			proc_.Fijar(idNodo_, (int)std::lround(valNodo_)) ;
+			juce::String txt = juce::String((int)std::lround(valNodo_)) + " ms" ;
+			if (nodoHover_ == 1) {
+				// el sustain en dB, siguiendo la altura (de 0 dB arriba a -60 abajo)
+				float g = std::pow(10.0f, susNodo_ / 20.0f) ;
+				g -= (raton_.y - antes.y) * pp / juce::jmax(1.0f, altoNodo_) * f ;
+				g = juce::jlimit(0.001f, 1.0f, g) ;
+				susNodo_ = juce::jlimit(-60.0f, 0.0f, 20.0f * std::log10(g)) ;
+				const auto &en = vista_.envs[(size_t)nodoK_][0] ;
+				proc_.Fijar(en.id[2], (int)std::lround(susNodo_)) ;
+				txt += juce::String::fromUTF8(" · SUSTAIN ") + juce::String((int)std::lround(susNodo_)) + " dB" ;
+			}
+			static const char *nom[3] = {"ATTACK", "DECAY", "RELEASE"} ;
+			avisar(nom[nodoHover_ & 3], txt + (fino ? " (fino)" : "")) ;
 		} else if (arr_ == A_MONTO) {
 			float dx = (float)(raton_.x - inicio_.x) ;
 			int a = monto0_ + (int)std::lround(dx / juce::jmax(10.0f, anchoRaya_) * 100.0f * (fino ? 0.25f : 1.0f)) ;
@@ -286,31 +314,29 @@ public:
 	}
 
 	void mouseUp(const juce::MouseEvent &) override {
-		if (arr_ == A_FUENTE) {
+		if (arr_ == A_FUENTE && raton_.getDistanceFrom(inicio_) < 6) {
+			avisar(NOMBRE_FUENTE[fuente_], juce::String::fromUTF8("elegida: sus cajas abajo (FORMA, RITMO...) · arrástrala a un parámetro para modular")) ;
+		} else if (arr_ == A_FUENTE) {
 			auto d = destinoBajo(raton_) ;
-			if (d.first >= 0) {
-				const ChanchoWorld::Box *b = caja(d.first, d.second) ;
-				if (b && b->dest > 0) {
-					int a = vista_.mod.amt[fuente_][b->dest] ;
-					fijarMonto(fuente_, b->dest, a ? a : 50, false) ;
-					aviso_ = juce::String(NOMBRE_FUENTE[fuente_]) + juce::String::fromUTF8(" → ") + juce::String::fromUTF8(b->name.c_str())
-					         + juce::String::fromUTF8(": arrastra la puntita de su rayita para el monto") ;
-				}
-			} else aviso_ = juce::String::fromUTF8("no quedó: suéltalo en algo que se prende") ;
+			const ChanchoWorld::Box *b = d.first >= 0 ? caja(d.first, d.second) : nullptr ;
+			if (b && b->dest > 0) {
+				int a = vista_.mod.amt[fuente_][b->dest] ;
+				fijarMonto(fuente_, b->dest, a ? a : 50, false) ;
+				avisar(juce::String(NOMBRE_FUENTE[fuente_]) + juce::String::fromUTF8(" → ") + juce::String::fromUTF8(b->name.c_str()),
+				       juce::String::fromUTF8("arrastra la puntita de su rayita para el monto")) ;
+			} else avisar(juce::String::fromUTF8("no quedó"), juce::String::fromUTF8("suéltalo en algo que se prende")) ;
 		} else if (arr_ == A_EJE) {
 			auto d = destinoBajo(raton_) ;
 			const ChanchoWorld::Box *b = d.first >= 0 ? caja(d.first, d.second) : nullptr ;
 			if (b && b->pal) {
-				static const char *en[4] = {"izq X", "izq Y", "der X", "der Y"} ;
-				juce::String nm = juce::String::fromUTF8(b->name.c_str()), ej = en[eje_ & 3] ;
+				juce::String nm = juce::String::fromUTF8(b->name.c_str()), ej = EJES[eje_ & 3] ;
 				juce::Component::SafePointer<Ventana> self(this) ;
 				proc_.Palanca(eje_, b->id, [self, nm, ej](bool ok) {
 					if (!self) return ;
-					self->aviso_ = ok ? juce::String::fromUTF8("palanca ") + ej + juce::String::fromUTF8(" → ") + nm + juce::String::fromUTF8(" (desde / hasta en PALANCAS)")
-					                  : juce::String::fromUTF8("esa palanca ya mueve 3: quita uno en PALANCAS") ;
-					self->repaint() ;
+					if (ok) self->avisar(juce::String("palanca ") + ej + juce::String::fromUTF8(" → ") + nm, "desde / hasta en PALANCAS") ;
+					else self->avisar(juce::String("palanca ") + ej, juce::String::fromUTF8("ya mueve 3: quita uno en PALANCAS")) ;
 				}) ;
-			} else aviso_ = juce::String::fromUTF8("no quedó: suéltalo en algo que se prende") ;
+			} else avisar(juce::String::fromUTF8("no quedó"), juce::String::fromUTF8("suéltala en algo que se prende")) ;
 			padHover_ = -1 ;
 		}
 		arr_ = A_NADA ;
@@ -324,14 +350,19 @@ public:
 		if (!enCelda(e.getPosition(), k, l)) return ;
 		if (esMod(k)) {
 			int q, d ;
-			if (celdaMod(l, q, d)) fijarMonto(q, d, 0, false) ;
-			return ;
+			if (celdaMod(k, l, q, d)) { fijarMonto(q, d, 0, false) ; return ; }
 		}
 		for (auto &h : puntas_)
 			if (h.k == k && h.r.expanded(4).contains(e.getPosition().toFloat())) { fijarMonto(h.q, h.d, 0, false) ; return ; }
 	}
 
 	void mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDetails &w) override {
+		if (celdaPreset_.contains(e.position)) {   // en PRESET: la rueda pasa de sonido
+			rueda_ += w.deltaY * 6.0f ;
+			int n = (int)rueda_ ;
+			if (n) { rueda_ -= n ; proc_.PasoPreset(n > 0 ? -1 : 1) ; repaint() ; }
+			return ;
+		}
 		int k ; juce::Point<float> l ;
 		if (!enCelda(e.getPosition(), k, l) || esMod(k) || !usable(k)) return ;
 		for (auto &b : vista_.boxes[(size_t)k])
@@ -346,38 +377,60 @@ public:
 
 private:
 	ChanchoSinte &proc_ ;
-	Letra letra_ ;
-	juce::TextButton bAnt_ {juce::String::fromUTF8("‹")}, bSig_ {juce::String::fromUTF8("›")}, bGuardar_ {"Guardar"},
-	                 bEnviar_ {"Enviar a consola"}, bTraer_ {"Traer de consola"}, bConsola_ {"chancho.local"} ;
-	juce::Rectangle<int> nombreArea_ ;
 	juce::Image img_[8] ;
 	int count_ = 0 ;
 	ChanchoWorld::Panels vista_ ;   // (sin los pixeles: esos van a img_)
-	std::vector<juce::Rectangle<int>> celdas_ ;
+	std::vector<juce::Rectangle<float>> celdas_ ;
+	std::vector<int> anchoCelda_ ;   // 640 o 1280 (MOD)
+	juce::Rectangle<float> celdaPreset_ ;
+	juce::String temaActual_ ;
+	float altoPuntos_ = 0 ;
 	unsigned serial_ = 0 ;
 	juce::Colour fondo_ {0xfff4f3ef}, tinta_ {0xff141414} ;
 	// el cursor: la caja (dibujo, variable)
 	int curK_ = -1 ;
 	uint32_t curId_ = 0 ;
 	// arrastrar
-	enum { A_NADA, A_VALOR, A_MONTO, A_CELDA, A_FUENTE, A_EJE, A_FORMA, A_RITMO } ;
+	enum { A_NADA, A_VALOR, A_MONTO, A_CELDA, A_FUENTE, A_EJE, A_FORMA, A_RITMO, A_NODO } ;
 	int arr_ = A_NADA ;
 	juce::Point<int> raton_, inicio_ ;
 	float acum_ = 0, anchoRaya_ = 1, rueda_ = 0 ;
 	int fuente_ = 0, dest_ = 0, monto0_ = 0, eje_ = 0 ;
 	std::pair<int, uint32_t> destino_ {-1, 0} ;
-	int padHover_ = -1, padK_ = -1 ;
+	int padHover_ = -1, padK_ = -1, nodoHover_ = -1, nodoK_ = -1 ;
+	uint32_t idNodo_ = 0 ;
+	float valNodo_ = 0, susNodo_ = 0, altoNodo_ = 1 ;
 	struct Punta { int k, q, d ; juce::Rectangle<float> r ; float ancho ; } ;
 	std::vector<Punta> puntas_ ;
+	// la barra de arriba: dónde quedó cada cosa
+	std::map<juce::String, juce::Rectangle<float>> botones_ ;
+	juce::String botonHover_ ;
 	// la consola
 	juce::String consola_ ;
 	int estado_ = 0 ;   // la consola: 0 no se sabe, 1 contesta, -1 no contesta
-	juce::String aviso_ ;
+	juce::String aviso_, avisoTxt_ ;
+	static constexpr const char *EJES[4] = {"izq X", "izq Y", "der X", "der Y"} ;
 
+	float escala() const { return getWidth() / ANCHO ; }
 	bool claro() const { return fondo_.getPerceivedBrightness() > 0.5f ; }
 	bool esMod(int k) const { return vista_.synth && k >= 0 && k < (int)vista_.kind.size() && vista_.kind[(size_t)k] == 5 ; }
 	// las cajas que se mueven con el mouse (PALANCAS todavía no: su renglón)
-	bool usable(int k) const { return k >= 0 && k < (int)vista_.kind.size() && !(vista_.synth && (vista_.kind[(size_t)k] == 5 || vista_.kind[(size_t)k] == 6)) ; }
+	bool usable(int k) const { return k >= 0 && k < (int)vista_.kind.size() && !(vista_.synth && vista_.kind[(size_t)k] == 6) ; }
+	void avisar(const juce::String &que, const juce::String &txt) { aviso_ = que ; avisoTxt_ = txt ; repaint() ; }
+	void actualizarConsola() { repaint() ; }
+
+	int valor(int k, uint32_t id) const {
+		for (auto &kk : vista_.boxes) for (auto &b : kk) if (b.id == id) return b.val ;
+		(void)k ;
+		return 0 ;
+	}
+	int nodoBajo(int k, juce::Point<float> l) const {
+		if (k < 0 || k >= (int)vista_.envs.size() || vista_.envs[(size_t)k].empty() || !usable(k)) return -1 ;
+		const auto &en = vista_.envs[(size_t)k][0] ;
+		for (int i = 0; i < 3; i++)
+			if (l.getDistanceFrom({(float)en.nx[i], (float)en.ny[i]}) < 22) return i ;
+		return -1 ;
+	}
 
 	const ChanchoWorld::Box *caja(int k, uint32_t id) const {
 		if (k < 0 || k >= (int)vista_.boxes.size()) return nullptr ;
@@ -392,32 +445,43 @@ private:
 		return juce::jlimit(0.5f, 18.0f, 300.0f / juce::jmax(1.0f, pasos)) ;
 	}
 
+	// las pantallas en pisos de 4 (MOD ocupa dos), de orilla a orilla
 	void acomodar() {
 		celdas_.clear() ;
-		auto area = getLocalBounds().withTrimmedTop(BARRA).withTrimmedBottom(PIE) ;
-		int n = count_ > 0 ? juce::jmin(count_ + 1, 9) : 0 ;
-		if (n == 0) return ;
-		int mejorC = 4, mejorW = 0 ;
-		for (int cols = 2; cols <= 4; cols++) {
-			int rows = (n + cols - 1) / cols ;
-			int w = (area.getWidth() - G * (cols + 1)) / cols ;
-			int h = (area.getHeight() - G * (rows + 1)) / rows ;
-			int cw = juce::jmin(w, h * 640 / 448) ;
-			if (cw > mejorW) { mejorW = cw ; mejorC = cols ; }
+		anchoCelda_.clear() ;
+		float u = escala() ;
+		int col = 0, fila = 0 ;
+		for (int i = 0; i < count_; i++) {
+			int w = 1 ;   // (MOD también: el mismo dibujo que en la consola)
+			if (col + w > 4) { col = 0 ; fila++ ; }
+			celdas_.push_back({col * 640 * u, (BARRA + fila * 448) * u, w * 640 * u, 448 * u}) ;
+			anchoCelda_.push_back(w * 640) ;
+			col += w ;
 		}
-		int cols = mejorC, rows = (n + cols - 1) / cols ;
-		int cw = mejorW, ch = cw * 448 / 640 ;
-		int x0 = area.getX() + (area.getWidth() - (cols * cw + (cols - 1) * G)) / 2 ;
-		int y0 = area.getY() + juce::jmax(G, (area.getHeight() - (rows * ch + (rows - 1) * G)) / 2) ;
-		for (int i = 0; i < n; i++) celdas_.push_back({x0 + (i % cols) * (cw + G), y0 + (i / cols) * (ch + G), cw, ch}) ;
+		// el octavo lugar: el preset y la consola (lo de computadora)
+		celdaPreset_ = {} ;
+		if (count_ > 0) {
+			if (col + 1 > 4) { col = 0 ; fila++ ; }
+			celdaPreset_ = {col * 640 * u, (BARRA + fila * 448) * u, 640 * u, 448 * u} ;
+		}
+		float alto = BARRA + (fila + 1) * 448 + PIE ;
+		if (count_ > 0 && std::abs(alto - altoPuntos_) > 1) {   // (otro número de pisos: otra proporción)
+			altoPuntos_ = alto ;
+			if (auto *c = getConstrainer()) c->setFixedAspectRatio(ANCHO / altoPuntos_) ;
+			setSize(getWidth(), (int)std::lround(getWidth() * altoPuntos_ / ANCHO)) ;
+		}
+	}
+	float puntosPorPixel(int k) const {
+		if (k < 0 || k >= (int)celdas_.size()) return 1.0f ;
+		return anchoCelda_[(size_t)k] / celdas_[(size_t)k].getWidth() ;
 	}
 
-	// de la pantalla a un dibujo (y sus coordenadas de 640 x 448)
+	// de la pantalla a un dibujo (y sus coordenadas de 640 x 448, o 1280 x 448 en MOD)
 	bool enCelda(juce::Point<int> p, int &k, juce::Point<float> &l) const {
 		for (int i = 0; i < (int)celdas_.size() && i < count_; i++)
-			if (celdas_[(size_t)i].contains(p)) {
+			if (celdas_[(size_t)i].contains(p.toFloat())) {
 				k = i ;
-				float s = 640.0f / celdas_[(size_t)i].getWidth() ;
+				float s = puntosPorPixel(i) ;
 				l = {(p.x - celdas_[(size_t)i].getX()) * s, (p.y - celdas_[(size_t)i].getY()) * s} ;
 				return true ;
 			}
@@ -425,20 +489,21 @@ private:
 	}
 	juce::Rectangle<float> aPantalla(int k, float x, float y, float w, float h) const {
 		auto r = celdas_[(size_t)k] ;
-		float s = r.getWidth() / 640.0f ;
+		float s = 1.0f / puntosPorPixel(k) ;
 		return {r.getX() + x * s, r.getY() + y * s, w * s, h * s} ;
 	}
 
 	juce::MouseCursor cursorPara(juce::Point<int> p) const {
+		if (botonBajo(p).isNotEmpty()) return juce::MouseCursor::PointingHandCursor ;
 		int k ; juce::Point<float> l ;
-		if (!enCelda(p, k, l)) return nombreArea_.contains(p) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor ;
+		if (!enCelda(p, k, l)) return juce::MouseCursor::NormalCursor ;
 		for (auto &h : puntas_) if (h.k == k && h.r.expanded(4).contains(p.toFloat())) return juce::MouseCursor::LeftRightResizeCursor ;
 		if (esMod(k)) {
 			int q, d ;
-			if (celdaMod(l, q, d)) return juce::MouseCursor::UpDownResizeCursor ;
-			if (l.x >= 20 && l.x < 200 && l.y >= 52 && l.y < 52 + 4 * 64) return juce::MouseCursor::DraggingHandCursor ;
-			return juce::MouseCursor::NormalCursor ;
+			if (celdaMod(k, l, q, d)) return juce::MouseCursor::UpDownResizeCursor ;
+			if (fuenteMod(k, l, q)) return juce::MouseCursor::DraggingHandCursor ;
 		}
+		if (nodoBajo(k, l) >= 0) return juce::MouseCursor::DraggingHandCursor ;
 		if (usable(k))
 			for (auto &b : vista_.boxes[(size_t)k])
 				if (b.id && juce::Rectangle<float>((float)b.x, (float)b.y, (float)b.w, (float)b.h).contains(l)) return juce::MouseCursor::UpDownResizeCursor ;
@@ -455,7 +520,7 @@ private:
 		i = i < 0 ? 0 : (i + d + (int)orden.size()) % (int)orden.size() ;
 		curK_ = orden[(size_t)i].first ;
 		curId_ = orden[(size_t)i].second ;
-		if (const ChanchoWorld::Box *b = caja(curK_, curId_)) aviso_ = juce::String::fromUTF8(b->name.c_str()) ;
+		if (const ChanchoWorld::Box *b = caja(curK_, curId_)) avisar(juce::String::fromUTF8(b->name.c_str()), "") ;
 		repaint() ;
 	}
 
@@ -465,9 +530,8 @@ private:
 		if (vista_.mod.amt[q][d] == a) return ;
 		vista_.mod.amt[q][d] = a ;   // (se ve ya; Chancho lo confirma al redibujar)
 		proc_.Monto(q, d, a) ;
-		aviso_ = juce::String(NOMBRE_FUENTE[q]) + juce::String::fromUTF8(" → ") + juce::String::fromUTF8(vista_.mod.dest[d].c_str()) + ": "
-		         + (a > 0 ? "+" : "") + juce::String(a) + (fino ? " (fino)" : "") ;
-		repaint() ;
+		avisar(juce::String(NOMBRE_FUENTE[q]) + juce::String::fromUTF8(" → ") + juce::String::fromUTF8(vista_.mod.dest[d].c_str()),
+		       (a > 0 ? "+" : "") + juce::String(a) + (fino ? " (fino)" : "")) ;
 	}
 
 	// el parámetro bajo el mouse que se prende (fuente: destinos de MOD; eje: lo que mueve una palanca)
@@ -482,12 +546,12 @@ private:
 	}
 
 	void timerCallback() override {
-		actualizarConsola() ;
 		proc_.PedirDibujos() ;
 		auto v = proc_.vista() ;
 		if (v->serial.load() == serial_) return ;
 		serial_ = v->serial.load() ;
 		int antes = count_ ;
+		std::vector<int> kindAntes = vista_.kind ;
 		{
 			std::lock_guard<std::mutex> g(v->m) ;
 			count_ = std::min(v->p.count, 8) ;
@@ -502,22 +566,21 @@ private:
 					for (int x = 0; x < ChanchoWorld::PW; x++) line[x] = src[x] | 0xFF000000u ;
 				}
 			}
-			if (count_ > 0 && !v->p.px.empty() && !v->p.px[0].empty()) {
-				uint32_t c = v->p.px[0][(size_t)4 * ChanchoWorld::PW + 2] ;   // (el fondo del tema)
-				fondo_ = juce::Colour(0xFF000000u | c) ;
-				tinta_ = claro() ? juce::Colour(0xff141414) : juce::Colour(0xfff2f2ee) ;
-			}
+			fondo_ = juce::Colour(0xFF000000u | v->p.bg) ;   // (los colores del tema de Chancho)
+			tinta_ = juce::Colour(0xFF000000u | v->p.fg) ;
 			// lo demás (cajas, pads, MOD), sin los pixeles; el monto que se está arrastrando no se pisa
 			int guardado = (arr_ == A_MONTO || arr_ == A_CELDA) ? vista_.mod.amt[fuente_][dest_] : 0 ;
 			vista_.count = v->p.count ;
 			vista_.boxes = v->p.boxes ;
 			vista_.pads = v->p.pads ;
+			vista_.envs = v->p.envs ;
+			vista_.modGeom = v->p.modGeom ;
 			vista_.kind = v->p.kind ;
 			vista_.mod = v->p.mod ;
 			vista_.synth = v->p.synth ;
 			if (arr_ == A_MONTO || arr_ == A_CELDA) vista_.mod.amt[fuente_][dest_] = guardado ;
 		}
-		if (count_ != antes) acomodar() ;
+		if (count_ != antes || vista_.kind != kindAntes) acomodar() ;
 		if (curK_ < 0 || !caja(curK_, curId_)) {
 			curK_ = -1 ;
 			for (int k = 0; k < count_ && curK_ < 0; k++)
@@ -526,10 +589,120 @@ private:
 		repaint() ;
 	}
 
-	// --- sobre un dibujo de Chancho: el cursor, las rayitas de MOD, lo que se prende, los ejes
-	void pintarEncima(juce::Graphics &g, int k, juce::Rectangle<int> r) {
+	// --- la barra de arriba, en la letra de Chancho: ‹ el sonido › ... GUARDAR ENVIAR TRAER · la consola
+	juce::String botonBajo(juce::Point<int> p) const {
+		for (auto &b : botones_) if (b.second.contains(p.toFloat())) return b.first ;
+		return {} ;
+	}
+	// --- el octavo lugar, PRESET, como una pantalla de Chancho: la lista de
+	// sonidos (clic: ese; la rueda: pasar; la carpeta: el menú), y abajo sus
+	// cajas: GUARDAR, ENVIAR, TRAER, la CONSOLA
+	void pintarPreset(juce::Graphics &g, juce::Rectangle<float> r) {
 		float s = r.getWidth() / 640.0f ;
-		if (k == 0) puntas_.clear() ;
+		auto P = [&](float x, float y, float w, float h) { return juce::Rectangle<float>(r.getX() + x * s, r.getY() + y * s, w * s, h * s) ; } ;
+		juce::Colour pantalla = fondo_.interpolatedWith(tinta_, 0.09f), dim = fondo_.interpolatedWith(tinta_, 0.5f) ;
+		g.setColour(fondo_) ;
+		g.fillRect(r) ;
+		g.setColour(pantalla) ;
+		g.fillRoundedRectangle(P(10, 12, 620, 288), 10 * s) ;
+		g.setColour(tinta_) ;
+		g.drawRoundedRectangle(P(10, 12, 620, 288), 10 * s, 3 * s) ;
+		// la carpeta (el menú)
+		int cur = proc_.PresetActual(), n = proc_.NumPresets() ;
+		juce::String nm = juce::String::fromUTF8(proc_.Actual().c_str()) ;
+		juce::String carpeta = nm.upToLastOccurrenceOf("/", false, false).replace("Sintes/", "").replace("Sintes", "").toLowerCase() ;
+		g.setFont(letraChancho(20 * s)) ;
+		g.setColour(botonHover_ == "nombre" ? tinta_ : dim) ;
+		juce::String cf = carpeta + juce::String::fromUTF8(" ▾") ;
+		g.drawText(cf, P(28, 18, 360, 34), juce::Justification::centredLeft) ;
+		botones_["nombre"] = P(20, 16, 380, 36) ;
+		// el tema (los de Chancho, como en Proyecto)
+		g.setColour(botonHover_ == "tema" ? tinta_ : dim) ;
+		g.drawText(juce::String::fromUTF8("tema: ") + temaActual_ + juce::String::fromUTF8(" ▾"), P(400, 18, 210, 34), juce::Justification::centredRight) ;
+		botones_["tema"] = P(400, 16, 220, 36) ;
+		// la lista: dos antes, el de ahora, dos después
+		for (int i = -2; i <= 2; i++) {
+			int idx = cur + i ;
+			float y = 176 + i * 46 - 22 ;
+			juce::Rectangle<float> rr = P(20, y, 600, 44) ;
+			if (idx < 0 || idx >= n) continue ;
+			juce::String t = juce::String::fromUTF8(proc_.Preset(idx).c_str()).fromLastOccurrenceOf("/", false, false) ;
+			if (i == 0) {
+				g.setColour(tinta_) ;
+				g.fillRoundedRectangle(rr, 6 * s) ;
+				g.setColour(fondo_) ;
+				g.setFont(letraChancho(30 * s)) ;
+				g.drawText(juce::String::fromUTF8("‹  ") + t, rr.withTrimmedLeft(14 * s), juce::Justification::centredLeft) ;
+				g.drawText(juce::String::fromUTF8("›"), rr.withTrimmedRight(18 * s), juce::Justification::centredRight) ;
+				botones_["ant"] = rr.withWidth(60 * s) ;
+				botones_["sig"] = rr.withTrimmedLeft(rr.getWidth() - 60 * s) ;
+			} else {
+				juce::String id = "p" + juce::String(idx) ;
+				g.setColour(botonHover_ == id ? tinta_ : dim) ;
+				g.setFont(letraChancho(24 * s)) ;
+				g.drawText(t, rr.withTrimmedLeft(46 * s), juce::Justification::centredLeft) ;
+				botones_[id] = rr ;
+			}
+		}
+		// la pestaña
+		g.setColour(tinta_) ;
+		g.fillRoundedRectangle(P(30, 308, 120, 30), 15 * s) ;
+		g.setColour(fondo_) ;
+		g.setFont(letraChancho(18 * s)) ;
+		g.drawText("PRESET", P(30, 308, 120, 30), juce::Justification::centred) ;
+		// las cajas, como las de Chancho
+		struct C { const char *id, *nombre ; juce::String valor ; } cs[4] = {
+			{"guardar", "GUARDAR", "nuevo"}, {"enviar", "ENVIAR", "a consola"}, {"traer", "TRAER", "de consola"}, {"consola", "CONSOLA", consola_}} ;
+		for (int i = 0; i < 4; i++) {
+			juce::Rectangle<float> bx = P(10.0f + i * 155.0f, 348, 148, 92) ;
+			bool hot = botonHover_ == cs[i].id ;
+			if (hot) { g.setColour(NARANJA) ; g.drawRoundedRectangle(bx, 7 * s, 3.0f) ; }
+			g.setColour(dim) ;
+			g.setFont(letraChancho(21 * s)) ;
+			g.drawText(cs[i].nombre, P(22.0f + i * 155.0f, 352, 130, 28), juce::Justification::centredLeft) ;
+			g.setColour(tinta_) ;
+			float tam = i == 3 ? 21.0f : 27.0f ;
+			g.setFont(letraChancho(tam * s)) ;
+			juce::Rectangle<float> vr = P(22.0f + i * 155.0f, 384, 130, 34) ;
+			if (i == 3) {
+				juce::Colour pc = estado_ > 0 ? juce::Colour(0xff2b9a4a) : estado_ < 0 ? juce::Colour(0xffd23c3c) : dim ;
+				g.setColour(pc) ;
+				g.fillEllipse(P(22.0f + i * 155.0f, 394, 14, 14)) ;
+				g.setColour(tinta_) ;
+				vr = vr.withTrimmedLeft(22 * s) ;
+			}
+			g.drawFittedText(cs[i].valor, vr.toNearestInt(), juce::Justification::centredLeft, 1, 0.7f) ;
+			botones_[cs[i].id] = bx ;
+		}
+	}
+
+	// la barra de abajo: lo que pasó (en naranja, qué) o los tips
+	void pintarPie(juce::Graphics &g, float u) {
+		float y0 = getHeight() - PIE * u ;
+		g.setColour(fondo_) ;
+		g.fillRect(0.0f, y0, (float)getWidth(), PIE * u) ;
+		g.setColour(tinta_) ;
+		g.fillRect(0.0f, y0, (float)getWidth(), 3 * u) ;
+		g.setFont(letraChancho(25 * u)) ;
+		float x = 18 * u ;
+		if (aviso_.isNotEmpty()) {
+			float w = g.getCurrentFont().getStringWidthFloat(aviso_) + 20 * u ;
+			juce::Rectangle<float> r(x, y0 + 9 * u, w, PIE * u - 14 * u) ;
+			g.setColour(NARANJA) ;
+			g.fillRoundedRectangle(r, 6 * u) ;
+			g.setColour(juce::Colour(0xff141414)) ;
+			g.drawText(aviso_, r, juce::Justification::centred) ;
+			x = r.getRight() + 14 * u ;
+		}
+		g.setColour(tinta_.withAlpha(0.85f)) ;
+		juce::String t = aviso_.isNotEmpty() ? avisoTxt_
+		               : juce::String::fromUTF8("← → otro parámetro · ↑ ↓ el valor (Shift: fino) · arrastra un LFO, ENV o VEL a un parámetro · los puntos de las envolventes también") ;
+		g.drawText(t, juce::Rectangle<float>(x, y0 + 3 * u, getWidth() - x - 18 * u, PIE * u - 3 * u), juce::Justification::centredLeft, true) ;
+	}
+
+	// --- sobre un dibujo de Chancho: el cursor, las rayitas de MOD, lo que se prende, los ejes, los puntos
+	void pintarEncima(juce::Graphics &g, int k, juce::Rectangle<float> r) {
+		float s = r.getWidth() / 640.0f ;
 		const auto &bs = vista_.boxes[(size_t)k] ;
 		bool cl = claro() ;
 		for (auto &b : bs) {
@@ -582,10 +755,20 @@ private:
 				g.drawRoundedRectangle(br.expanded(2), 7 * s, 3.0f) ;
 			}
 		}
+		// los puntos de la envolvente: se encienden al pasar
+		if (nodoK_ == k && nodoHover_ >= 0 && k < (int)vista_.envs.size() && !vista_.envs[(size_t)k].empty()) {
+			const auto &en = vista_.envs[(size_t)k][0] ;
+			juce::Point<float> c = aPantalla(k, (float)en.nx[nodoHover_], (float)en.ny[nodoHover_], 0, 0).getPosition() ;
+			float rad = 18 * s ;
+			g.setColour(NARANJA.withAlpha(0.3f)) ;
+			g.fillEllipse(c.x - rad, c.y - rad, rad * 2, rad * 2) ;
+			g.setColour(NARANJA) ;
+			g.drawEllipse(c.x - rad, c.y - rad, rad * 2, rad * 2, 3.0f) ;
+		}
 		// los pads XY: al pasar encima salen sus dos ejes para arrastrar
 		if (padK_ == k && padHover_ >= 0 && padHover_ < (int)vista_.pads[(size_t)k].size()) {
 			const auto &p = vista_.pads[(size_t)k][(size_t)padHover_] ;
-			g.setFont(juce::Font(juce::FontOptions(juce::jmax(13.0f, 20.0f * s), juce::Font::bold))) ;
+			g.setFont(letraChancho(juce::jmax(12.0f, 20.0f * s))) ;
 			for (int v = 0; v < 2; v++) {
 				juce::Rectangle<float> hr = v ? aPantalla(k, (float)p.x, (float)p.y - 36, (float)p.s, 32) : aPantalla(k, (float)p.x, (float)p.y + p.s + 4, (float)p.s, 32) ;
 				bool activo = arr_ == A_EJE && eje_ == padHover_ * 2 + v ;
@@ -597,114 +780,41 @@ private:
 		}
 	}
 
-	// --- MOD, todo a la vez: las 4 fuentes y sus 8 destinos (en 640 x 448)
-	static float cxMod(int i) { return 226.0f + i * 51.0f ; }
-	bool celdaMod(juce::Point<float> l, int &q, int &d) const {
-		for (q = 0; q < 4; q++) {
-			float y = 52.0f + q * 64.0f ;
-			if (l.y < y + 6 || l.y > y + 50) continue ;
-			for (int i = 0; i < 8; i++) if (std::abs(l.x - cxMod(i)) <= 23) { d = i + 1 ; return true ; }
-		}
-		return false ;
+	// --- MOD: el mismo dibujo que en la consola. Arriba las fuentes (clic: la
+	// elige para las cajas de abajo; arrastrarla: modula), abajo los destinos
+	// (arriba / abajo: el monto; doble clic: 0)
+	bool celdaMod(int k, juce::Point<float> l, int &q, int &d) const {
+		if (k < 0 || k >= (int)vista_.modGeom.size() || !vista_.modGeom[(size_t)k].ok) return false ;
+		const auto &m = vista_.modGeom[(size_t)k] ;
+		if (l.y < m.y0 || l.y >= m.y0 + 8 * m.rh || l.x < m.X + m.nw || l.x >= m.X + m.nw + 4 * m.cw) return false ;
+		q = (int)((l.x - m.X - m.nw) / m.cw) ;
+		d = 1 + (int)((l.y - m.y0) / m.rh) ;
+		return q >= 0 && q < 4 && d >= 1 && d <= 8 ;
 	}
-	void downMod(int k, juce::Point<float> l, const juce::MouseEvent &) {
-		(void)k ;
+	bool fuenteMod(int k, juce::Point<float> l, int &q) const {
+		if (k < 0 || k >= (int)vista_.modGeom.size() || !vista_.modGeom[(size_t)k].ok) return false ;
+		const auto &m = vista_.modGeom[(size_t)k] ;
+		if (l.y < m.Y || l.y >= m.Y + m.hh + 4 || l.x < m.X + m.nw || l.x >= m.X + m.nw + 4 * m.cw) return false ;
+		q = (int)((l.x - m.X - m.nw) / m.cw) ;
+		return q >= 0 && q < 4 ;
+	}
+	bool downMod(int k, juce::Point<float> l) {
 		int q, d ;
-		if (celdaMod(l, q, d)) { arr_ = A_CELDA ; fuente_ = q ; dest_ = d ; startTimerHz(30) ; return ; }
-		for (q = 0; q < 4; q++) {
-			float y = 52.0f + q * 64.0f ;
-			if (l.x < 20 || l.x >= 200 || l.y < y || l.y >= y + 56) continue ;
+		if (celdaMod(k, l, q, d)) {
+			arr_ = A_CELDA ; fuente_ = q ; dest_ = d ;
+			proc_.ElegirMod(k, q, d) ;   // (las cajas de abajo: esa fuente, ese destino)
+			startTimerHz(30) ;
+			return true ;
+		}
+		if (fuenteMod(k, l, q)) {
 			fuente_ = q ;
-			if (l.y < y + 30 || q == 3) {   // el nombre: agarrar la fuente
-				arr_ = A_FUENTE ;
-				aviso_ = juce::String::fromUTF8("suelta ") + NOMBRE_FUENTE[q] + juce::String::fromUTF8(" en un parámetro que se prende") ;
-			} else arr_ = l.x < 112 ? A_FORMA : A_RITMO ;   // abajo: su forma y su ritmo
+			arr_ = A_FUENTE ;
+			proc_.ElegirMod(k, q, 0) ;
 			startTimerHz(30) ;
 			repaint() ;
-			return ;
+			return true ;
 		}
-	}
-	void texto(juce::Graphics &g, const juce::String &t, float x, float y, float w, float h, float size, bool bold, juce::Colour c,
-	           juce::Justification j = juce::Justification::centredLeft) {
-		g.setColour(c) ;
-		juce::Font f(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), size, bold ? juce::Font::bold : juce::Font::plain)) ;
-		g.setFont(f) ;
-		g.drawText(t, juce::Rectangle<float>(x, y, w, h), j, false) ;
-	}
-	void pintarMod(juce::Graphics &g, juce::Rectangle<int> r) {
-		juce::Graphics::ScopedSaveState ss(g) ;
-		g.reduceClipRegion(r) ;
-		g.setColour(fondo_) ;
-		g.fillRect(r) ;
-		g.addTransform(juce::AffineTransform::scale(r.getWidth() / 640.0f).translated((float)r.getX(), (float)r.getY())) ;
-		bool cl = claro() ;
-		juce::Colour pantalla = fondo_.interpolatedWith(tinta_, 0.09f), dim = fondo_.interpolatedWith(tinta_, 0.55f) ;
-		g.setColour(pantalla) ;
-		g.fillRoundedRectangle(10, 12, 620, 300, 10) ;
-		g.setColour(tinta_) ;
-		g.drawRoundedRectangle(10, 12, 620, 300, 10, 3) ;
-		for (int i = 0; i < 8; i++)
-			texto(g, juce::String::fromUTF8(vista_.mod.dest[i + 1].c_str()).substring(0, 5), cxMod(i) - 26, 20, 52, 26, 15, true, dim, juce::Justification::centred) ;
-		for (int q = 0; q < 4; q++) {
-			float y = 52.0f + q * 64.0f ;
-			juce::Colour c = colorFuente(q, cl), sobre = cl ? juce::Colours::white : juce::Colour(0xff141414) ;
-			g.setColour(c) ;
-			g.fillRoundedRectangle(20, y, 180, 56, 8) ;
-			texto(g, NOMBRE_FUENTE[q], 32, y + 3, 160, 28, 22, true, sobre) ;
-			texto(g, juce::String::fromUTF8("⠿"), 150, y + 3, 44, 28, 20, true, sobre.withAlpha(0.8f), juce::Justification::centredRight) ;
-			if (q < 3) {
-				texto(g, juce::String::fromUTF8(vista_.mod.forma[q].c_str()), 32, y + 30, 80, 24, 16, true, sobre.withAlpha(0.9f)) ;
-				texto(g, juce::String::fromUTF8(vista_.mod.ritmo[q].c_str()), 114, y + 30, 84, 24, 16, true, sobre.withAlpha(0.9f)) ;
-			} else texto(g, "velocity", 32, y + 30, 160, 24, 16, false, sobre.withAlpha(0.9f)) ;
-			for (int i = 0; i < 8; i++) {
-				int a = vista_.mod.amt[q][i + 1] ;
-				juce::Rectangle<float> cr(cxMod(i) - 23, y + 6, 46, 44) ;
-				g.setColour(a ? c.withAlpha(0.25f + std::abs(a) / 140.0f) : tinta_.withAlpha(0.06f)) ;
-				g.fillRoundedRectangle(cr, 6) ;
-				texto(g, a ? (a > 0 ? "+" : "") + juce::String(a) : juce::String::fromUTF8("·"), cr.getX(), cr.getY(), cr.getWidth(), cr.getHeight(),
-				      a ? 19.0f : 18.0f, true, a ? tinta_ : dim, juce::Justification::centred) ;
-			}
-		}
-		g.setColour(tinta_) ;
-		g.fillRoundedRectangle(36, 318, 96, 30, 15) ;
-		texto(g, "MOD", 36, 318, 96, 30, 18, true, fondo_, juce::Justification::centred) ;
-		texto(g, juce::String::fromUTF8("Arrastra una fuente a un parámetro."), 24, 360, 600, 28, 19, true, tinta_) ;
-		texto(g, juce::String::fromUTF8("Montos: arriba / abajo · Shift fino · doble clic: 0"), 24, 392, 600, 24, 16, false, dim) ;
-		texto(g, juce::String::fromUTF8("Forma y ritmo: arrástralos arriba / abajo"), 24, 418, 600, 24, 16, false, dim) ;
-	}
-
-	void pintarAyuda(juce::Graphics &g, juce::Rectangle<int> r) {
-		g.setColour(juce::Colour(0xff2a2a2d)) ;
-		g.fillRoundedRectangle(r.toFloat(), 8) ;
-		float s = r.getWidth() / 640.0f ;
-		auto a = r.reduced((int)(28 * s)) ;
-		g.setColour(juce::Colour(0xffe8e8ea)) ;
-		g.setFont(juce::Font(juce::FontOptions(juce::jmax(20.0f, 30.0f * s), juce::Font::bold))) ;
-		g.drawText("Teclas y mouse", a.removeFromTop((int)(46 * s)), juce::Justification::centredLeft) ;
-		const char *l[] = {"← →  otro parámetro", "↑ ↓  cambia el valor (Shift: fino)", "Arrastra un valor arriba / abajo",
-		                   "Arrastra LFO, ENV o VEL a un parámetro", "Pad XY: pásate encima y arrastra un eje", "Rayita de color: su puntita es el monto"} ;
-		float tam = juce::jmax(15.0f, 23.0f * s) ;
-		g.setFont(juce::Font(juce::FontOptions(tam))) ;
-		for (auto *t : l) g.drawFittedText(juce::String::fromUTF8(t), a.removeFromTop((int)(tam * 2.1f)), juce::Justification::centredLeft, 2) ;
-	}
-
-	void pintarNombre(juce::Graphics &g) {
-		juce::String nm = juce::String::fromUTF8(proc_.Actual().c_str()) ;
-		juce::String corto = nm.fromLastOccurrenceOf("/", false, false) ;
-		juce::String carpeta = nm.upToLastOccurrenceOf("/", false, false).replace("Sintes/", "").replace("Sintes", "") ;
-		auto r = nombreArea_ ;
-		g.setColour(juce::Colour(0xfff1f1f3)) ;
-		g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 22.0f, juce::Font::bold))) ;
-		g.drawText(corto.isEmpty() ? "(ninguno)" : corto, r.removeFromTop(r.getHeight() * 3 / 5), juce::Justification::bottomLeft, true) ;
-		g.setColour(juce::Colour(0xffb4b4ba)) ;
-		g.setFont(juce::Font(juce::FontOptions(16.0f))) ;
-		g.drawText(carpeta + juce::String::fromUTF8(" ▾"), r, juce::Justification::topLeft, true) ;
-	}
-
-	// el botón de la consola: su dirección y si contesta
-	void actualizarConsola() {
-		bConsola_.setButtonText((estado_ > 0 ? juce::String::fromUTF8("● ") : estado_ < 0 ? juce::String::fromUTF8("○ ") : juce::String()) + consola_) ;
-		bConsola_.setColour(juce::TextButton::textColourOffId, estado_ > 0 ? juce::Colour(0xff5fd98a) : estado_ < 0 ? juce::Colour(0xffff7a7a) : juce::Colour(0xfff1f1f3)) ;
+		return false ;   // (las cajas de abajo: como las demás)
 	}
 
 	void menuPresets() {
@@ -716,8 +826,20 @@ private:
 			sub[folder].addItem(i + 1, full.fromLastOccurrenceOf("/", false, false), true, i == proc_.PresetActual()) ;
 		}
 		for (auto &s : sub) m.addSubMenu(s.first.isEmpty() ? "(sueltos)" : s.first, s.second) ;
-		m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(localAreaToGlobal(nombreArea_)), [this](int r) {
+		m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(localAreaToGlobal(botones_["nombre"].toNearestInt())), [this](int r) {
 			if (r > 0) { proc_.CargarPreset(proc_.Preset(r - 1)) ; repaint() ; }
+		}) ;
+	}
+
+	void menuTemas() {
+		juce::PopupMenu m ;
+		auto ts = proc_.Temas() ;
+		for (int i = 0; i < (int)ts.size(); i++) m.addItem(i + 1, juce::String::fromUTF8(ts[(size_t)i].c_str()), true, temaActual_ == juce::String::fromUTF8(ts[(size_t)i].c_str())) ;
+		m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(localAreaToGlobal(botones_["tema"].toNearestInt())), [this, ts](int r) {
+			if (r <= 0) return ;
+			temaActual_ = juce::String::fromUTF8(ts[(size_t)(r - 1)].c_str()) ;
+			proc_.CambiarTema(ts[(size_t)(r - 1)]) ;
+			avisar("TEMA", temaActual_) ;
 		}) ;
 	}
 
@@ -739,7 +861,8 @@ private:
 	static void avisarA(juce::Component::SafePointer<Ventana> self, const juce::String &s, int estado) {
 		juce::MessageManager::callAsync([self, s, estado] {
 			if (!self) return ;
-			self->aviso_ = s ;
+			self->aviso_ = "CONSOLA" ;
+			self->avisoTxt_ = s ;
 			if (estado != 0) self->estado_ = estado ;
 			self->actualizarConsola() ;
 			self->repaint() ;
@@ -817,12 +940,12 @@ private:
 			juce::Component::SafePointer<Ventana> self = self0 ;
 			juce::MessageManager::callAsync([self, found, dir] {
 				if (!self) return ;
-				if (found.isEmpty()) { self->aviso_ = "no contesta " + dir ; self->estado_ = -1 ; self->repaint() ; return ; }
-				self->aviso_ = "" ;
+				if (found.isEmpty()) { self->aviso_ = "CONSOLA" ; self->avisoTxt_ = "no contesta " + dir ; self->estado_ = -1 ; self->repaint() ; return ; }
+				self->aviso_ = "" ; self->avisoTxt_ = "" ;
 				self->estado_ = 1 ;
 				juce::PopupMenu m ;
 				for (int i = 0; i < found.size(); i++) m.addItem(i + 1, found[i].replace("Sintes/", "")) ;
-				m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(self->bTraer_.getScreenBounds()), [self, found, dir](int r) {
+				m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(self->localAreaToGlobal(self->botones_["traer"].toNearestInt())), [self, found, dir](int r) {
 					if (!self || r <= 0) return ;
 					self->bajar(dir, found[r - 1]) ;
 				}) ;
@@ -840,13 +963,13 @@ private:
 			if (in) in->readIntoMemoryBlock(mb) ;
 			juce::MessageManager::callAsync([self, mb, name] {
 				if (!self) return ;
-				if (mb.getSize() < 20) { self->aviso_ = "no se pudo traer" ; self->repaint() ; return ; }
+				if (mb.getSize() < 20) { self->aviso_ = "CONSOLA" ; self->avisoTxt_ = "no se pudo traer" ; self->repaint() ; return ; }
 				juce::File f = ChanchoSinte::Raiz().getChildFile("presets").getChildFile(name).getChildFile("preset.xml") ;
 				f.getParentDirectory().createDirectory() ;
 				f.replaceWithData(mb.getData(), mb.getSize()) ;
 				self->proc_.RehacerLista() ;
 				self->proc_.CargarPreset(name.toStdString()) ;
-				self->aviso_ = "traido: " + name.fromLastOccurrenceOf("/", false, false) ;
+				self->aviso_ = juce::String::fromUTF8("TRAÍDO") ; self->avisoTxt_ = name.fromLastOccurrenceOf("/", false, false) ;
 				self->repaint() ;
 			}) ;
 		}) ;

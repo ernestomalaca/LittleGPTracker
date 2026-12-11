@@ -100,6 +100,8 @@ private:
 bool g_chanchoHost=false ;
 std::vector<InstrumentView::HostBox> *InstrumentView::hostBoxes_=0 ;
 std::vector<InstrumentView::HostPad> *InstrumentView::hostPads_=0 ;
+std::vector<InstrumentView::HostEnv> *InstrumentView::hostEnvs_=0 ;
+std::vector<InstrumentView::HostMod> *InstrumentView::hostMods_=0 ;
 
 // trk2als: un color por fuente de MOD, el mismo que en el plugin de Live
 // (como el Wavetable de Live: los LFO amarillos, la envolvente celeste, la
@@ -2586,6 +2588,7 @@ void InstrumentView::drawGrid() {
 			hb.id=f.IsStatic()?0:((UIIntVarField &)f).GetVariableID() ;
 			hb.name=name ; hb.bx=cx+12 ; hb.by=cy+ch-12 ; hb.bw=cw-24-gw ; hb.fr=-1 ;
 			hb.min=f.IsStatic()?0:((UIIntVarField &)f).Min() ; hb.max=f.IsStatic()?0:((UIIntVarField &)f).Max() ;
+			hb.val=f.IsStatic()?0:((UIIntVarField &)f).GetVariable().GetInt() ;
 			hb.step=f.IsStatic()?1:((UIIntVarField &)f).GetStep() ; hb.log=!f.IsStatic() && ((UIIntVarField &)f).IsLog() ;
 			if (!f.IsStatic() && number) {
 				UIIntVarField &vf=(UIIntVarField &)f ;
@@ -4619,6 +4622,19 @@ static float modShapeAt(SampleInstrument *si,int k,float t) {   // t 0..1 en el 
 	return t*2-1 ;
 }
 
+void InstrumentView::HostModSelect(int q,int d) {
+	if (q<0 || q>=MOD_SOURCES) return ;
+	modSrc_=q ;
+	if (d>0 && d<MD_COUNT && current_) {
+		Variable *v=((SampleInstrument *)current_)->FindVariable(SIP_M_DEST(q)) ;
+		if (v) v->SetInt(d) ;
+	}
+	onInstrumentChange() ;   // (las cajas de abajo, de la fuente nueva)
+	isDirty_=true ;
+}
+
+float InstrumentView::HostShape(SampleInstrument *si,int k,float t) { return modShapeAt(si,k,t) ; }
+
 // ¿la fuente k mueve algo?
 bool InstrumentView::modAny(SampleInstrument *si,int k) {
 	for (int d=1;d<MD_COUNT;d++) if (si->ModAmount(k,d)) return true ;
@@ -4626,115 +4642,61 @@ bool InstrumentView::modAny(SampleInstrument *si,int k) {
 }
 
 void InstrumentView::drawSynthMod(SampleInstrument *si,int X,int Y,int W,int H) {
+	// la matriz completa: arriba las cuatro fuentes (su color, su forma y su
+	// ritmo, grandes), abajo los 8 destinos con el monto de cada una. La fuente que se
+	// edita va rellena; el destino que se edita, resaltado
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
-	GUIColor dim=Mix(bg,fg,45), faint=Mix(bg,fg,20), panel=Mix(bg,fg,9) ;
+	GUIColor dim=Mix(bg,fg,45), faint=Mix(bg,fg,16), panel=Mix(bg,fg,9) ;
 	static const char *srcN[MOD_SOURCES]={"LFO 1","LFO 2","ENV 2","VEL"} ;
 	int k=modSrc_ ;
-	const int RH=34 ;
-	// arriba: las cuatro, cada una con sus destinos activos en fichitas
+	int dk=si->GetSimpler(SIP_M_DEST(k)) ;
+	const int NW=150, HH=74 ;
+	int cw=(W-NW-8)/MOD_SOURCES ;
+	// las fuentes: el nombre; la forma, grande; el ritmo (o los tiempos), grande
 	for (int q=0;q<MOD_SOURCES;q++) {
-		int y=Y+6+q*RH ;
+		int x=X+NW+q*cw ;
 		bool on=modAny(si,q) ;
 		GUIColor mc=modInk(q,bg) ;
 		GUIColor ink=on?mc:dim ;
-		if (q==k) { FillRect(X,y-3,W,RH-4,on?mc:fg,8) ; ink=panel ; }
-		DrawText(X+10,y+4,srcN[q],ink,1) ;
-		int px=X+106, pw=40, ph=16, py0=y+4, pyl=-1 ;
-		for (int x=0;x<=pw;x+=2) {
-			int yy=py0+ph/2-int(modShapeAt(si,q,float(x)/pw)*ph/2) ;
+		if (q==k) { FillRect(x+2,Y+4,cw-4,HH-2,on?mc:fg,8) ; ink=panel ; }
+		DrawText(x+(cw-16*int(strlen(srcN[q])))/2,Y+7,srcN[q],ink,1) ;
+		int px=x+8, pw=cw-16, py0=Y+27, ph=20, pyl=-1 ;
+		for (int xx=0;xx<=pw;xx+=2) {
+			int yy=py0+ph/2-int(modShapeAt(si,q,float(xx)/pw)*ph/2) ;
 			int a0=pyl<0?yy:(yy<pyl?yy:pyl), a1=pyl<0?yy:(yy>pyl?yy:pyl) ;
-			FillRect(px+x,a0,2,a1-a0+2,ink) ;
+			FillRect(px+xx,a0,2,a1-a0+2,ink) ;
 			pyl=yy ;
 		}
-		int cx=X+160, cxEnd=X+W-(q<2?52:10) ;
-		if (!on) DrawText(cx,y+4,"--",ink,1) ;
-		for (int d=1;d<MD_COUNT && on;d++) {
-			int a=si->ModAmount(q,d) ;
-			if (!a) continue ;
-			char t[32] ;
-			snprintf(t,sizeof(t),"%s %+d",modDestName(d).c_str(),a) ;
-			int tw=8*TextLen(t)+14 ;
-			if (cx+tw>cxEnd) { DrawText(cx,y+7,"...",ink,0) ; break ; }
-			FillRect(cx,y,tw,22,ink,11) ;
-			FillRect(cx+2,y+2,tw-4,18,q==k?mc:panel,9) ;
-			DrawText(cx+7,y+7,t,ink,0) ;
-			cx+=tw+6 ;
+		char r[16]="" ;
+		if (q<2) snprintf(r,sizeof(r),"%s",SampleInstrument::ModRateName(si->GetSimpler(SIP_M_RATE(q)))) ;
+		else if (q==2) snprintf(r,sizeof(r),"%d+%d",SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_SHAPE(q))),SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_RATE(q)))) ;
+		if (r[0]) {
+			int big=(16*int(strlen(r))<=cw-8) ;
+			int tw=(big?16:8)*int(strlen(r)) ;
+			DrawText(x+(cw-tw)/2,Y+HH-(big?22:16),r,ink,big?1:0) ;
 		}
-		if (q<2) DrawText(X+W-8-8*int(strlen(SampleInstrument::ModRateName(si->GetSimpler(SIP_M_RATE(q))))),y+7,
-		                  SampleInstrument::ModRateName(si->GetSimpler(SIP_M_RATE(q))),ink,0) ;
 	}
-	int sepY=Y+6+MOD_SOURCES*RH+2 ;
-	FillRect(X+4,sepY,W-8,1,faint) ;
-	// abajo a la derecha: los 8 destinos de la elegida (su columna de la
-	// matriz), el que se edita resaltado
-	int dk=si->GetSimpler(SIP_M_DEST(k)) ;
-	int lx=X+W/2+6, lw=W/2-14, ly=sepY+6, lh=(Y+H-6-ly)/(MD_COUNT-1) ;
+	// los destinos
+	int y0=Y+HH+6, rh=(Y+H-4-y0)/(MD_COUNT-1) ;
+	if (hostMods_) { HostMod hm ; hm.X=X ; hm.Y=Y ; hm.W=W ; hm.H=H ; hm.nw=NW ; hm.hh=HH ; hm.cw=cw ; hm.y0=y0 ; hm.rh=rh ; hostMods_->push_back(hm) ; }
 	for (int d=1;d<MD_COUNT;d++) {
-		int y=ly+(d-1)*lh ;
-		int a=si->ModAmount(k,d) ;
-		GUIColor ink=a?fg:dim ;
-		if (d==dk) { FillRect(lx-4,y-1,lw+8,lh,Mix(bg,fg,22),4) ; ink=fg ; }
+		int y=y0+(d-1)*rh ;
+		if (d==dk) FillRect(X+2,y,W-4,rh-2,faint,5) ;
 		std::string n=modDestName(d) ;
+		for (size_t ci=0;ci<n.size();ci++) n[ci]=(char)toupper((unsigned char)n[ci]) ;
 		if (TextLen(n)>9) n=n.substr(0,9) ;
-		DrawText(lx,y+(lh-12)/2,n.c_str(),ink,0) ;
-		int bx=lx+84, bw=lw-84-40, cy=y+lh/2 ;
-		FillRect(bx,cy,bw,1,faint) ;
-		FillRect(bx+bw/2,cy-3,1,7,ink) ;
-		int len=bw/2*(a<0?-a:a)/100 ;
-		if (len>0) FillRect(a<0?bx+bw/2-len:bx+bw/2,cy-2,len,5,modInk(k,bg),1) ;
-		char t[8] ;
-		snprintf(t,sizeof(t),a?"%+d":".",a) ;
-		DrawText(lx+lw-8*int(strlen(t)),y+(lh-12)/2,t,ink,0) ;
-	}
-	// abajo a la izquierda: la forma de la elegida
-	int amt=si->ModAmount(k,dk) ;
-	if (!amt) for (int d=1;d<MD_COUNT;d++) { int a=si->ModAmount(k,d) ; if ((a<0?-a:a)>(amt<0?-amt:amt)) amt=a ; }
-	float depth=(amt<0?-amt:amt)/100.0f ;
-	if (depth<0.12f) depth=0.12f ;
-	GUIColor ink=amt?modInk(k,bg):dim ;
-	int gx=X+8, gw=W/2-24, gTop=sepY+10, gBot=Y+H-10 ;
-	int mid=(gTop+gBot)/2, half=(gBot-gTop)/2 ;
-	if (k<2) {
-		int rate=si->GetSimpler(SIP_M_RATE(k)) ;
-		double per=SampleInstrument::ModRateBeats(rate) ;
-		double span=2*per, step=span>8?4:1 ;
-		for (double b=step;b<span-1e-6;b+=step) {
-			int x=gx+int(gw*b/span) ;
-			for (int y=gTop;y<gBot;y+=8) FillRect(x,y,1,3,faint) ;
+		bool any=false ;
+		for (int q=0;q<MOD_SOURCES;q++) if (si->ModAmount(q,d)) any=true ;
+		DrawText(X+10,y+(rh-16)/2,n.c_str(),(d==dk||any)?fg:dim,1) ;
+		for (int q=0;q<MOD_SOURCES;q++) {
+			int x=X+NW+q*cw, a=si->ModAmount(q,d) ;
+			GUIColor mc=modInk(q,bg) ;
+			if (a) FillRect(x+6,y+2,cw-12,rh-6,Mix(bg,mc,30+(a<0?-a:a)*50/100),6) ;
+			if (q==k && d==dk) { FillRect(x+4,y,cw-8,rh-2,fg,7) ; FillRect(x+7,y+3,cw-14,rh-8,a?Mix(bg,mc,30+(a<0?-a:a)*50/100):bg,5) ; }
+			char t[8] ;
+			snprintf(t,sizeof(t),a?"%+d":".",a) ;
+			DrawText(x+(cw-16*int(strlen(t)))/2,y+(rh-16)/2,t,a?fg:dim,1) ;
 		}
-		FillRect(gx,mid,gw,1,faint) ;
-	} else FillRect(gx,amt<0?gTop+4:gBot-4,gw,1,faint) ;
-	int pyl=-1 ;
-	for (int x=0;x<gw;x+=3) {
-		float v=modShapeAt(si,k,float(x)/gw)*(amt<0?-1:1) ;
-		int y ;
-		if (k<2) y=mid-int(v*half*depth) ;
-		else {
-			float e=(v*(amt<0?-1:1)+1)/2 ;
-			int h=int((gBot-gTop-8)*depth*e) ;
-			y=amt<0?gTop+4+h:gBot-4-h ;
-		}
-		int a0=pyl<0?y:(y<pyl?y:pyl), a1=pyl<0?y:(y>pyl?y:pyl) ;
-		FillRect(gx+x,a0-1,3,a1-a0+3,ink) ;
-		pyl=y ;
-	}
-	if (k<2) {
-		double per=SampleInstrument::ModRateBeats(si->GetSimpler(SIP_M_RATE(k))) ;
-		double b=Player::GetInstance()->SongBeats()/per ;
-		double ph=fmod(b,2.0) ;
-		if (ph<0) ph+=2 ;
-		float v=SampleInstrument::ModLfo(si->GetSimpler(SIP_M_SHAPE(k)),ph-floor(ph),long(floor(ph))+7,k)*(amt<0?-1:1) ;
-		int dx=gx+int(gw*ph/2.0), dy=mid-int(v*half*depth) ;
-		FillRect(dx-8,dy-8,17,17,fg,8) ;
-		FillRect(dx-3,dy-3,7,7,panel,3) ;
-	} else if (k==2) {
-		char b[24] ;
-		snprintf(b,sizeof(b),"%d+%dms",SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_SHAPE(k))),
-		         SampleInstrument::ModEnvMs(si->GetSimpler(SIP_M_RATE(k)))) ;
-		DrawText(gx,gTop-2,b,dim,0) ;
-	} else {
-		DrawText(gx,gBot-14,"suave",dim,0) ;
-		DrawText(gx+gw-48,gBot-14,"fuerte",dim,0) ;
 	}
 }
 
@@ -5612,18 +5574,23 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	float rel=float(si->GetSimpler(filt?SIP_S_FREL:SIP_S_REL)) ;
 	int db=si->GetSimpler(filt?SIP_S_FSUS:SIP_S_SUS) ;
 	float sus=(db<=-60)?0:powf(10.0f,db/20.0f) ;
-	static const int spans[]={500,1000,2000,5000,10000,20000,30000} ;
-	float need=(atk+dec+rel)*1.4f+150.0f ;
-	int span=spans[6] ;
-	for (int i=0;i<7;i++) if (spans[i]>=need) { span=spans[i] ; break ; }
-	float msPerPx=float(span)/W ;
+	// cada parte en su propio tramo, siempre igual (sin zoom): el attack en
+	// el primero, el decay en el segundo, el sustain plano, el release al final;
+	// cada punto se mueve solo con lo suyo (de 0 a su máximo, en escala log)
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
 	GUIColor cc=TrackColor(viewData_->songX_), dim=Mix(bg,fg,45) ;
 	int top=Y+8, hh=H-18 ;
-	int xa=int(atk/msPerPx), xd=xa+int(dec/msPerPx) ;
-	int xr=int(rel/msPerPx) ;
-	int xo=W-16-xr ;                // aquí se suelta la nota
-	if (xo<xd+16) xo=xd+16 ;
+	int zw[3]={W*26/100,W*26/100,(W-16)-W*26/100*2-W*18/100} ;
+	int zx[3]={0,zw[0],zw[0]+zw[1]+W*18/100} ;
+	float zmax[3]={5000.0f,10000.0f,10000.0f} ;
+	#define ENVPOS(v,z) int(zw[z]*logf(1.0f+(v)/5.0f)/logf(1.0f+zmax[z]/5.0f))
+	int xa=ENVPOS(atk,0) ;
+	int xd=zx[1]+ENVPOS(dec,1) ;
+	if (xd<xa) xd=xa ;
+	int xo=zx[2] ;                  // aquí se suelta la nota (siempre el mismo lugar)
+	int xr=ENVPOS(rel,2) ;
+	#undef ENVPOS
+	float msPerPx=1.0f ;
 	std::vector<int> ys ;
 	for (int x=0;x<W;x++) {
 		float g ;
@@ -5644,7 +5611,14 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	else if (fid==SIP_S_SUS || fid==SIP_S_FSUS) { h0=X+xd ; h1=X+xo ; }
 	else if (fid==SIP_S_REL || fid==SIP_S_FREL) { h0=X+xo ; h1=X+xo+xr ; }
 	drawCurveLine(ys,X,cc,h0,h1,X,X+W) ;
-	int nodes[3]={xa,xd,xo} ;
+	int nodes[3]={xa,xd,xo+xr} ;
+	if (hostEnvs_) {
+		HostEnv he ;
+		he.X=X ; he.W=W ; he.top=top ; he.hh=hh ; he.msPerPx=msPerPx ; he.filt=filt ;
+		for (int z=0;z<3;z++) { he.zx[z]=X+zx[z] ; he.zw[z]=zw[z] ; he.zmax[z]=int(zmax[z]) ; }
+		for (int k=0;k<3;k++) { int nx=nodes[k]<0?0:nodes[k]>=W?W-1:nodes[k] ; he.nx[k]=X+nx ; he.ny[k]=ys[nx] ; }
+		hostEnvs_->push_back(he) ;
+	}
 	for (int k=0;k<3;k++) {
 		int nx=nodes[k] ;
 		if (nx<0 || nx>=W) continue ;
@@ -5658,11 +5632,8 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 		if (sel) FillRect(X+4,Y+H-30,16*int(strlen(ct))+8,26,fg,8) ;
 		DrawText(X+8,Y+H-26,ct,sel?ColorOf(CD_BACKGROUND):(si->GetSimpler(SIP_S_SCOLOR)?fg:dim),1) ;
 	}
-	// arriba, la escala; abajo, en la del filtro, de dónde a dónde se mueve el corte
+	// abajo, en la del filtro, de dónde a dónde se mueve el corte
 	char t[48] ;
-	if (span>=1000) snprintf(t,sizeof(t),"%d s",span/1000) ;
-	else snprintf(t,sizeof(t),"%d ms",span) ;
-	DrawText(X+W-16-16*int(strlen(t)),Y+14,t,dim,1) ;
 	if (filt) {
 		int hz=si->GetSimpler(SIP_S_FHZ), amt=si->GetSimpler(SIP_S_FST) ;
 		int to=int(hz*powf(2.0f,amt/12.0f)) ;

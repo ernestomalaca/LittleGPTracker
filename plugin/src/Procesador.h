@@ -58,6 +58,11 @@ public:
 	void Mover(int k, uint32_t id, int mask, int n) ;
 	void Monto(int src, int dest, int amt) ;
 	void PasoMod(int src, bool rate, int d) ;
+	void Fijar(uint32_t id, int v) ;
+	void ElegirMod(int k, int src, int dest) ;
+	std::vector<std::string> Temas() ;   // los de Documentos/Chancho/temas
+	std::string TemaActual() ;
+	void CambiarTema(const std::string &n) ;   // en MOD: la fuente (y destino) de las cajas de abajo   // una variable del sinte, directo (las envolventes)
 	void Palanca(int axis, uint32_t id, std::function<void(bool)> hecho) ;
 	// presets
 	int NumPresets() const { return (int)names_.size() ; }

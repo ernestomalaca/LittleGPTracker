@@ -3,7 +3,7 @@
 #   cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release
 
 cmake_minimum_required(VERSION 3.22)
-project(ChanchoSinte VERSION 0.3.0)
+project(ChanchoSinte VERSION 0.4.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "")
@@ -38,7 +38,7 @@ juce_add_plugin(ChanchoSinte
     VST3_CATEGORIES Instrument Synth
     FORMATS ${FORMATS})
 
-juce_add_binary_data(ChanchoSinteDatos SOURCES recursos.zip)
+juce_add_binary_data(ChanchoSinteDatos SOURCES recursos.zip fuente/DejaVuSansMono-Bold.ttf)
 
 # --- Chancho entero (ver world/): las mismas fuentes que la consola, con el
 # SDL de mentiras (compat/), y el motor del sinte (engine/)

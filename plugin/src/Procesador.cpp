@@ -2,6 +2,7 @@
 
 #include "Procesador.h"
 #include "BinaryData.h"
+#include <algorithm>
 #include "Application/Instruments/SampleInstrument.h"
 #include <cmath>
 
@@ -29,11 +30,16 @@ void prepararRaiz(const juce::File &root) {
 	writeIfMissing(root.getChildFile("config.xml"),
 		"<CONFIG>\n"
 		"    <AUTO_LOAD_LAST value=\"YES\" />\n"
-		"    <THEME value=\"papel\" />\n"
+		"    <THEME value=\"live\" />\n"
 		"    <SCREENMULT value=\"2\" />\n"
 		"    <SPLASH value=\"0\" />\n"
 		"    <MAXTRACKS value=\"8\" />\n"
 		"</CONFIG>\n") ;
+	{   // (antes el plugin traía el tema "papel"; en la computadora va "live")
+		juce::File cf = root.getChildFile("config.xml") ;
+		juce::String c = cf.loadFileAsString() ;
+		if (c.contains("<THEME value=\"papel\" />")) cf.replaceWithText(c.replace("<THEME value=\"papel\" />", "<THEME value=\"live\" />")) ;
+	}
 	writeIfMissing(root.getChildFile("mapping.xml"),
 		"<MAPPINGS>\n"
 		"\t<MAP src=\"key:0:z\" dst=\"/event/a\" />\n"
@@ -282,6 +288,39 @@ void ChanchoSinte::PasoMod(int src, bool rate, int d) {
 	if (!synth_ || !d) return ;
 	int t = track_ ;
 	ChanchoWorld::Run([t, src, rate, d] { ChanchoWorld::StepMod(t, src, rate, d) ; }) ;
+	PedirDibujos() ;
+}
+
+void ChanchoSinte::Fijar(uint32_t id, int v) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, id, v] { ChanchoWorld::SetVar(t, id, v) ; }) ;
+	PedirDibujos() ;
+}
+
+void ChanchoSinte::ElegirMod(int k, int src, int dest) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, k, src, dest] { ChanchoWorld::ModSelect(t, k, src, dest) ; }) ;
+	PedirDibujos() ;
+}
+
+std::vector<std::string> ChanchoSinte::Temas() {
+	std::vector<std::string> v ;
+	for (auto &f : juce::File(Raiz()).getChildFile("temas").findChildFiles(juce::File::findFiles, false, "*.xml"))
+		v.push_back(f.getFileNameWithoutExtension().toStdString()) ;
+	std::sort(v.begin(), v.end()) ;
+	return v ;
+}
+
+std::string ChanchoSinte::TemaActual() {
+	std::string t ;
+	ChanchoWorld::RunSync([&t] { t = ChanchoWorld::Theme() ; }, 1000) ;
+	return t ;
+}
+
+void ChanchoSinte::CambiarTema(const std::string &n) {
+	ChanchoWorld::Run([n] { ChanchoWorld::SetTheme(n) ; }) ;
 	PedirDibujos() ;
 }
 
