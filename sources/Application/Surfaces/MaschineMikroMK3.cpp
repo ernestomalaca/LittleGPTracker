@@ -3433,9 +3433,11 @@ static void mkReset() {
 /************************************************************
  la clase
  ************************************************************/
+extern bool g_chanchoHost ;   // (InstrumentView.cpp: Chancho corre dentro del plugin)
+
 void MaschineMikroMK3::Start() {
 	static bool started = false ;
-	if (started) return ;
+	if (started || g_chanchoHost) return ;   // (en el plugin, no: sus hilos se quedaban corriendo al cerrar Live)
 	started = true ;
 	for (int i = 0; i < 16; i++) mkSnd[i].ch = -1 ;
 	const char *v = Config::GetInstance()->GetValue("LPSCREEN") ;   // "LP + pantalla": también para el Mikro

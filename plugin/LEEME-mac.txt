@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.7)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.7.1)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:

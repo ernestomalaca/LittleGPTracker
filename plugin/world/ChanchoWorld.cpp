@@ -80,8 +80,9 @@ public:
 
 std::mutex startLock ;
 std::atomic<bool> started(false), ready(false) ;
-std::mutex qLock ;
-std::deque<std::function<void()>> queue ;
+std::atomic<bool> saliendo(false) ;   // (Live se está cerrando: ya nada)
+std::mutex &qLock = *new std::mutex ;   // (nunca se destruyen: ver Salida en Start)
+std::deque<std::function<void()>> &queue = *new std::deque<std::function<void()>> ;
 
 void pushExpose() {
 	SDL_Event e ;
@@ -150,6 +151,10 @@ bool ChanchoWorld::Start(const std::string &root, int waitMs) {
 		std::lock_guard<std::mutex> g(startLock) ;
 		if (!started) {
 			started = true ;
+			// al salir del proceso: parar los timers de Chancho antes de que se
+			// destruya lo estático (este se destruye antes: se crea después)
+			static struct Salida { ~Salida() { saliendo = true ; ChanchoScreen::Quit() ; } } salida ;
+			(void)salida ;
 			g_chanchoHost = true ;   // (la navegación de Chancho se ve apagada)
 			// pila grande (en la Mac los hilos traen 512 KB; en la consola, 8 MB)
 			pthread_attr_t at ;
@@ -174,6 +179,7 @@ bool ChanchoWorld::Start(const std::string &root, int waitMs) {
 bool ChanchoWorld::Ready() { return ready ; }
 
 void ChanchoWorld::Run(std::function<void()> f) {
+	if (saliendo) return ;
 	{
 		std::lock_guard<std::mutex> g(qLock) ;
 		queue.push_back(f) ;

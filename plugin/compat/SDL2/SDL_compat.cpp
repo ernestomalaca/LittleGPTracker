@@ -155,9 +155,11 @@ int SDL_JoystickNumButtons(SDL_Joystick *) { return 0 ; }
 int SDL_JoystickNumHats(SDL_Joystick *) { return 0 ; }
 
 // --- eventos: una cola
-static std::mutex evLock ;
-static std::condition_variable evWait ;
-static std::deque<SDL_Event> evQueue ;
+// (en el montón y nunca se destruyen: al cerrar Live, el hilo de Chancho
+// sigue esperando eventos mientras se destruye lo estático)
+static std::mutex &evLock = *new std::mutex ;
+static std::condition_variable &evWait = *new std::condition_variable ;
+static std::deque<SDL_Event> &evQueue = *new std::deque<SDL_Event> ;
 int SDL_PushEvent(SDL_Event *e) {
 	{
 		std::lock_guard<std::mutex> g(evLock) ;
@@ -185,15 +187,17 @@ void SDL_PumpEvents(void) {}
 // --- timers: un hilo que los va despachando en orden
 namespace {
 struct Timer { SDL_TimerCallback cb ; void *param ; Uint32 interval ; } ;
-std::mutex tmLock ;
-std::condition_variable tmWait ;
-std::multimap<Uint32, int> tmDue ;     // cuándo -> id
-std::map<int, Timer> tmAll ;
+// (como los eventos: nunca se destruyen; al salir, Quit para el hilo antes)
+std::mutex &tmLock = *new std::mutex ;
+std::condition_variable &tmWait = *new std::condition_variable ;
+std::multimap<Uint32, int> &tmDue = *new std::multimap<Uint32, int> ;     // cuándo -> id
+std::map<int, Timer> &tmAll = *new std::map<int, Timer> ;
 int tmNext = 1 ;
-bool tmRun = false, tmQuit = false ;
+bool tmRun = false, tmQuit = false, tmDone = false ;
 
 void tmLoop() {
 	std::unique_lock<std::mutex> g(tmLock) ;
+	struct Fin { std::unique_lock<std::mutex> &g ; ~Fin() { tmDone = true ; tmWait.notify_all() ; } } fin {g} ;
 	while (!tmQuit) {
 		if (tmDue.empty()) { tmWait.wait(g) ; continue ; }
 		Uint32 now = SDL_GetTicks() ;
@@ -210,6 +214,7 @@ void tmLoop() {
 		g.unlock() ;
 		Uint32 next = tm.cb(tm.interval, tm.param) ;   // (como SDL: fuera del candado)
 		g.lock() ;
+		if (tmQuit) break ;
 		t = tmAll.find(id) ;
 		if (t == tmAll.end()) continue ;
 		if (next == 0) { tmAll.erase(t) ; continue ; }
@@ -221,6 +226,7 @@ void tmLoop() {
 
 SDL_TimerID SDL_AddTimer(Uint32 interval, SDL_TimerCallback cb, void *param) {
 	std::lock_guard<std::mutex> g(tmLock) ;
+	if (tmQuit) return 0 ;   // (saliendo: ya no)
 	if (!tmRun) {
 		tmRun = true ;
 		std::thread(tmLoop).detach() ;
@@ -237,8 +243,12 @@ SDL_bool SDL_RemoveTimer(SDL_TimerID id) {
 	for (auto it = tmDue.begin(); it != tmDue.end(); ) if (it->second == id) it = tmDue.erase(it) ; else ++it ;
 	return had ? SDL_TRUE : SDL_FALSE ;
 }
+// al salir (Live se cierra): para el hilo de los timers y espera a que
+// termine lo que esté haciendo (si no, sigue corriendo mientras se destruye
+// lo estático y truena: "Live se cerró inesperadamente")
 void ChanchoScreen::Quit() {
-	std::lock_guard<std::mutex> g(tmLock) ;
+	std::unique_lock<std::mutex> g(tmLock) ;
 	tmQuit = true ;
 	tmWait.notify_all() ;
+	if (tmRun) tmWait.wait_for(g, std::chrono::seconds(2), [] { return tmDone ; }) ;
 }
