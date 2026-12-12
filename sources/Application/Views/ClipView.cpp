@@ -1389,9 +1389,9 @@ void ClipView::handleButton(unsigned short mask, bool pressed) {
         isDirty_ = true;
         return;
     }
-    if (v == EPBM_START) {   // trk2als: como en la Session: para / sigue lo que estaba lanzado
+    if (v == EPBM_START) {   // trk2als: lanza este clip (si ya suena, para)
         stopAudition();
-        player->EditorStart(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
+        player->ClipStart(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
         isDirty_ = true;
         return;
     }

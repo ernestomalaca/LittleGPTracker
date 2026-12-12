@@ -301,6 +301,7 @@ public:
 	// se acuerda de lo lanzado; otra vez Start, sigue). Si no había nada
 	// lanzado, arranca este clip
 	void EditorStart(int channel, int row) ;
+	void ClipStart(int channel, int row) ;   // trk2als: Start dentro del clip: lanza ese clip
 private:
 	int launched_[SONG_CHANNEL_COUNT] ;   // trk2als: la fila que estaba sonando al parar (-1 nada)
 	int editWinClip_[SONG_CHANNEL_COUNT], editWinFrom_[SONG_CHANNEL_COUNT], editWinTo_[SONG_CHANNEL_COUNT] ;

@@ -1793,6 +1793,20 @@ void Player::EditorStart(int channel, int row) {
     else LaunchClip(channel, row);
 }
 
+// trk2als: Start dentro de un clip: lanza ESE clip. Sonando: si no es el
+// que suena (ni el que espera entrar) en su pista, entra en el siguiente
+// compás; si ya es él, Start para todo. Parado: arranca con él (y lo demás
+// que estaba lanzado)
+void Player::ClipStart(int channel, int row) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT || !hasClip(viewData_, channel, row)) { EditorStart(channel, row); return; }
+    if (!isRunning_) { TransportWith(channel, row); return; }
+    bool playing = mixer_->IsChannelPlaying(channel) && viewData_->songPlayPos_[channel] == row;
+    QueueingMode q = liveQueueingMode_[channel];
+    bool waiting = (q == QM_PHRASESTART || q == QM_CHAINSTART || q == QM_TICKSTART) && liveQueuePosition_[channel] == row;
+    if (playing || waiting) { Transport(); return; }
+    LaunchClip(channel, row);
+}
+
 void Player::TransportWith(int channel, int row) {
     if (!isRunning_ && channel >= 0 && channel < SONG_CHANNEL_COUNT && hasClip(viewData_, channel, row))
         launched_[channel] = row;
