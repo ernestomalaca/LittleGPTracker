@@ -4225,23 +4225,15 @@ void InstrumentView::browseSimilar(int dir) {
 	std::string cur=racha?browseName_:l->LaunchCurrent() ;
 	int tag=cur.empty()?-1:InstrumentPresets::TagOf(cur) ;
 	if (tag<0) { Variable *tv=si->FindVariable(SIP_S_TAG) ; tag=tv?tv->GetInt():InstrumentPresets::TAG_OTHER ; }
-	// los de su etiqueta primero; luego las demás, en orden. Se lee la tarjeta
-	// una sola vez por racha (leerla en cada salto trababa el audio) y la
-	// lista no cambia mientras se busca
+	// solo los de su misma etiqueta. Se lee la tarjeta una sola vez por racha
+	// (leerla en cada salto trababa el audio) y la lista no cambia mientras se busca
 	if (!racha || browseList_.empty()) {
-		std::vector<std::string> every ;
-		InstrumentPresets::ListByTag(-1,kind,every) ;
-		browseList_.clear() ;
-		for (size_t i=0;i<every.size();i++) if (InstrumentPresets::TagOf(every[i])==tag) browseList_.push_back(every[i]) ;
+		InstrumentPresets::ListByTag(tag,kind,browseList_) ;
 		browseTagN_=(int)browseList_.size() ;
-		for (int g=0;g<InstrumentPresets::TAG_COUNT;g++) {
-			if (g==tag) continue ;
-			for (size_t i=0;i<every.size();i++) if (InstrumentPresets::TagOf(every[i])==g) browseList_.push_back(every[i]) ;
-		}
 	}
 	std::vector<std::string> &all=browseList_ ;
 	int nTag=browseTagN_ ;
-	if (all.empty()) { View::SetNotification("no hay sonidos de este tipo") ; return ; }
+	if (all.empty()) { std::string m=std::string("no hay sonidos ")+InstrumentPresets::TagName(tag) ; View::SetNotification(m.c_str()) ; return ; }
 	int n=(int)all.size(), pos=-1 ;
 	for (int i=0;i<n;i++) if (all[i]==cur) { pos=i ; break ; }
 	if (pos<0 && !cur.empty()) {
@@ -4256,7 +4248,7 @@ void InstrumentView::browseSimilar(int dir) {
 		}
 	}
 	int t=(pos<0)?(dir>0?0:n-1):((pos+dir)%n+n)%n ;
-	if (all[t]==cur) { View::SetNotification("no hay otro parecido") ; return ; }
+	if (all[t]==cur) { std::string m=std::string("no hay otro ")+InstrumentPresets::TagName(tag) ; View::SetNotification(m.c_str()) ; return ; }
 	if (!racha) {   // lo de antes de buscar: un paso de deshacer
 		SoundSnap s ;
 		s.instr=current_ ;
