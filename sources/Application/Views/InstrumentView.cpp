@@ -5142,6 +5142,12 @@ bool InstrumentView::processModEdit(unsigned short mask,bool pressed) {
 			if (t<0) t=0 ;
 			if (t>=MOD_SOURCES) t=MOD_SOURCES-1 ;
 			if (t!=modSrc_) {
+				// trk2als: de lado, en el mismo renglón: la fuente nueva se para
+				// en el destino de la de antes (su DEST solo elige el renglón;
+				// si trae un monto viejo ahí, se queda donde estaba)
+				int row=si->GetSimpler(SIP_M_DEST(modSrc_)) ;
+				if (row>=1 && row<MD_COUNT && si->GetSimpler(SIP_M_AMT(t))==0)
+					si->FindVariable(SIP_M_DEST(t))->SetInt(row) ;
 				modSrc_=t ;
 				modBox_=SIP_M_DAMT(t,si->GetSimpler(SIP_M_DEST(t))) ;
 				onInstrumentChange() ;   // sus cajas
