@@ -544,7 +544,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
+	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -1009,42 +1009,45 @@ void InstrumentView::fillSampleParameters() {
 					ADD(new UIIntVarField(GAT(2),*v,"VOLUMEN: %+ddB",-36,6,1,6)) ;
 					v=instrument->FindVariable(SIP_S_TRANSP) ;
 					ADD(new UIIntVarField(GAT(3),*v,"TRANSP: %+dst",-48,48,1,12)) ;
-					// segunda fila: lo de volumen que se dibuja en la onda (su
-					// envolvente en classic, sus fades en one-shot); es lo que más
-					// se automatiza. La región y lo fino, en la tercera (en
-					// slice no hay de eso: suben a la segunda)
-					int rg=(mode==SM_CLASSIC || mode==SM_ONESHOT || mode==SM_SYNTH)?8:4 ;
 					if (mode==SM_SYNTH) {   // el sinte: sus tres macros (no hay región)
 						v=instrument->FindVariable(SIP_S_SHARM) ;
-						ADD(new UIHarmField(GAT(rg),*v,instrument)) ;
+						ADD(new UIHarmField(GAT(8),*v,instrument)) ;
 						v=instrument->FindVariable(SIP_S_STIMB) ;
-						ADD(new UIIntVarField(GAT(rg+1),*v,"TIMBRE: %d",0,100,1,10)) ;
+						ADD(new UIIntVarField(GAT(9),*v,"TIMBRE: %d",0,100,1,10)) ;
 						v=instrument->FindVariable(SIP_S_SMORPH) ;
-						ADD(new UIIntVarField(GAT(rg+2),*v,"MORPH: %d",0,100,1,10)) ;
+						ADD(new UIIntVarField(GAT(10),*v,"MORPH: %d",0,100,1,10)) ;
+						v=instrument->FindVariable(SIP_S_PAN) ;
+						ADD(new UIIntVarField(GAT(11),*v,"PAN: %+d",-50,50,1,10)) ;
 					} else {
-					v=instrument->FindVariable(SIP_S_START) ;
-					ADD(new UIIntVarField(GAT(rg),*v,"INICIO: %d%%",0,99,1,10)) ;
-					v=instrument->FindVariable(SIP_S_END) ;
-					ADD(new UIIntVarField(GAT(rg+1),*v,"FIN: %d%%",1,100,1,10)) ;
-					v=instrument->FindVariable(SIP_S_DETUNE) ;
-					ADD(new UIIntVarField(GAT(rg+2),*v,"DETUNE: %+dct",-50,50,1,10)) ;
+						// trk2als: AMP (2a fila): INICIO · FIN y lo de volumen; en
+						// one-shot sus fades, y abajito DETUNE · PAN. En classic su
+						// envolvente es la pestaña ENV (3a fila)
+						v=instrument->FindVariable(SIP_S_START) ;
+						ADD(new UIIntVarField(GAT(4),*v,"INICIO: %d%%",0,99,1,10)) ;
+						v=instrument->FindVariable(SIP_S_END) ;
+						ADD(new UIIntVarField(GAT(5),*v,"FIN: %d%%",1,100,1,10)) ;
+						int dp=(mode==SM_ONESHOT)?8:6 ;
+						if (mode==SM_ONESHOT) {
+							v=instrument->FindVariable(SIP_S_FIN) ;
+							ADD(new UIIntVarField(GAT(6),*v,"FADE IN: %dms",0,2000,5,50)) ;
+							v=instrument->FindVariable(SIP_S_FOUT) ;
+							ADD(new UIIntVarField(GAT(7),*v,"FADE OUT: %dms",0,2000,5,50)) ;
+						}
+						v=instrument->FindVariable(SIP_S_DETUNE) ;
+						ADD(new UIIntVarField(GAT(dp),*v,"DETUNE: %+dct",-50,50,1,10)) ;
+						v=instrument->FindVariable(SIP_S_PAN) ;
+						ADD(new UIIntVarField(GAT(dp+1),*v,"PAN: %+d",-50,50,1,10)) ;
 					}
-					v=instrument->FindVariable(SIP_S_PAN) ;
-					ADD(new UIIntVarField(GAT(rg+3),*v,"PAN: %+d",-50,50,1,10)) ;
 					if (mode==SM_CLASSIC || mode==SM_SYNTH) {
+						int e=(mode==SM_SYNTH)?4:8 ;
 						v=instrument->FindVariable(SIP_S_ATK) ;
-						ADD(new UIIntVarField(GAT(4),*v,"ATTACK: %dms",0,5000,5,100)) ;
+						ADD(new UIIntVarField(GAT(e),*v,"ATTACK: %dms",0,5000,5,100)) ;
 						v=instrument->FindVariable(SIP_S_DEC) ;
-						ADD(new UIIntVarField(GAT(5),*v,"DECAY: %dms",0,10000,10,100)) ;
+						ADD(new UIIntVarField(GAT(e+1),*v,"DECAY: %dms",0,10000,10,100)) ;
 						v=instrument->FindVariable(SIP_S_SUS) ;
-						ADD(new UIIntVarField(GAT(6),*v,"SUSTAIN: %ddB",-60,0,1,6)) ;
+						ADD(new UIIntVarField(GAT(e+2),*v,"SUSTAIN: %ddB",-60,0,1,6)) ;
 						v=instrument->FindVariable(SIP_S_REL) ;
-						ADD(new UIIntVarField(GAT(7),*v,"RELEASE: %dms",0,10000,10,100)) ;
-					} else if (mode==SM_ONESHOT) {
-						v=instrument->FindVariable(SIP_S_FIN) ;
-						ADD(new UIIntVarField(GAT(4),*v,"FADE IN: %dms",0,2000,5,50)) ;
-						v=instrument->FindVariable(SIP_S_FOUT) ;
-						ADD(new UIIntVarField(GAT(5),*v,"FADE OUT: %dms",0,2000,5,50)) ;
+						ADD(new UIIntVarField(GAT(e+3),*v,"RELEASE: %dms",0,10000,10,100)) ;
 					}
 				} else {   // multicapa: el tono arriba
 					r2=0 ;
@@ -1550,6 +1553,12 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		browseSimilar((mask&EPBM_DOWN)?1:-1) ;
 		return ;
 	}
+	// trk2als: Select + A en la primera pantalla: guardar el preset (donde se cambian)
+	if (pressed && mask==(EPBM_SELECT|EPBM_A) && !kitRec_ && !kitTrim_ && firstScreen()) {
+		selTap_=false ;
+		openPresetSave() ;
+		return ;
+	}
 	// trk2als: grabando o recortando un one shot: la pantalla es solo eso
 	if (kitRec_ || kitTrim_) {
 		if (processKitTake(mask,pressed)) kitTrack() ;   // (lo que entró al pad se puede deshacer)
@@ -1600,7 +1609,8 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		selTap_=false ;
 		bool was=drawEditing() ;
 		FourCC land=0 ;
-		if (oneRow() && was) land=envEdit_?envID(envSel_):filtEdit_?filtBox_:synthEdit_?synthBox_:outEdit_?outBox_:(FourCC)SIP_S_MODE ;
+		if (oneRow() && was) land=envEdit_?envID(envSel_):filtEdit_?filtBox_:synthEdit_?synthBox_:outEdit_?outBox_:
+		                          fadeEdit_?(FourCC)(fadeSel_?SIP_S_FOUT:SIP_S_FIN):(waveEdit_ && waveRow_==1)?(FourCC)SIP_S_START:(FourCC)SIP_S_MODE ;
 		toggleDraw(true) ;
 		if (!kitMode_) boxMode_=was ;
 		if (land) {   // a la fila que se estaba viendo
@@ -2273,6 +2283,8 @@ int InstrumentView::shownRow() {
 		}
 		return 0 ;
 	}
+	if (waveEdit_ && !sfMode_ && !isSynth()) return waveRow_ ;   // (la onda de SAMPLER o la de AMP)
+	if (fadeEdit_) return 1 ;
 	if (drawEditing()) return 0 ;
 	UIField *f=GetFocus() ;
 	return (f && f->GetPosition()._y>=20)?gridSlot(*f)/4:0 ;
@@ -2307,7 +2319,12 @@ int InstrumentView::fixedTabs(int *pg,int *row,const char **nm) {
 		const char *p=pageName_[i] ;
 		if (!strcmp(p,"SAMPLER")) {
 			if (isSynth()) { pg[n]=i ; row[n]=0 ; nm[n++]="SINTE" ; pg[n]=i ; row[n]=1 ; nm[n++]="AMP" ; }
-			else { pg[n]=i ; row[n]=0 ; nm[n++]=sfMode_?"ZONAS":"SAMPLER" ; }
+			else if (sfMode_) { pg[n]=i ; row[n]=0 ; nm[n++]="ZONAS" ; }
+			else {   // trk2als: SAMPLER · AMP (INICIO, FIN, fades...) · ENV (classic)
+				pg[n]=i ; row[n]=0 ; nm[n++]="SAMPLER" ;
+				pg[n]=i ; row[n]=1 ; nm[n++]="AMP" ;
+				if (current_ && ((SampleInstrument *)current_)->GetSimpler(SIP_S_MODE)==SM_CLASSIC) { pg[n]=i ; row[n]=2 ; nm[n++]="ENV" ; }
+			}
 		} else if (!strcmp(p,"FILTRO")) {
 			pg[n]=i ; row[n]=0 ; nm[n++]="FLTR" ;
 			pg[n]=i ; row[n]=1 ; nm[n++]="FLTR ENV" ;
@@ -2320,8 +2337,10 @@ int InstrumentView::fixedTabs(int *pg,int *row,const char **nm) {
 int InstrumentView::fixedTabNow(const int *pg,const int *row,int n) {
 	int r=shownRow() ;
 	if (r<0) r=0 ;
-	if (filtEdit_ || synthEdit_ || waveEdit_ || outEdit_ || modEdit_ || palEdit_ || zoneEdit_) r=0 ;
-	if (envEdit_ && !envFilter_ && !isSynth()) r=0 ;   // (multicapa: AMP es su página)
+	if (filtEdit_ || synthEdit_ || outEdit_ || modEdit_ || palEdit_ || zoneEdit_) r=0 ;
+	if (waveEdit_) r=waveRow_ ;   // (la onda: de SAMPLER o de AMP, según de dónde se entró)
+	if (fadeEdit_) r=1 ;
+	if (envEdit_ && !envFilter_ && !isSynth() && sfMode_) r=0 ;   // (multicapa: AMP es su página)
 	int best=-1 ;
 	for (int k=0;k<n;k++)
 		if (pg[k]==page_[1] && row[k]<=r) best=k ;
@@ -2440,7 +2459,7 @@ void InstrumentView::drawGrid() {
 			} else DrawText(x+6,GRID_TABS_Y+6,tn[k],up?Mix(bg,fg,18):dim,1) ;
 			x+=w+4 ;
 		}
-		if (!up && n>1) DrawText(640-10-16*3,GRID_TABS_Y+6,"L·R",dim,1) ;
+		if (!up && n>1 && x<=640-10-16*3-4) DrawText(640-10-16*3,GRID_TABS_Y+6,"L·R",dim,1) ;   // (si cabe)
 		colN=-1 ;   // (ya están: ni el globo ni las de antes)
 	}
 	if (colN==0 && drawEditing() && kind==1 && !kitMode_) colN=drawColumn(colPg,colKd,colCur) ;
@@ -2999,7 +3018,7 @@ void InstrumentView::drawWaveformBody() {
 		return ;
 	}
 	if (index<0) {   // (un Sampler sin sample: los pads sí)
-		if (simplerView_ && gridMode_ && oneRow() && palancasHere() && !strcmp(pageName_[page_[1]],"SAMPLER") && !envEdit_ && !filtEdit_)
+		if (simplerView_ && gridMode_ && oneRow() && padsHere())
 			drawPads(si,X,W,Y+104,156,Y+100) ;
 		return ;
 	}
@@ -3058,7 +3077,7 @@ void InstrumentView::drawWaveformBody() {
 
 	if (simplerView_) {
 		// trk2als: en SAMPLER, la onda arriba (bajita) y los pads de las palancas abajo
-		if (gridMode_ && oneRow() && palancasHere() && !strcmp(pageName_[page_[1]],"SAMPLER") && !envEdit_ && !filtEdit_) {
+		if (gridMode_ && oneRow() && padsHere()) {
 			drawSimplerWave(si,X,Y,W,86,size) ;
 			drawPads(si,X,W,Y+104,156,Y+100) ;
 			return ;
@@ -3712,6 +3731,13 @@ bool InstrumentView::clipSounding() {
 	unsigned char c=viewData_->currentPlayChain_[ch] ;
 	if (c>=CLIP_COUNT) return false ;
 	return !viewData_->song_->clips_->Get(c).notes.empty() ;
+}
+
+// trk2als: los pads XY abajo de la onda: en la pestaña SAMPLER (no en AMP / ENV)
+bool InstrumentView::padsHere() {
+	if (!palancasHere() || strcmp(pageName_[page_[1]],"SAMPLER") || envEdit_ || filtEdit_ || fadeEdit_) return false ;
+	if (waveEdit_) return waveRow_==0 ;
+	return shownRow()<=0 ;
 }
 
 FourCC InstrumentView::envID(int part) {
@@ -4523,6 +4549,15 @@ void InstrumentView::toggleDraw(bool porFila) {
 		return ;
 	}
 	if (strcmp(pageName_[page_[1]],"SAMPLER")) return ;
+	if (!sfMode_ && !isSynth()) {   // trk2als: el Sampler: el dibujo de la fila de la caja
+		waveRow_=0 ;
+		if (fid==(FourCC)SIP_S_FIN || fid==(FourCC)SIP_S_FOUT) {   // los fades (one-shot)
+			fadeEdit_=true ; fadeSel_=(fid==(FourCC)SIP_S_FOUT)?1:0 ; return ;
+		}
+		static const FourCC amp[4]={SIP_S_ATK,SIP_S_DEC,SIP_S_SUS,SIP_S_REL} ;
+		for (int p=0;p<4;p++) if (fid==amp[p]) { envEdit_=true ; envFilter_=false ; envSel_=p ; return ; }
+		if (fid==(FourCC)SIP_S_START || fid==(FourCC)SIP_S_END || fid==(FourCC)SIP_S_DETUNE || fid==(FourCC)SIP_S_PAN) waveRow_=1 ;
+	}
 	if (sfMode_) {   // multicapa: el mapa de zonas
 		if (si->IsZoned()) zoneEdit_=true ;
 		return ;
@@ -4569,6 +4604,16 @@ int InstrumentView::drawColumn(int *pg,int *kd,int &cur) {
 			pg[n]=i ; kd[n++]=2 ;
 			if (here && envEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=3 ;
+		} else if (!strcmp(pn,"SAMPLER") && !sfMode_ && current_ && current_->GetType()==IT_SAMPLE) {
+			// trk2als: el Sampler: SAMPLER (la onda) · AMP (región o fades) · ENV (classic)
+			if (here && waveEdit_ && waveRow_==0) cur=n ;
+			pg[n]=i ; kd[n++]=7 ;
+			if (here && ((waveEdit_ && waveRow_==1) || fadeEdit_)) cur=n ;
+			pg[n]=i ; kd[n++]=8 ;
+			if (((SampleInstrument *)current_)->GetSimpler(SIP_S_MODE)==SM_CLASSIC) {
+				if (here && envEdit_ && !envFilter_) cur=n ;
+				pg[n]=i ; kd[n++]=9 ;
+			}
 		} else if (!strcmp(pn,"AMP") || !strcmp(pn,"SAMPLER")) {   // (multicapa: SAMPLER son sus zonas)
 			if (here) cur=n ;
 			pg[n]=i ; kd[n++]=0 ;
@@ -4667,6 +4712,12 @@ void InstrumentView::hopDrawing(int dir) {
 	else if (kd[t]==4) outEdit_=true ;
 	else if (kd[t]==6) { palEdit_=true ; if (!palBox_) palBox_=PAL_HI ; }
 	else if (kd[t]==5) { modEdit_=true ; if (!modBox_) modBox_=SIP_M_DAMT(modSrc_,((SampleInstrument *)current_)->GetSimpler(SIP_M_DEST(modSrc_))) ; }
+	else if (kd[t]==7) { waveRow_=0 ; enterWaveEdit(false) ; }
+	else if (kd[t]==8) {   // AMP: en la columna de los fades (one-shot), los fades
+		if (col>=2 && ((SampleInstrument *)current_)->GetSimpler(SIP_S_MODE)==SM_ONESHOT) { fadeEdit_=true ; fadeSel_=col-2 ; }
+		else { waveRow_=1 ; enterWaveEdit(false) ; }
+	}
+	else if (kd[t]==9) { envEdit_=true ; envFilter_=false ; envSel_=0 ; }
 	else if (!strcmp(pageName_[pg[t]],"FILTRO")) {
 		if (kd[t]==1) { filtEdit_=true ; filtBox_=SIP_S_FHZ ; }
 		else { envEdit_=true ; envFilter_=true ; envSel_=0 ; }
