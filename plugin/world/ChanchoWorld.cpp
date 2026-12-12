@@ -409,6 +409,16 @@ void ChanchoWorld::ModSelect(int track, int k, int src, int dest) {
 	refreshGen++ ;
 }
 
+void ChanchoWorld::ResetVar(int track, uint32_t id) {
+	SampleInstrument *si = trackSI(track) ;
+	if (!si) return ;
+	Variable *v = si->FindVariable((FourCC)id) ;
+	if (!v) return ;
+	v->Reset() ;
+	v->SetInt(v->GetInt()) ;   // (Reset no avisa; así se entera quien escucha)
+	refreshGen++ ;
+}
+
 void ChanchoWorld::SetVar(int track, uint32_t id, int val) {
 	SampleInstrument *si = trackSI(track) ;
 	if (!si) return ;

@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.6)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.7)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:
@@ -23,7 +23,11 @@ USAR
   etiqueta; clic en la píldora: todos, por etiqueta. Los DX de fábrica la
   sacan de su carpeta; los tuyos sin etiqueta van en other.
 - Guardar (y a consola): el nombre, la etiqueta y la carpeta; "+ carpeta
-  nueva" la crea.
+  nueva" la crea. Si ya hay uno con ese nombre en esa carpeta, lo avisa:
+  "reemplazar" (en rojo) o "otro nombre" (el siguiente libre: "X 2").
+- ↶ ↷ (junto al nombre): deshacer y rehacer. También ⌘Z y ⇧⌘Z. Cada clic
+  o arrastre es un paso; las teclas o la rueda seguidas, uno solo. Cambiar
+  de sonido también se deshace.
 - Borrar: el sonido que suena (pregunta antes; no se puede deshacer). Los DX
   de fábrica no se borran.
 - Abajo, las 7 pantallas del sinte (en el orden de la flecha abajo). En el
@@ -42,15 +46,19 @@ CON EL MOUSE
   para sus cajas de abajo; arrástrala a un parámetro para modularlo (se
   prende lo que se puede). Los montos: arriba / abajo en la matriz, o la
   puntita de la rayita de color debajo del valor. Doble clic: a 0.
+- Doble clic en un parámetro: a su valor por defecto.
 - Pads XY (pantalla SINTE): el punto es la palanca: arrástralo (al soltar
   hace lo de la consola: regresa o se queda). Cada eje tiene su barra (X
   abajo, Y de lado a la izquierda): arrástrala a un parámetro y queda en
   esa palanca (como en Chancho: 3 por eje).
+- Doble clic en un pad: se queda donde lo sueltas (marco naranja); otro
+  doble clic: regresa al centro al soltarlo.
 - La navegación de Chancho (A, X, L R, flechitas) se ve apagada: aquí no
   se usa.
 
 TECLAS (haz clic en la ventana)
   ← →  otro parámetro       ↑ ↓  cambia el valor (Shift: fino)
+  ⌘Z   deshacer             ⇧⌘Z  rehacer
 
 EN LIVE
 - Live ve los parámetros que en Chancho se pueden automatizar (macros,

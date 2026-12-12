@@ -318,6 +318,8 @@ private:
 public:
 	void OnPresetLoad(const std::string &name) ;
 	void OnPresetSave(const std::string &name) ;
+	void OnPresetReplace(bool yes) ;   // trk2als: ya existía: reemplazar u otro nombre
+	std::string pendingSave_ ;
 	void OnPresetFolder(const std::string &folder) ;
 	void OnPadImport(bool ok) ;
 	void OnKitLoad(const std::string &name) ;

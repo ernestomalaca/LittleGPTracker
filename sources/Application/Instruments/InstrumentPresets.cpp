@@ -254,6 +254,20 @@ bool InstrumentPresets::Exists(const std::string &name) {
 	return presetPath(name).Descend(PRESET_FILE).Exists() ;
 }
 
+std::string InstrumentPresets::FreeName(const std::string &folder, const std::string &name) {
+	std::string base = name ;
+	size_t sp = base.find_last_of(' ') ;
+	if (sp != std::string::npos && sp + 1 < base.size() && base.find_first_not_of("0123456789", sp + 1) == std::string::npos)
+		base = base.substr(0, sp) ;   // ("El espanto 2" -> "El espanto")
+	std::string pre = folder.empty() ? "" : folder + "/" ;
+	for (int i = 2; i < 1000; i++) {
+		char n[16] ;
+		snprintf(n, sizeof(n), " %d", i) ;
+		if (!Exists(pre + base + n)) return base + n ;
+	}
+	return base ;
+}
+
 std::string InstrumentPresets::SuggestedName(SampleInstrument *instr) {
 	int index = instr->GetSampleIndex() ;
 	if (index < 0) return "preset" ;

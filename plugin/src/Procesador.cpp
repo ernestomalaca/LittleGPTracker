@@ -378,7 +378,10 @@ int ChanchoSinte::PresetActual() const {
 }
 
 void ChanchoSinte::CargarPreset(const std::string &name) {
-	if (!loadPreset(name)) return ;
+	Abrir() ;
+	bool ok = loadPreset(name) ;
+	Cerrar() ;
+	if (!ok) return ;
 	for (size_t i = 0; i < paramNames.size(); i++) {
 		if (paramNames[i] != name) continue ;
 		ignoreParam_ = true ;   // (ya está cargado: que el parámetro solo lo refleje)
@@ -403,6 +406,23 @@ void ChanchoSinte::PasoPreset(int d) {
 		int j = ((i + d * k) % n + n) % n ;
 		if (Etiqueta(j) == tg) { CargarPreset(names_[(size_t)j]) ; return ; }
 	}
+}
+
+bool ChanchoSinte::ExistePreset(const std::string &carpeta, const std::string &name) const {
+	juce::String full = juce::String::fromUTF8(("Sintes/" + (carpeta.empty() ? std::string("Mis sonidos") : carpeta) + "/" + name).c_str()) ;
+	for (auto &n : names_) if (juce::String::fromUTF8(n.c_str()).equalsIgnoreCase(full)) return true ;
+	return false ;
+}
+
+std::string ChanchoSinte::NombreLibre(const std::string &carpeta, const std::string &name) const {
+	juce::String base = juce::String::fromUTF8(name.c_str()).trim() ;
+	juce::String ult = base.fromLastOccurrenceOf(" ", false, false) ;
+	if (base.containsChar(' ') && ult.isNotEmpty() && ult.containsOnly("0123456789")) base = base.upToLastOccurrenceOf(" ", false, false) ;
+	for (int i = 2; i < 1000; i++) {
+		std::string n = (base + " " + juce::String(i)).toStdString() ;
+		if (!ExistePreset(carpeta, n)) return n ;
+	}
+	return base.toStdString() ;
 }
 
 bool ChanchoSinte::SePuedeBorrar() const {
@@ -443,6 +463,7 @@ std::string ChanchoSinte::CarpetaActual() const {
 
 void ChanchoSinte::Empujar(int axis, float v) {
 	if (!synth_ || axis < 0 || axis > 3) return ;
+	empujado_[axis] = v ;
 	int t = track_ ;
 	ChanchoWorld::Run([t, axis, v] { ChanchoWorld::Stick(t, axis, v) ; }) ;
 	// Live también lo ve (y lo graba)
@@ -522,6 +543,13 @@ void ChanchoSinte::PasoMod(int src, bool rate, int d) {
 	PedirDibujos() ;
 }
 
+void ChanchoSinte::PorDefecto(uint32_t id) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, id] { ChanchoWorld::ResetVar(t, id) ; }) ;
+	PedirDibujos() ;
+}
+
 void ChanchoSinte::Fijar(uint32_t id, int v) {
 	if (!synth_) return ;
 	int t = track_ ;
@@ -571,6 +599,58 @@ void ChanchoSinte::IrADibujo(int k) {
 	ChanchoWorld::Run([t, k] { ChanchoWorld::GoDrawing(t, k) ; }) ;
 }
 
+// --- deshacer: el sonido entero ("nombre=valor", lo mismo que guarda Live)
+bool ChanchoSinte::foto(Foto &f) {
+	if (!synth_) return false ;
+	auto s = std::make_shared<std::string>() ;
+	ChanchoSynth *sy = synth_.get() ;
+	if (!ChanchoWorld::RunSync([s, sy] { *s = sy->State() ; }, 1000)) return false ;
+	f.estado = *s ;
+	f.preset = current_ ;
+	return !f.estado.empty() ;
+}
+
+void ChanchoSinte::Abrir() {
+	if (abierto_++ > 0) return ;
+	if (!foto(gesto_)) gesto_ = {} ;
+}
+
+void ChanchoSinte::Cerrar() {
+	if (abierto_ <= 0) return ;
+	if (--abierto_ > 0 || gesto_.estado.empty()) return ;
+	Foto f ;
+	if (!foto(f) || (f.estado == gesto_.estado && f.preset == gesto_.preset)) return ;
+	deshacer_.push_back(gesto_) ;
+	if (deshacer_.size() > 64) deshacer_.erase(deshacer_.begin()) ;
+	rehacer_.clear() ;
+	gesto_ = {} ;
+}
+
+bool ChanchoSinte::Deshacer(bool rehacer) {
+	std::vector<Foto> &de = rehacer ? rehacer_ : deshacer_ ;
+	std::vector<Foto> &a = rehacer ? deshacer_ : rehacer_ ;
+	if (de.empty() || !synth_ || abierto_ > 0) return false ;
+	Foto ahora ;
+	if (!foto(ahora)) return false ;
+	Foto f = de.back() ;
+	de.pop_back() ;
+	a.push_back(ahora) ;
+	auto st = std::make_shared<std::string>(f.estado) ;
+	ChanchoSynth *s = synth_.get() ;
+	int t = track_ ;
+	ChanchoWorld::RunSync([st, s, t] { s->SetState(*st) ; ChanchoWorld::Refresh(t) ; }, 2000) ;
+	current_ = f.preset ;
+	for (size_t i = 0; i < paramNames.size(); i++) {   // (el preset de Live: que lo refleje)
+		if (paramNames[i] != current_) continue ;
+		ignoreParam_ = true ;
+		*preset_ = (int)i ;
+		ignoreParam_ = false ;
+	}
+	sincronizar() ;
+	PedirDibujos() ;
+	return true ;
+}
+
 // (Live: desde su hilo de audio o desde la ventana de Live)
 void ChanchoSinte::parameterValueChanged(int index, float value) {
 	if (ignoreParam_ && juce::MessageManager::getInstance()->isThisTheMessageThread()) return ;
@@ -598,6 +678,7 @@ void ChanchoSinte::handleAsyncUpdate() {
 		if (std::isnan(v) || !synth_) continue ;
 		if (lp[i].axis >= 0) {
 			int ax = lp[i].axis ;
+			empujado_[ax] = v ;
 			ChanchoWorld::Run([t, ax, v] { ChanchoWorld::Stick(t, ax, v) ; }) ;
 			continue ;
 		}

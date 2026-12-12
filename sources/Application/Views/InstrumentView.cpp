@@ -477,6 +477,10 @@ static void PresetFolderCallback(View &v, ModalView &dialog) {
 	}
 }
 
+static void PresetReplaceCallback(View &v, ModalView &dialog) {
+	((InstrumentView &)v).OnPresetReplace(dialog.GetReturnCode()==MBL_YES) ;
+}
+
 static void PresetSaveCallback(View &v, ModalView &dialog) {
 	if (dialog.GetReturnCode()>0) {
 		((InstrumentView &)v).OnPresetSave(((NewProjectDialog &)dialog).GetName()) ;
@@ -4145,7 +4149,41 @@ void InstrumentView::OnPresetLoad(const std::string &name) {
 void InstrumentView::OnPresetSave(const std::string &shortName) {
 	if (shortName.empty() || !current_ || current_->GetType()!=IT_SAMPLE) return ;
 	std::string name=presetFolder_.empty()?shortName:presetFolder_+"/"+shortName ;
-	bool existed=InstrumentPresets::Exists(name) ;
+	// trk2als: ya hay uno con ese nombre: que lo diga (reemplazar u otro nombre)
+	if (InstrumentPresets::Exists(name)) {
+		pendingSave_=shortName ;
+		MessageBox *mb=new MessageBox(*this,"",MBBF_YES|MBBF_NO) ;
+		std::string tt="Ya existe "+shortName+"\nen "+(presetFolder_.empty()?std::string("presets"):presetFolder_) ;
+		mb->Title(tt.c_str()).Label(MBL_YES,"Reemplazar").Label(MBL_NO,"Otro nombre") ;
+		DoModal(mb,PresetReplaceCallback) ;
+		return ;
+	}
+	if (InstrumentPresets::Save((SampleInstrument *)current_,name)) {
+		std::string msg="Preset "+name+" guardado" ;
+		View::SetNotification(msg.c_str()) ;
+	} else {
+		View::SetNotification("No se pudo guardar el preset") ;
+	}
+	isDirty_=true ;
+}
+
+void InstrumentView::OnPresetReplace(bool yes) {
+	if (pendingSave_.empty() || !current_ || current_->GetType()!=IT_SAMPLE) return ;
+	std::string shortName=pendingSave_ ;
+	pendingSave_.clear() ;
+	if (!yes) {   // otro nombre: el siguiente libre, para editarlo
+		std::string base="root:presets" ;
+		if (!presetFolder_.empty()) base+="/"+presetFolder_ ;
+		NewProjectDialog *nd=new NewProjectDialog(*this,base.c_str()) ;
+		nd->SetPrefix("") ;
+		nd->SetTitle(presetFolder_.empty()?"Guardar preset":"Guardar en "+presetFolder_) ;
+		nd->SetInitialName(InstrumentPresets::FreeName(presetFolder_,shortName)) ;
+		nd->SetAllowExisting(true) ;
+		DoModal(nd,PresetSaveCallback) ;
+		return ;
+	}
+	std::string name=presetFolder_.empty()?shortName:presetFolder_+"/"+shortName ;
+	bool existed=true ;
 	if (InstrumentPresets::Save((SampleInstrument *)current_,name)) {
 		std::string msg="Preset "+name+(existed?" actualizado":" guardado") ;
 		View::SetNotification(msg.c_str()) ;

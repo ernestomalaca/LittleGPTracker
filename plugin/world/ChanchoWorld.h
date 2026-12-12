@@ -88,6 +88,7 @@ namespace ChanchoWorld {
 	std::string Theme() ;   // en MOD: qué fuente (y destino) editan las cajas
 	void SetVar(int track, uint32_t id, int v) ;   // (con el rango de su caja)
 	int GetVar(int track, uint32_t id) ;
+	void ResetVar(int track, uint32_t id) ;   // a su valor por defecto (como B + A en la consola)
 	// una palanca (eje 0 izq X, 1 izq Y, 2 der X, 3 der Y) a la caja id; false si ya mueve 3
 	bool AddStick(int track, int axis, uint32_t id) ;
 

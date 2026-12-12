@@ -102,6 +102,9 @@ namespace InstrumentPresets {
 	void PreloadRelease(Preload *p) ;
 	// nombre sugerido para guardar: el del sample, sin extensión
 	std::string SuggestedName(SampleInstrument *instr) ;
+	// el siguiente nombre libre en esa carpeta: "El espanto" -> "El espanto 2"
+	// (si ya trae número, sigue desde ahí)
+	std::string FreeName(const std::string &folder, const std::string &name) ;
 }
 
 #endif

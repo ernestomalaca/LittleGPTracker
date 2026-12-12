@@ -59,6 +59,10 @@ public:
 	void Monto(int src, int dest, int amt) ;
 	void PasoMod(int src, bool rate, int d) ;
 	void Fijar(uint32_t id, int v) ;
+	void PorDefecto(uint32_t id) ;   // (doble clic en una caja)
+	// un pad XY que se queda donde se suelta (doble clic); otro doble clic: regresa
+	bool PadFijo(int pad) const { return pad >= 0 && pad < 2 && fijo_[pad] ; }
+	void FijarPad(int pad, bool on) { if (pad >= 0 && pad < 2) fijo_[pad] = on ; }
 	void ElegirMod(int k, int src, int dest) ;
 	std::vector<std::string> Temas() ;   // los de Documentos/Chancho/temas
 	std::string TemaActual() ;
@@ -76,11 +80,21 @@ public:
 	void PasoPreset(int d) ;   // (entre los de su misma etiqueta)
 	void CargarPreset(const std::string &name) ;   // (y lo elige en el parámetro)
 	bool GuardarPreset(const std::string &carpeta, const std::string &name, int etiqueta) ;  // en Sintes/<carpeta>/<name>
+	bool ExistePreset(const std::string &carpeta, const std::string &name) const ;   // (sin importar mayúsculas)
+	std::string NombreLibre(const std::string &carpeta, const std::string &name) const ;   // "X" -> "X 2"
 	std::vector<std::string> Carpetas() const ;   // las de Sintes donde se guarda (sin las de fábrica: DX)
 	std::string CarpetaActual() const ;           // la del sonido que suena ("" si es de fábrica)
 	// una palanca empujada con el mouse (eje 0..3, -1..1; 0: se suelta). Live la ve
 	void Empujar(int axis, float v) ;
+	float Empujado(int axis) const { return axis >= 0 && axis < 4 ? empujado_[axis] : 0.0f ; }
 	std::string Actual() const { return current_ ; }
+	// deshacer / rehacer (⌘Z, ⇧⌘Z y los botones): una foto del sonido al
+	// empezar un gesto (clic, teclas seguidas, la rueda); al terminarlo, si
+	// algo cambió, queda un paso. Abrir / Cerrar se pueden anidar
+	void Abrir() ;
+	void Cerrar() ;
+	bool Deshacer(bool rehacer) ;   // (false: no había nada)
+	bool HayDeshacer(bool rehacer) const { return !(rehacer ? rehacer_ : deshacer_).empty() ; }
 	void RehacerLista() ;
 	static juce::File Raiz() ;
 
@@ -91,7 +105,14 @@ private:
 	std::vector<std::string> names_ ;
 	std::vector<int> tags_ ;
 	int tagActual_ = 7 ;
+	bool fijo_[2] = {false, false} ;
+	float empujado_[4] = {0, 0, 0, 0} ;
 	std::string current_ ;
+	struct Foto { std::string estado, preset ; } ;
+	std::vector<Foto> deshacer_, rehacer_ ;
+	Foto gesto_ ;
+	int abierto_ = 0 ;
+	bool foto(Foto &f) ;
 	juce::AudioParameterChoice *preset_ = nullptr ;
 	juce::CriticalSection lock_ ;
 	double ratio_ = 1 ;

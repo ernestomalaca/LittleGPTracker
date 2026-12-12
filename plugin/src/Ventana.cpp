@@ -157,6 +157,8 @@ const Origen ORIGENES[4] = {
 class Dialogo : public juce::Component {
 public:
 	std::function<void(juce::String carpeta, juce::String nombre, int etiqueta)> hecho ;
+	std::function<bool(juce::String carpeta, juce::String nombre)> existe ;     // (ya hay uno así: avisa)
+	std::function<juce::String(juce::String carpeta, juce::String nombre)> libre ;   // "X" -> "X 2"
 	juce::Colour fondo, tinta ;
 
 	Dialogo(const juce::String &titulo, const juce::String &nombre, const std::vector<std::string> &carpetas, const juce::String &actual, int etiqueta)
@@ -166,8 +168,9 @@ public:
 		if (carpetas_.indexOf(actual) < 0) sel_ = juce::jmax(0, carpetas_.indexOf("Mis sonidos")) ;
 		for (auto *e : {&nombre_, &nueva_}) {
 			addChildComponent(*e) ;
-			e->onReturnKey = [this] { listo() ; } ;
+			e->onReturnKey = [this] { if (!choca_) listo() ; } ;   // (reemplazar: solo con su botón)
 			e->onEscapeKey = [this] { cerrar() ; } ;
+			e->onTextChange = [this] { revisar() ; } ;
 		}
 		nombre_.setText(nombre, false) ;
 		nombre_.setVisible(true) ;
@@ -195,7 +198,7 @@ public:
 
 	void resized() override {
 		float u = u_ ;
-		caja_ = juce::Rectangle<float>(900 * u, (float)(Y0 + 64 * (carpetas_.size() + 1)) * u + 150 * u)
+		caja_ = juce::Rectangle<float>(900 * u, (float)(Y0 + ex() + 64 * (carpetas_.size() + 1)) * u + 150 * u)
 		            .withCentre({getWidth() / 2.0f, juce::jmin(getHeight() / 2.0f, getHeight() * 0.48f)}) ;
 		caja_.setY(juce::jmax(10.0f, caja_.getY())) ;
 		nombre_.setBounds(juce::Rectangle<float>(caja_.getX() + 34 * u, caja_.getY() + 70 * u, caja_.getWidth() - 68 * u, 62 * u).toNearestInt()) ;
@@ -214,8 +217,24 @@ public:
 		g.setFont(letraChancho(24 * u)) ;
 		g.setColour(dim) ;
 		g.drawText(titulo_, juce::Rectangle<float>(caja_.getX() + 34 * u, caja_.getY() + 24 * u, 800 * u, 36 * u), juce::Justification::centredLeft) ;
-		g.drawText(juce::String::fromUTF8("ETIQUETA"), juce::Rectangle<float>(caja_.getX() + 34 * u, caja_.getY() + 148 * u, 800 * u, 36 * u), juce::Justification::centredLeft) ;
-		g.drawText(juce::String::fromUTF8("EN LA CARPETA"), juce::Rectangle<float>(caja_.getX() + 34 * u, caja_.getY() + (Y0 - 42) * u, 800 * u, 36 * u), juce::Justification::centredLeft) ;
+		g.drawText(juce::String::fromUTF8("ETIQUETA"), juce::Rectangle<float>(caja_.getX() + 34 * u, caja_.getY() + (148 + ex()) * u, 800 * u, 36 * u), juce::Justification::centredLeft) ;
+		g.drawText(juce::String::fromUTF8("EN LA CARPETA"), juce::Rectangle<float>(caja_.getX() + 34 * u, caja_.getY() + (Y0 + ex() - 42) * u, 800 * u, 36 * u), juce::Justification::centredLeft) ;
+		// ya existe uno con ese nombre ahí: el aviso naranja
+		if (choca_) {
+			juce::Rectangle<float> av(caja_.getX() + 34 * u, caja_.getY() + 144 * u, caja_.getWidth() - 68 * u, 84 * u) ;
+			g.setColour(NARANJA.withAlpha(0.16f)) ;
+			g.fillRoundedRectangle(av, 8 * u) ;
+			g.setColour(NARANJA) ;
+			g.drawRoundedRectangle(av, 8 * u, 2 * u) ;
+			g.setColour(tinta) ;
+			g.setFont(letraChancho(26 * u)) ;
+			juce::String nn = nombre_.getText().trim(), cc = carpetaElegida() ;
+			g.drawText(juce::String::fromUTF8("ya existe «") + nn + juce::String::fromUTF8("» en ") + cc,
+			           av.withTrimmedLeft(18 * u).withTrimmedRight(18 * u).withHeight(42 * u).translated(0, 3 * u), juce::Justification::centredLeft, true) ;
+			g.setColour(fondo.interpolatedWith(tinta, 0.7f)) ;
+			g.drawText(juce::String::fromUTF8("si guardas, lo reemplazas"),
+			           av.withTrimmedLeft(18 * u).withTrimmedTop(40 * u).withHeight(38 * u), juce::Justification::centredLeft) ;
+		}
 		// las etiquetas: dos renglones de 4
 		g.setFont(letraChancho(28 * u)) ;
 		for (int i = 0; i < 8; i++) {
@@ -242,7 +261,15 @@ public:
 		}
 		// los botones
 		boton(g, cancelar(), juce::String::fromUTF8("cancelar"), false) ;
-		boton(g, guardar(), juce::String::fromUTF8("guardar"), true) ;
+		if (choca_) {
+			boton(g, otro(), juce::String::fromUTF8("otro nombre"), false) ;
+			juce::Rectangle<float> r = guardar() ;   // (en rojo: guardar encima es a propósito)
+			g.setColour(juce::Colour(0xffd23c3c)) ;
+			g.fillRoundedRectangle(r, 8 * u) ;
+			g.setColour(juce::Colours::white) ;
+			g.setFont(letraChancho(28 * u)) ;
+			g.drawText(juce::String::fromUTF8("reemplazar"), r, juce::Justification::centred) ;
+		} else boton(g, guardar(), juce::String::fromUTF8("guardar"), true) ;
 	}
 
 	void mouseMove(const juce::MouseEvent &e) override {
@@ -253,16 +280,23 @@ public:
 		if (!caja_.contains(e.position)) { cerrar() ; return ; }
 		if (cancelar().contains(e.position)) { cerrar() ; return ; }
 		if (guardar().contains(e.position)) { listo() ; return ; }
+		if (choca_ && otro().contains(e.position)) {   // el siguiente libre: "X 2"
+			if (libre) nombre_.setText(libre(carpetaElegida(), nombre_.getText().trim()), true) ;
+			nombre_.grabKeyboardFocus() ;
+			nombre_.moveCaretToEnd() ;
+			return ;
+		}
 		int c = chipBajo(e.position) ;
 		if (c >= 0) { tag_ = c ; repaint() ; return ; }
 		int i = filaBajo(e.position) ;
 		if (i < 0) return ;
 		sel_ = i ;
 		if (i == carpetas_.size()) { nueva_.setVisible(true) ; nueva_.grabKeyboardFocus() ; }
+		revisar() ;
 		repaint() ;
 	}
 
-	void abrir() { nombre_.grabKeyboardFocus() ; nombre_.selectAll() ; }
+	void abrir() { revisar() ; nombre_.grabKeyboardFocus() ; nombre_.selectAll() ; }
 
 private:
 	juce::String titulo_ ;
@@ -273,13 +307,22 @@ private:
 	float u_ = 0.5f ;
 	juce::Rectangle<float> caja_ ;
 	juce::TextEditor nombre_, nueva_ ;
+	bool choca_ = false ;
+	float ex() const { return choca_ ? 96.0f : 0.0f ; }   // (lo que baja todo con el aviso)
+	juce::String carpetaElegida() const { return sel_ < carpetas_.size() ? carpetas_[sel_] : nueva_.getText().trim().removeCharacters("/\\:") ; }
+	void revisar() {
+		juce::String n = nombre_.getText().trim().removeCharacters("/\\:"), c = carpetaElegida() ;
+		bool ch = existe && n.isNotEmpty() && c.isNotEmpty() && existe(c, n) ;
+		if (ch != choca_) { choca_ = ch ; resized() ; }
+		repaint() ;
+	}
 
 	juce::Rectangle<float> fila(int i) const {
-		return {caja_.getX() + 30 * u_, caja_.getY() + (Y0 + 64.0f * i) * u_, caja_.getWidth() - 60 * u_, 56 * u_} ;
+		return {caja_.getX() + 30 * u_, caja_.getY() + (Y0 + ex() + 64.0f * i) * u_, caja_.getWidth() - 60 * u_, 56 * u_} ;
 	}
 	juce::Rectangle<float> chip(int i) const {
 		float w = (caja_.getWidth() - 68 * u_ - 3 * 12 * u_) / 4 ;
-		return {caja_.getX() + 34 * u_ + (i % 4) * (w + 12 * u_), caja_.getY() + (190 + (i / 4) * 60.0f) * u_, w, 50 * u_} ;
+		return {caja_.getX() + 34 * u_ + (i % 4) * (w + 12 * u_), caja_.getY() + (190 + ex() + (i / 4) * 60.0f) * u_, w, 50 * u_} ;
 	}
 	int chipBajo(juce::Point<float> p) const {
 		for (int i = 0; i < 8; i++) if (chip(i).contains(p)) return i ;
@@ -289,8 +332,9 @@ private:
 		for (int i = 0; i <= carpetas_.size(); i++) if (fila(i).contains(p)) return i ;
 		return -1 ;
 	}
-	juce::Rectangle<float> guardar() const { return {caja_.getRight() - 230 * u_, caja_.getBottom() - 90 * u_, 196 * u_, 60 * u_} ; }
-	juce::Rectangle<float> cancelar() const { return {caja_.getRight() - 456 * u_, caja_.getBottom() - 90 * u_, 210 * u_, 60 * u_} ; }
+	juce::Rectangle<float> guardar() const { float w = choca_ ? 250.0f : 196.0f ; return {caja_.getRight() - (34 + w) * u_, caja_.getBottom() - 90 * u_, w * u_, 60 * u_} ; }
+	juce::Rectangle<float> otro() const { return {guardar().getX() - 276 * u_, caja_.getBottom() - 90 * u_, 260 * u_, 60 * u_} ; }
+	juce::Rectangle<float> cancelar() const { float x = (choca_ ? otro() : guardar()).getX() ; return {x - 226 * u_, caja_.getBottom() - 90 * u_, 210 * u_, 60 * u_} ; }
 	void boton(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &t, bool fuerte) {
 		g.setColour(fuerte ? NARANJA : fondo) ;
 		g.fillRoundedRectangle(r, 8 * u_) ;
@@ -397,7 +441,9 @@ public:
 		probar(true) ;   // calladito: si la consola contesta, el punto se pone verde
 	}
 	~Ventana() override {
-		if (padArr_ >= 0) { proc_.Empujar(padArr_ * 2, 0) ; proc_.Empujar(padArr_ * 2 + 1, 0) ; }
+		if (gesto_) proc_.Cerrar() ;
+		if (teclas_) proc_.Cerrar() ;
+		if (padArr_ >= 0 && !proc_.PadFijo(padArr_)) { proc_.Empujar(padArr_ * 2, 0) ; proc_.Empujar(padArr_ * 2 + 1, 0) ; }
 		if (dialogo_) delete dialogo_.getComponent() ;
 	}
 
@@ -447,6 +493,10 @@ public:
 	bool keyPressed(const juce::KeyPress &k) override {
 		int c = k.getKeyCode() ;
 		bool shift = k.getModifiers().isShiftDown() ;
+		if (k.getModifiers().isCommandDown() && (c == 'Z' || c == 'z' || c == 'Y' || c == 'y')) {   // ⌘Z, ⇧⌘Z (⌘Y)
+			deshacer(shift || c == 'Y' || c == 'y') ;
+			return true ;
+		}
 		if (c == juce::KeyPress::leftKey || c == juce::KeyPress::rightKey) {
 			moverCursor(c == juce::KeyPress::rightKey ? 1 : -1) ;
 			return true ;
@@ -456,6 +506,7 @@ public:
 			if (!b) { moverCursor(0) ; b = caja(curK_, curId_) ; }
 			if (!b) return true ;
 			bool up = c == juce::KeyPress::upKey ;
+			abrirTeclas() ;
 			proc_.Mover(curK_, b->id, shift ? (up ? M_RIGHT : M_LEFT) : (up ? M_UP : M_DOWN), 1) ;
 			avisar(juce::String::fromUTF8(b->name.c_str()), shift ? "fino" : "") ;
 			return true ;
@@ -514,9 +565,11 @@ public:
 		if (b == "traer") { traer() ; return ; }
 		if (b == "consola") { buscarConsola() ; return ; }
 		if (b == "frase") { otraFrase() ; repaint() ; return ; }
+		if (b == "deshacer" || b == "rehacer") { deshacer(b == "rehacer") ; return ; }
 		if (b.startsWith("o")) { juce::URL(ORIGENES[b.substring(1).getIntValue() & 3].url).launchInDefaultBrowser() ; return ; }
 		int k ; juce::Point<float> l ;
 		if (!enCelda(raton_, k, l)) return ;
+		abrirGesto() ;   // (lo que cambie hasta soltar: un paso de deshacer)
 		if (esMod(k) && downMod(k, l)) return ;
 		// la puntita de una rayita de color: el monto
 		for (auto &h : puntas_)
@@ -691,12 +744,14 @@ public:
 			} else avisar(juce::String::fromUTF8("no quedó"), juce::String::fromUTF8("suéltala en algo que se prende")) ;
 			padHover_ = -1 ;
 		} else if (arr_ == A_PAD) {
-			// se suelta: como la palanca de la consola (regresa sola; en "se quedan" el valor se queda)
-			if (padArr_ >= 0) { proc_.Empujar(padArr_ * 2, 0) ; proc_.Empujar(padArr_ * 2 + 1, 0) ; }
+			// se suelta: como la palanca de la consola (regresa sola); un pad
+			// fijo (doble clic) se queda donde se suelta
+			if (padArr_ >= 0 && !proc_.PadFijo(padArr_)) { proc_.Empujar(padArr_ * 2, 0) ; proc_.Empujar(padArr_ * 2 + 1, 0) ; }
 			padArr_ = -1 ;
 		}
 		arr_ = A_NADA ;
 		destino_ = {-1, 0} ;
+		if (gesto_) { gesto_ = false ; proc_.Cerrar() ; }
 		startTimerHz(15) ;
 		repaint() ;
 	}
@@ -704,12 +759,50 @@ public:
 	void mouseDoubleClick(const juce::MouseEvent &e) override {
 		int k ; juce::Point<float> l ;
 		if (!enCelda(e.getPosition(), k, l)) return ;
+		cerrarTeclas() ;
+		proc_.Abrir() ;
+		dobleClic(k, l, e) ;
+		proc_.Cerrar() ;
+		repaint() ;
+	}
+	void dobleClic(int k, juce::Point<float> l, const juce::MouseEvent &e) {
+		// un pad XY: se queda donde lo sueltas / regresa al centro (otro doble clic)
+		if (!esMod(k) && k < (int)vista_.pads.size())
+			for (int i = 0; i < (int)vista_.pads[(size_t)k].size() && i < 2; i++) {
+				const auto &p = vista_.pads[(size_t)k][(size_t)i] ;
+				if (!cuadroPad(p).contains(l)) continue ;
+				bool on = !proc_.PadFijo(i) ;
+				proc_.FijarPad(i, on) ;
+				if (on) {   // (ahí donde se hizo el doble clic)
+					padArr_ = i ;
+					padPos_ = {(l.x - (p.x + p.s / 2.0f)) / (p.s / 2.0f), -(l.y - (p.y + p.s / 2.0f)) / (p.s / 2.0f)} ;
+					empujado_[i * 2] = empujado_[i * 2 + 1] = 9 ;   // (que se mande aunque no se movió)
+					empujar() ;
+					padArr_ = -1 ;
+				} else {
+					proc_.Empujar(i * 2, 0) ;
+					proc_.Empujar(i * 2 + 1, 0) ;
+					empujado_[i * 2] = empujado_[i * 2 + 1] = 0 ;
+				}
+				avisar(juce::String("palanca ") + (i ? "der" : "izq"),
+				       on ? juce::String::fromUTF8("se queda donde la sueltas (doble clic: regresa)") : juce::String::fromUTF8("regresa al centro al soltarla")) ;
+				repaint() ;
+				return ;
+			}
 		if (esMod(k)) {
 			int q, d ;
 			if (celdaMod(k, l, q, d)) { fijarMonto(q, d, 0, false) ; return ; }
 		}
 		for (auto &h : puntas_)
 			if (h.k == k && h.r.expanded(4).contains(e.getPosition().toFloat())) { fijarMonto(h.q, h.d, 0, false) ; return ; }
+		// una caja: a su valor por defecto
+		if (usable(k))
+			for (auto &bx : vista_.boxes[(size_t)k])
+				if (bx.id && juce::Rectangle<float>((float)bx.x, (float)bx.y, (float)bx.w, (float)bx.h).contains(l)) {
+					proc_.PorDefecto(bx.id) ;
+					avisar(juce::String::fromUTF8(bx.name.c_str()), juce::String::fromUTF8("a su valor por defecto")) ;
+					return ;
+				}
 	}
 
 	void mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDetails &w) override {
@@ -726,7 +819,7 @@ public:
 			if (bx.id && juce::Rectangle<float>((float)bx.x, (float)bx.y, (float)bx.w, (float)bx.h).contains(l)) {
 				rueda_ += w.deltaY * (e.mods.isShiftDown() ? 8.0f : 30.0f) ;
 				int n = (int)rueda_ ;
-				if (n) { rueda_ -= n ; proc_.Mover(k, bx.id, n > 0 ? M_RIGHT : M_LEFT, std::abs(n)) ; }
+				if (n) { rueda_ -= n ; abrirTeclas() ; proc_.Mover(k, bx.id, n > 0 ? M_RIGHT : M_LEFT, std::abs(n)) ; }
 				curK_ = k ; curId_ = bx.id ;
 				return ;
 			}
@@ -782,6 +875,24 @@ private:
 	// las cajas que se mueven con el mouse (PALANCAS todavía no: su renglón)
 	bool usable(int k) const { return k >= 0 && k < (int)vista_.kind.size() && !(vista_.synth && vista_.kind[(size_t)k] == 6) ; }
 	void avisar(const juce::String &que, const juce::String &txt) { aviso_ = que ; avisoTxt_ = txt ; repaint() ; }
+	// deshacer: un clic (hasta soltar) es un paso; las teclas y la rueda seguidas,
+	// también (se cierra a los 0.7 s sin tocar nada)
+	bool gesto_ = false, teclas_ = false ;
+	juce::uint32 teclasHasta_ = 0 ;
+	void abrirGesto() { cerrarTeclas() ; if (!gesto_) { gesto_ = true ; proc_.Abrir() ; } }
+	void abrirTeclas() {
+		if (!teclas_ && !gesto_) { teclas_ = true ; proc_.Abrir() ; }
+		teclasHasta_ = juce::Time::getMillisecondCounter() + 700 ;
+		startTimerHz(15) ;
+	}
+	void cerrarTeclas() { if (teclas_) { teclas_ = false ; proc_.Cerrar() ; repaint() ; } }
+	void deshacer(bool re) {
+		cerrarTeclas() ;
+		if (gesto_) return ;   // (a medio arrastre, no)
+		if (proc_.Deshacer(re)) avisar(re ? "rehecho" : "deshecho", re ? juce::String::fromUTF8("⌘Z deshace") : juce::String::fromUTF8("⇧⌘Z rehace")) ;
+		else avisar(re ? "nada que rehacer" : "nada que deshacer", "") ;
+		repaint() ;
+	}
 	void actualizarConsola() { repaint() ; }
 
 	void otraFrase() {
@@ -833,7 +944,7 @@ private:
 		}
 		avisar(juce::String("palanca ") + (padArr_ ? "der" : "izq"),
 		       "X " + juce::String((int)std::lround(padPos_.x * 100)) + juce::String::fromUTF8("  ·  Y ") + juce::String((int)std::lround(padPos_.y * 100))
-		       + juce::String::fromUTF8("  (al soltar, regresa)")) ;
+		       + (proc_.PadFijo(padArr_) ? juce::String::fromUTF8("  (se queda)") : juce::String::fromUTF8("  (al soltar, regresa)"))) ;
 	}
 
 	const ChanchoWorld::Box *caja(int k, uint32_t id) const {
@@ -954,6 +1065,7 @@ private:
 	}
 
 	void timerCallback() override {
+		if (teclas_ && juce::Time::getMillisecondCounter() > teclasHasta_) cerrarTeclas() ;
 		proc_.PedirDibujos() ;
 		auto v = proc_.vista() ;
 		if (v->serial.load() == serial_) return ;
@@ -1082,6 +1194,34 @@ private:
 		botones_["carpeta"] = pill.withY(by).withHeight(bh) ;
 		x += w + 14 * u ;
 		boton("sig", {x, by, 46 * u, bh}, juce::String::fromUTF8("›"), 30) ;
+		x += 46 * u + 26 * u ;
+		// ↶ ↷ deshacer / rehacer (apagados si no hay nada)
+		for (int i = 0; i < 2; i++) {
+			const char *id = i ? "rehacer" : "deshacer" ;
+			juce::Rectangle<float> br(x, by, 54 * u, bh) ;
+			bool hay = proc_.HayDeshacer(i == 1) ;
+			g.setColour(pantalla) ;
+			g.fillRoundedRectangle(br, 8 * u) ;
+			g.setColour(hay && botonHover_ == id ? NARANJA : borde) ;
+			g.drawRoundedRectangle(br, 8 * u, 2 * u) ;
+			juce::Path a ;   // (una flecha curva; la de rehacer, al espejo)
+			float cxx = br.getCentreX() + 2 * u, cyy = br.getCentreY() + 2 * u, rr = 11 * u ;
+			const float pi = juce::MathConstants<float>::pi ;
+			a.addCentredArc(cxx, cyy, rr, rr, 0, pi * 0.8f, -pi * 0.5f, true) ;   // (de abajo a la derecha, por arriba, a la izquierda)
+			juce::Path punta ;   // (en la punta izquierda, hacia abajo)
+			punta.addTriangle(cxx - rr - 8 * u, cyy - 3 * u, cxx - rr + 8 * u, cyy - 3 * u, cxx - rr, cyy + 8 * u) ;
+			if (i) {
+				auto espejo = juce::AffineTransform::scale(-1, 1, cxx, cyy) ;
+				a.applyTransform(espejo) ;
+				punta.applyTransform(espejo) ;
+			}
+			juce::Colour cc = hay ? tinta_ : borde ;
+			g.setColour(cc) ;
+			g.strokePath(a, juce::PathStrokeType(3.2f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)) ;
+			g.fillPath(punta) ;
+			if (hay) botones_[id] = br ;
+			x += 54 * u + 10 * u ;
+		}
 		// a la derecha: guardar · a consola · de consola · la consola · el tema
 		struct B { const char *id ; juce::String t ; } bs[6] = {
 			{"tema", juce::String::fromUTF8("tema: ") + temaActual_ + juce::String::fromUTF8(" ▾")},
@@ -1314,6 +1454,19 @@ private:
 				g.drawText(juce::String::fromUTF8(v ? "↕" : "↔"), ar, juce::Justification::centred) ;
 			}
 		}
+		// un pad fijo (doble clic): su marco en naranja, y dónde se quedó
+		if (k < (int)vista_.pads.size())
+			for (int i = 0; i < (int)vista_.pads[(size_t)k].size() && i < 2; i++) {
+				if (!proc_.PadFijo(i)) continue ;
+				const auto &p = vista_.pads[(size_t)k][(size_t)i] ;
+				juce::Rectangle<float> pr = aPantalla(k, (float)p.x - 3, (float)p.y - 3, (float)p.s + 6, (float)p.s + 6) ;
+				g.setColour(NARANJA) ;
+				g.drawRoundedRectangle(pr, 4 * s, 3.0f) ;
+				float px = p.x + p.s / 2.0f + proc_.Empujado(i * 2) * p.s / 2.0f, py = p.y + p.s / 2.0f - proc_.Empujado(i * 2 + 1) * p.s / 2.0f ;
+				juce::Point<float> c = aPantalla(k, px, py, 0, 0).getPosition() ;
+				float rad = 11 * s ;
+				g.drawEllipse(c.x - rad, c.y - rad, rad * 2, rad * 2, 2.5f) ;
+			}
 		// empujando un pad: donde está el mouse
 		if (arr_ == A_PAD && padK_ == k && padArr_ >= 0 && padArr_ < (int)vista_.pads[(size_t)k].size()) {
 			const auto &p = vista_.pads[(size_t)k][(size_t)padArr_] ;
@@ -1435,6 +1588,8 @@ private:
 		d->fondo = fondo_ ;
 		d->tinta = tinta_ ;
 		juce::Component::SafePointer<Ventana> self(this) ;
+		d->existe = [self](juce::String c, juce::String n) { return self && self->proc_.ExistePreset(c.toStdString(), n.toStdString()) ; } ;
+		d->libre = [self](juce::String c, juce::String n) { return self ? juce::String::fromUTF8(self->proc_.NombreLibre(c.toStdString(), n.toStdString()).c_str()) : n ; } ;
 		d->hecho = [self, aConsola](juce::String carpeta, juce::String n, int etiqueta) {
 			if (!self) return ;
 			bool ok = self->proc_.GuardarPreset(carpeta.toStdString(), n.toStdString(), etiqueta) ;
