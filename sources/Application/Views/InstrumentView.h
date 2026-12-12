@@ -445,6 +445,8 @@ private:
 	std::string browsePending_ ;   // el que se va a lanzar cuando se deje de buscar
 	unsigned long browseAt_ ;      // cuándo fue el último salto
 	int browseFor_ ;               // a qué instrumento
+	std::vector<std::string> browseList_ ;   // la lista de la racha (se lee una vez)
+	int browseTagN_ ;              // cuántos de la lista son de su etiqueta
 	bool firstScreen() ;
 	void browseSimilar(int dir) ;
 	bool soundUndoStep(bool redo) ;

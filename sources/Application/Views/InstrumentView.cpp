@@ -544,7 +544,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
+	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -4225,15 +4225,22 @@ void InstrumentView::browseSimilar(int dir) {
 	std::string cur=racha?browseName_:l->LaunchCurrent() ;
 	int tag=cur.empty()?-1:InstrumentPresets::TagOf(cur) ;
 	if (tag<0) { Variable *tv=si->FindVariable(SIP_S_TAG) ; tag=tv?tv->GetInt():InstrumentPresets::TAG_OTHER ; }
-	// los de su etiqueta primero; luego las demás, en orden
-	std::vector<std::string> all, part ;
-	InstrumentPresets::ListByTag(tag,kind,all) ;
-	int nTag=(int)all.size() ;
-	for (int t=0;t<InstrumentPresets::TAG_COUNT;t++) {
-		if (t==tag) continue ;
-		InstrumentPresets::ListByTag(t,kind,part) ;
-		all.insert(all.end(),part.begin(),part.end()) ;
+	// los de su etiqueta primero; luego las demás, en orden. Se lee la tarjeta
+	// una sola vez por racha (leerla en cada salto trababa el audio) y la
+	// lista no cambia mientras se busca
+	if (!racha || browseList_.empty()) {
+		std::vector<std::string> every ;
+		InstrumentPresets::ListByTag(-1,kind,every) ;
+		browseList_.clear() ;
+		for (size_t i=0;i<every.size();i++) if (InstrumentPresets::TagOf(every[i])==tag) browseList_.push_back(every[i]) ;
+		browseTagN_=(int)browseList_.size() ;
+		for (int g=0;g<InstrumentPresets::TAG_COUNT;g++) {
+			if (g==tag) continue ;
+			for (size_t i=0;i<every.size();i++) if (InstrumentPresets::TagOf(every[i])==g) browseList_.push_back(every[i]) ;
+		}
 	}
+	std::vector<std::string> &all=browseList_ ;
+	int nTag=browseTagN_ ;
 	if (all.empty()) { View::SetNotification("no hay sonidos de este tipo") ; return ; }
 	int n=(int)all.size(), pos=-1 ;
 	for (int i=0;i<n;i++) if (all[i]==cur) { pos=i ; break ; }
