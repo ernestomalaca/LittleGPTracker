@@ -248,7 +248,7 @@ public:
 class UIModeField : public UIIntVarField {
 public:
 	UIModeField(GUIPoint &p, Variable &mode, Variable &by, Variable &count, I_Instrument *inst) :
-		UIIntVarField(p,mode,"MODO: %s",0,3,1,1), by_(by), count_(count), inst_(inst) {}
+		UIIntVarField(p,mode,"MODO: %s",0,2,1,1), by_(by), count_(count), inst_(inst) {}   // (classic, one-shot, slice: el Sampler no se vuelve sinte; un sinte es otro preset)
 	static Variable *fresh_ ;   // el modo que acaba de llegar a slice (aún sin rebanar)
 	virtual void ProcessArrow(unsigned short mask) {
 		if (mask!=EPBM_UP && mask!=EPBM_DOWN) {
