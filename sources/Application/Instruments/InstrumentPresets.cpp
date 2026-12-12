@@ -118,6 +118,7 @@ static int tagFromFolder(const std::string &name) {
 	struct M { const char *word ; int tag ; } ms[] = {
 		{"/bajos/", 0}, {"/metales/", 1}, {"/pulsadas/", 2}, {"/pianos/", 3}, {"/organos/", 3},
 		{"/campanas/", 3}, {"/pads/", 4}, {"/cuerdas/", 4}, {"/raros/", 6},
+		{"/analogos/", 1}, {"/percusion/", 6},   // (los análogos del DX: lead; su percusión: fx)
 		{"/bass/", 0}, {"/lead/", 1}, {"/pluck/", 2}, {"/keys/", 3}, {"/pad/", 4}, {"/chord/", 5}, {"/fx/", 6},
 	} ;
 	low = "/" + low ;

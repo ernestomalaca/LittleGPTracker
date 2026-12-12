@@ -544,7 +544,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
+	undoSeq_=0 ; browseSeq_=-1 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -1543,6 +1543,13 @@ void InstrumentView::warpToNext(int offset) {
 static FourCC focusID(FieldView &fv) ;
 
 void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
+	// trk2als: Select + ↑ ↓ (llega como R + ↑ ↓) en la primera pantalla: el
+	// sonido parecido de antes / de después (en el dibujo o en las cajas)
+	if (pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !kitRec_ && !kitTrim_ && firstScreen()) {
+		selTap_=false ;   // (al soltar Select no cambia entre dibujo y cajas)
+		browseSimilar((mask&EPBM_DOWN)?1:-1) ;
+		return ;
+	}
 	// trk2als: grabando o recortando un one shot: la pantalla es solo eso
 	if (kitRec_ || kitTrim_) {
 		if (processKitTake(mask,pressed)) kitTrack() ;   // (lo que entró al pad se puede deshacer)
@@ -4175,14 +4182,124 @@ void InstrumentView::LaunchAfter(int instrument,int track,const std::string &nam
 		onInstrumentChange() ;
 	}
 	if (ok && !HasModal()) {
-		View::SetNotification((SoundLauncher::DisplayName(name)+" cargado").c_str()) ;
+		if (!browseMsg_.empty() && name==browseName_) View::SetNotification(browseMsg_.c_str()) ;   // (Select + ↑ ↓: cuál es)
+		else View::SetNotification((SoundLauncher::DisplayName(name)+" cargado").c_str()) ;
 	}
 	isDirty_=true ;
+}
+
+// trk2als: la primera pantalla del instrumento (SINTE / SAMPLER / ZONAS), en
+// el dibujo o en sus cajas. Ahí Select + ↑ ↓ cambia de sonido
+bool InstrumentView::firstScreen() {
+	if (!tabsFijas() || HasModal()) return false ;
+	int tp[10], tr[10] ;
+	const char *tn[10] ;
+	int n=fixedTabs(tp,tr,tn) ;
+	return n>0 && fixedTabNow(tp,tr,n)==0 ;
+}
+
+void InstrumentView::browseSimilar(int dir) {
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	SoundLauncher *l=SoundLauncher::Current() ;
+	if (!si || !l) return ;
+	gesturePending_=false ;   // (el cambio entra después: no es un gesto de cajas)
+	int kind=isSynth()?InstrumentPresets::PK_SYNTH:(si->IsZoned()?InstrumentPresets::PK_MULTI:InstrumentPresets::PK_SAMPLE) ;
+	l->Open(viewData_->currentInstrument_,this) ;
+	bool racha=(browseSeq_>=0 && browseSeq_==undoSeq_ && !soundUndo_.empty() && soundUndo_.back().instr==current_) ;
+	std::string cur=racha?browseName_:l->LaunchCurrent() ;
+	int tag=cur.empty()?-1:InstrumentPresets::TagOf(cur) ;
+	if (tag<0) { Variable *tv=si->FindVariable(SIP_S_TAG) ; tag=tv?tv->GetInt():InstrumentPresets::TAG_OTHER ; }
+	// los de su etiqueta primero; luego las demás, en orden
+	std::vector<std::string> all, part ;
+	InstrumentPresets::ListByTag(tag,kind,all) ;
+	int nTag=(int)all.size() ;
+	for (int t=0;t<InstrumentPresets::TAG_COUNT;t++) {
+		if (t==tag) continue ;
+		InstrumentPresets::ListByTag(t,kind,part) ;
+		all.insert(all.end(),part.begin(),part.end()) ;
+	}
+	if (all.empty()) { View::SetNotification("no hay sonidos de este tipo") ; return ; }
+	int n=(int)all.size(), pos=-1 ;
+	for (int i=0;i<n;i++) if (all[i]==cur) { pos=i ; break ; }
+	if (pos<0 && !cur.empty()) {
+		// (un proyecto que se abrió: Chancho solo sabe el nombre de la pista,
+		// a veces cortado; se busca el sonido que se llama así)
+		std::string c=cur ;
+		for (size_t q=0;q<c.size();q++) c[q]=tolower((unsigned char)c[q]) ;
+		for (int i=0;i<n && pos<0;i++) {
+			std::string d=SoundLauncher::DisplayName(all[i]) ;
+			for (size_t q=0;q<d.size();q++) d[q]=tolower((unsigned char)d[q]) ;
+			if (d==c || (c.size()>=4 && d.compare(0,c.size(),c)==0)) { pos=i ; cur=all[i] ; }
+		}
+	}
+	int t=(pos<0)?(dir>0?0:n-1):((pos+dir)%n+n)%n ;
+	if (all[t]==cur) { View::SetNotification("no hay otro parecido") ; return ; }
+	if (!racha) {   // lo de antes de buscar: un paso de deshacer
+		SoundSnap s ;
+		s.instr=current_ ;
+		InstrumentPresets::Capture(si,s.s) ;
+		s.name=l->LaunchCurrent() ;
+		s.seq=++undoSeq_ ;
+		soundUndo_.push_back(s) ;
+		if (soundUndo_.size()>32) soundUndo_.erase(soundUndo_.begin()) ;
+		soundRedo_.clear() ;
+		browseSeq_=undoSeq_ ;
+	}
+	browseName_=all[t] ;
+	int tg=InstrumentPresets::TagOf(all[t]) ;
+	int k=(t<nTag)?t+1:0, of=(t<nTag)?nTag:0 ;
+	char msg[96] ;
+	if (of) snprintf(msg,sizeof(msg),"%s · %s · %d de %d",InstrumentPresets::TagName(tg<0?InstrumentPresets::TAG_OTHER:tg),
+	                 SoundLauncher::DisplayName(all[t]).c_str(),k,of) ;
+	else snprintf(msg,sizeof(msg),"%s · %s",InstrumentPresets::TagName(tg<0?InstrumentPresets::TAG_OTHER:tg),
+	              SoundLauncher::DisplayName(all[t]).c_str()) ;
+	browseMsg_=msg ;
+	View::SetNotification(msg) ;
+	l->Launch(all[t]) ;
+	isDirty_=true ;
+}
+
+// deshacer / rehacer la racha de sonidos parecidos: el instrumento como estaba
+bool InstrumentView::soundUndoStep(bool redo) {
+	std::vector<SoundSnap> &from=redo?soundRedo_:soundUndo_ ;
+	std::vector<SoundSnap> &to=redo?soundUndo_:soundRedo_ ;
+	if (from.empty() || !current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	SoundLauncher *l=SoundLauncher::Current() ;
+	SoundSnap s=from.back() ;
+	from.pop_back() ;
+	SoundSnap now ;
+	now.instr=current_ ;
+	InstrumentPresets::Capture(si,now.s) ;
+	if (l) { l->Open(viewData_->currentInstrument_,this) ; now.name=l->LaunchCurrent() ; }
+	now.seq=s.seq ;
+	to.push_back(now) ;
+	// (si su sample ya no está en el proyecto, se trae de su preset)
+	if (!s.s.sample.empty() && SamplePool::GetInstance()->IndexOf(s.s.sample.c_str())<0 && !s.name.empty())
+		InstrumentPresets::Prepare(s.name) ;
+	int tr=ownerTrack(viewData_) ;
+	if (tr>=0) Player::GetInstance()->HoldTrack(tr,true) ;
+	MixerService::GetInstance()->Lock() ;
+	InstrumentPresets::Restore(si,s.s) ;
+	MixerService::GetInstance()->Unlock() ;
+	if (tr>=0) Player::GetInstance()->HoldTrack(tr,false) ;
+	si->StickSync() ;
+	if (l && !s.name.empty()) l->SetPreset(viewData_->currentInstrument_,s.name) ;
+	browseSeq_=-1 ;
+	browseMsg_.clear() ;
+	onInstrumentChange() ;
+	std::string msg=std::string(redo?"rehecho: ":"deshecho: ")+(s.name.empty()?std::string("el sonido de antes"):SoundLauncher::DisplayName(s.name)) ;
+	View::SetNotification(msg.c_str()) ;
+	isDirty_=true ;
+	return true ;
 }
 
 // se quitaron samples sin uso: lo que guardaba el deshacer del kit (con
 // índices de samples) ya no sirve
 void InstrumentView::LaunchPurged() {
+	soundUndo_.clear() ;
+	soundRedo_.clear() ;
+	browseSeq_=-1 ;
 	kitUndo_.clear() ;
 	kitRedo_.clear() ;
 	kitOwner_=0 ;
@@ -8589,6 +8706,11 @@ bool InstrumentView::Undo(bool redo) {
 		while (!pf.empty() && pf.back().instr!=current_) pf.pop_back() ;   // (de otro instrumento: ya no)
 		std::vector<LaneSnap> &lf=redo?autoRedo_:autoUndo_ ;
 		int ps=pf.empty()?-1:pf.back().seq, ls=lf.empty()?-1:lf.back().seq ;
+		// (la racha de sonidos parecidos también es un paso)
+		std::vector<SoundSnap> &sf=redo?soundRedo_:soundUndo_ ;
+		while (!sf.empty() && sf.back().instr!=current_) sf.pop_back() ;
+		int ss=sf.empty()?-1:sf.back().seq ;
+		if (ss>=0 && (ps<0 || (redo?ss<ps:ss>ps)) && (ls<0 || (redo?ss<ls:ss>ls))) return soundUndoStep(redo) ;
 		bool param=ps>=0 && (ls<0 || (redo?ps<ls:ps>ls)) ;
 		if (param) return paramUndoStep(redo) ;
 	}

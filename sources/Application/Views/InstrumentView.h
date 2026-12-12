@@ -433,6 +433,16 @@ private:
 	struct ParamSnap { I_Instrument *instr ; std::vector<std::string> vals ; int track ; int send[2] ; int seq ; } ;
 	std::vector<ParamSnap> paramUndo_, paramRedo_ ;
 	int undoSeq_ ;
+	// trk2als: Select + ↑ ↓ en la primera pantalla: sonidos parecidos (mismo
+	// tipo; primero su etiqueta). Una racha de saltos es un paso de deshacer
+	struct SoundSnap { I_Instrument *instr ; InstrumentPresets::Snapshot s ; std::string name ; int seq ; } ;
+	std::vector<SoundSnap> soundUndo_, soundRedo_ ;
+	int browseSeq_ ;            // el paso de la racha (si nada más se deshizo en medio)
+	std::string browseName_ ;   // por dónde va
+	std::string browseMsg_ ;    // el aviso al entrar ("bass · Bajo gordo · 3 de 12")
+	bool firstScreen() ;
+	void browseSimilar(int dir) ;
+	bool soundUndoStep(bool redo) ;
 	bool gesturePending_ ;
 	ParamSnap gestureSnap_ ;
 	bool stickGesture_ ;
