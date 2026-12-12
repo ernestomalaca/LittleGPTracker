@@ -1100,7 +1100,7 @@ void InstrumentView::fillSampleParameters() {
 				// del loop, o los fades de las rebanadas)
 				if (mode!=SM_SYNTH) {   // (el sinte no tiene sample que estirar ni marcas)
 				v=instrument->FindVariable(SIP_S_WARP) ;
-				ADD(new UIIntVarField(GAT(0),*v,"WARP: %s",0,2,1,1)) ;
+				ADD(new UIIntVarField(GAT(0),*v,"WARP: %s",0,3,1,1)) ;
 				v=instrument->FindVariable(SIP_S_SNAP) ;
 				ADD(new UIIntVarField(GAT(1),*v,"SNAP: %s",0,1,1,1)) ;
 				}

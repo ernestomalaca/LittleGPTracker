@@ -240,6 +240,12 @@ void PlayerMixer::StartStreaming(const Path &path) {
 	Unlock() ;
 } ;
 
+void PlayerMixer::StartStreamingBeats(WavFile *loaded, std::vector<int> &slices, double speed, double delaySecs, double startFrac) {
+	Lock() ;
+	fileStreamer_.StartBeats(loaded,slices,speed,delaySecs,startFrac) ;
+	Unlock() ;
+}
+
 void PlayerMixer::StartStreaming(const Path &path, double speed, double delaySecs, double startFrac, bool loop) {
 	Lock() ;
 	fileStreamer_.Start(path,speed,delaySecs,startFrac,loop) ;

@@ -58,6 +58,7 @@ public:
 	
 	void StartStreaming(const Path &) ;
 	void StartStreaming(const Path &, double speed, double delaySecs, double startFrac, bool loop) ;
+	void StartStreamingBeats(WavFile *loaded, std::vector<int> &slices, double speed, double delaySecs, double startFrac) ;   // trk2als
 	void StopStreaming()  ;
 	int GetStreamPosition() { return fileStreamer_.GetPosition() ; } // trk2als
 	void SetStreamEnd(int frame) { fileStreamer_.SetEnd(frame) ; }

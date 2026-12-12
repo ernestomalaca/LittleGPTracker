@@ -184,7 +184,7 @@ enum SimplerSliceBy { SSB_REGION=0, SSB_MANUAL=1 } ;
 #define SI_VOICE_COUNT (SONG_CHANNEL_COUNT*(2+SI_CHORD_VOICES))
 enum SimplerMode { SM_CLASSIC = 0, SM_ONESHOT, SM_SLICE, SM_SYNTH };   // SM_SYNTH: no lee el sample, suena el sinte
 // trk2als: warp del Sampler (como en Simpler): sin warp, re-pitch o complex
-enum SimplerWarp { SW_OFF = 0, SW_REPITCH, SW_COMPLEX };
+enum SimplerWarp { SW_OFF = 0, SW_REPITCH, SW_COMPLEX, SW_BEATS };
 
 #define FB_BUFFER_LENGTH 3500 // (in samples)
 
@@ -433,7 +433,11 @@ private:
 	   void synthMods(renderParams *rp,int size) ;   // trk2als: MOD: lo que mueven las fuentes en este bloque
    public:
 	   // trk2als: MOD, para la pantalla: nombres y valores
-	   static bool IsDrumLoop(const char *path) ;   // trk2als: va en re-pitch
+	   static bool IsDrumLoop(const char *path) ;
+	   static void FindBeatSlices(const short *d,int cc,int lo,int le,std::vector<int> &out) ;   // trk2als: warp beats
+	   // los golpes 'sl' a su velocidad r, cada uno donde lo pone la rejilla p (avanza 'speed')
+	   static void BeatsRender(const short *d,int cc,int ch,const std::vector<int> &sl,int lo,int ls,int le,
+	                           bool loop,double speed,double r,double &p,short *out,int frames,int advance,bool &ended) ;   // trk2als: va en re-pitch
 	   static bool WarpWaiting(int ch) ;   // trk2als: la pista espera su warp complex (callada)
 	   static const char *ModShapeName(int i) ;   // seno, tri, sierra, cuadro, azar
 	   static const char *ModRateName(int i) ;    // 1/32 .. 4 compases

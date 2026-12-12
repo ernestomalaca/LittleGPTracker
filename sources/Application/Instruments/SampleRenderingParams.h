@@ -32,7 +32,8 @@ struct renderParams {
     bool forceSync_ ;   // trk2als: esta voz toca en looper sync porque es una pista de audio
     float syncTickSamples_ ; // trk2als: duración del tick con la que se calculó el looper sync (0 = no aplica)
     bool complexPrimed_ ;    // trk2als: el time-stretch de esta voz ya arrancó
-    double beatPos_ ;        // trk2als: warp beats: dónde va la rejilla (cuadros del sample, con fracción)
+    double beatPos_ ;
+    bool beatEnded_ ;        // trk2als: beats en el Sampler sin loop: llegó al final        // trk2als: warp beats: dónde va la rejilla (cuadros del sample, con fracción)
     int complexPos_ ;        // trk2als: siguiente cuadro del sample que se le da al time-stretch
     double complexAcc_ ;
     int complexFirst_ ;      // trk2als: primer cuadro que se le dio al time-stretch     // trk2als: fracción de cuadro pendiente

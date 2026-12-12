@@ -146,6 +146,7 @@ public:
 	// con fracción) y, si la pista toca un clip MIDI, cuál y en qué paso
 	bool CapturePos(int channel, double &songStep, int &clip, double &clipStep) ;
 	void StartStreaming(const Path &path, double speed, double delaySecs, double startFrac, bool loop) ;
+	void StartStreamingBeats(WavFile *loaded, std::vector<int> &slices, double speed, double delaySecs, double startFrac) ;   // trk2als
 	void StopStreaming() ;
 	int GetStreamPosition() ; // trk2als: cuadro del archivo que suena (-1 = nada)
 	void SetStreamEnd(int frame) ; // trk2als: el preview para en ese cuadro

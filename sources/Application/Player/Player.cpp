@@ -1375,6 +1375,9 @@ void Player::StartStreaming(const Path &path, double speed, double delaySecs,
     mixer_->StartStreaming(path, speed, delaySecs, startFrac, loop);
 }
 void Player::StopStreaming() { mixer_->StopStreaming(); }
+void Player::StartStreamingBeats(WavFile *loaded, std::vector<int> &slices, double speed, double delaySecs, double startFrac) {
+    mixer_->StartStreamingBeats(loaded, slices, speed, delaySecs, startFrac);
+}
 
 void Player::PreviewNote(int channel, I_Instrument *instr, int note) {
     if (isRunning_ || !instr || channel < 0 || channel >= SONG_CHANNEL_COUNT) return;

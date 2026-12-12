@@ -1,3 +1,4 @@
+#include "Application/Instruments/SampleInstrument.h"
 #include "AudioFileStreamer.h"
 #include "Application/Utils/fixed.h"
 #include "System/Console/Trace.h"
@@ -16,6 +17,9 @@ AudioFileStreamer::AudioFileStreamer() {
 	position_=0 ;
 	frac_=0 ;
 	speed_=1.0 ;
+	beats_=false ;
+	beatsNew_=0 ;
+	beatPos_=0 ;
 	startFrac_=0 ;
 	delay_=0 ;
 	loop_=false ;
@@ -25,6 +29,7 @@ AudioFileStreamer::AudioFileStreamer() {
 
 AudioFileStreamer::~AudioFileStreamer() {
 	SAFE_DELETE(wav_) ;
+	SAFE_DELETE(beatsNew_) ;
 } ;
  
 bool AudioFileStreamer::Start(const Path &path) {
@@ -43,10 +48,27 @@ bool AudioFileStreamer::Start(const Path &path, double speed, double delaySecs, 
 	loop_=loop ;
 	end_=-1 ;
 	newPath_=true ;
+	beats_=false ;   // trk2als
 	stopping_=false ;
 	mode_=AFSM_PLAYING ;
 	return true ;
 } ;
+
+void AudioFileStreamer::StartBeats(WavFile *loaded, std::vector<int> &slices, double speed, double delaySecs, double startFrac) {
+	SAFE_DELETE(beatsNew_) ;
+	beatsNew_=loaded ;
+	slicesNew_.swap(slices) ;
+	const char *shift=Config::GetInstance()->GetValue("PRELISTENATTENUATION") ;
+	shift_=(shift)?atoi(shift):1 ;
+	speed_=(speed>0)?speed:1.0 ;
+	startFrac_=(startFrac>=0 && startFrac<1)?startFrac:0.0 ;
+	delay_=long(delaySecs*Audio::GetInstance()->GetSampleRate()) ;
+	loop_=true ;
+	end_=-1 ;
+	newPath_=false ;
+	stopping_=false ;
+	mode_=AFSM_PLAYING ;
+}
 
 void AudioFileStreamer::Stop() {
 	// trk2als: no se corta de golpe: baja unos ms y luego para (en Render)
@@ -63,6 +85,54 @@ bool AudioFileStreamer::Render(fixed *buffer,int samplecount) {
 		SAFE_DELETE(wav_) ;
 		return false ;
 	}
+
+	// trk2als: beats: entra el archivo ya leído (lo de antes se suelta)
+	if (beatsNew_) {
+		SAFE_DELETE(wav_) ;
+		wav_=beatsNew_ ;
+		beatsNew_=0 ;
+		slices_.swap(slicesNew_) ;
+		beats_=true ;
+		gain_=0 ;
+		beatPos_=startFrac_*wav_->GetSize(-1) ;
+	}
+	if (beats_ && wav_ && !newPath_) {
+		long size=wav_->GetSize(-1) ;
+		int fileRate=wav_->GetSampleRate(-1) ;
+		int outRate=Audio::GetInstance()->GetSampleRate() ;
+		double r=(fileRate>0 && outRate>0)?double(fileRate)/double(outRate):1.0 ;
+		memset(buffer,0,2*samplecount*sizeof(fixed)) ;
+		int skip=0 ;
+		if (delay_>0 && !stopping_) {
+			skip=(delay_>samplecount)?samplecount:int(delay_) ;
+			delay_-=skip ;
+			if (skip==samplecount) return true ;
+		}
+		int frames=samplecount-skip ;
+		if ((int)beatBuf_.size()<frames*2) beatBuf_.resize(frames*2) ;
+		bool ended=false ;
+		int cc=wav_->GetChannelCount(-1) ;
+		SampleInstrument::BeatsRender((const short *)wav_->GetSampleBuffer(-1),cc,2,slices_,0,0,int(size),
+		                              true,r*speed_,r,beatPos_,&beatBuf_[0],frames,frames,ended) ;
+		fixed *dst=buffer+2*skip ;
+		for (int i=0;i<frames;i++) {
+			int l=beatBuf_[2*i]>>(1+shift_), rr=beatBuf_[2*i+1]>>(1+shift_) ;
+			if (stopping_) { if (gain_>0) gain_-- ; }
+			else if (gain_<STREAM_FADE) { gain_+=4 ; if (gain_>STREAM_FADE) gain_=STREAM_FADE ; }
+			if (gain_<STREAM_FADE) { l=l*gain_/STREAM_FADE ; rr=rr*gain_/STREAM_FADE ; }
+			*dst++=i2fp(l) ;
+			*dst++=i2fp(rr) ;
+		}
+		position_=int(beatPos_) ;
+		if (stopping_ && gain_==0) {
+			SAFE_DELETE(wav_) ;
+			beats_=false ;
+			stopping_=false ;
+			mode_=AFSM_STOPPED ;
+		}
+		return true ;
+	}
+	if (beats_ && newPath_) beats_=false ;   // (otra prueba: la de antes baja como siempre)
 
 	// Do we need to get a new file ?
 	// trk2als: si lo de antes suena, primero baja (este bloque) y luego cambia

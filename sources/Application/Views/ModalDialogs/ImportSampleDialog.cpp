@@ -8,6 +8,7 @@
 #include "Application/Views/ModalDialogs/MessageBox.h"
 #include "Application/Instruments/WavFile.h"
 #include "Application/Player/Player.h"
+#include "Application/Mixer/MixerService.h"
 #include <math.h>
 #include <stdio.h>
 #include <string>
@@ -212,6 +213,25 @@ void SampleFilePreview(Path element, ViewData *viewData_, int toInstr_, bool aud
 				return ;
 			}
 			cplxJob_=0 ;
+			// trk2als: la batería se escucha en beats (como entra al clip): el
+			// archivo se lee entero aquí, con el audio libre, y se buscan sus golpes
+			if (SampleInstrument::IsDrumLoop(element.GetPath().c_str())) {
+				int held=MixerService::GetInstance()->ReleaseAll() ;
+				WavFile *w=WavFile::Open(element.GetPath().c_str()) ;
+				long n=w?w->GetSize(-1):0 ;
+				bool ok=w && n>0 && w->GetChannelCount(-1)<=2 && w->GetBuffer(0,n) ;
+				std::vector<int> sl ;
+				if (ok) SampleInstrument::FindBeatSlices((const short *)w->GetSampleBuffer(-1),w->GetChannelCount(-1),0,int(n),sl) ;
+				MixerService::GetInstance()->Reacquire(held) ;
+				if (ok) {
+					double delay=0,startFrac=0 ;
+					long next=player->NextBeat(delay) ;
+					if (next>=0) startFrac=double(next%(4*bars))/(4.0*bars) ;
+					player->StartStreamingBeats(w,sl,speed,delay,startFrac) ;
+					return ;
+				}
+				delete w ;
+			}
 			double delay=0,startFrac=0 ;
 			long next=player->NextBeat(delay) ;                                // siguiente tiempo de la canción
 			if (next>=0) startFrac=double(next%(4*bars))/(4.0*bars) ;         // ese tiempo dentro del loop
