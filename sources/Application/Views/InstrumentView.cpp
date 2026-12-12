@@ -4248,8 +4248,8 @@ void InstrumentView::browseSimilar(int dir) {
 		}
 	}
 	int t=(pos<0)?(dir>0?0:n-1):((pos+dir)%n+n)%n ;
-	if (all[t]==cur) { std::string m=std::string("no hay otro ")+InstrumentPresets::TagName(tag) ; View::SetNotification(m.c_str()) ; return ; }
-	if (!racha) {   // lo de antes de buscar: un paso de deshacer
+	bool same=(all[t]==cur) ;   // (el único de su etiqueta: se dice cuál es y ya)
+	if (!racha && !same) {   // lo de antes de buscar: un paso de deshacer
 		SoundSnap s ;
 		s.instr=current_ ;
 		InstrumentPresets::Capture(si,s.s) ;
@@ -4271,6 +4271,7 @@ void InstrumentView::browseSimilar(int dir) {
 	browseMsg_=msg ;
 	// trk2als: no se carga en cada salto (se trababa el audio): se lanza cuando
 	// se deja de buscar un momento; entra con el lanzador (en el 1 si suena)
+	if (same) { View::SetNotification(msg) ; isDirty_=true ; return ; }
 	std::string wait=std::string(msg)+" ..." ;
 	View::SetNotification(wait.c_str()) ;
 	browsePending_=all[t] ;
