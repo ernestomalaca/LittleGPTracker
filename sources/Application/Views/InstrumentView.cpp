@@ -544,7 +544,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; browseSeq_=-1 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
+	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -862,7 +862,7 @@ void InstrumentView::fillSampleParameters() {
 			else pageName_[pageCount_++]="SAMPLER" ;
 			pageName_[pageCount_++]="FILTRO" ;
 			if (!sfMode_ && mode==SM_SYNTH) pageName_[pageCount_++]="MOD" ;   // trk2als: el sinte: sus modulaciones
-			if (!sfMode_ && mode==SM_SYNTH) pageName_[pageCount_++]="PALANCAS" ;   // trk2als: lo que mueven las palancas
+			if (!sfMode_) pageName_[pageCount_++]="PALANCAS" ;   // trk2als: lo que mueven las palancas (sinte y Sampler)
 			if (sfMode_) pageName_[pageCount_++]="SAMPLER" ;
 			else pageName_[pageCount_++]="MÁS" ;
 			int &pg=page_[1] ;
@@ -960,7 +960,7 @@ void InstrumentView::fillSampleParameters() {
 				ADD(new UIListField(GAT(2),*v,"DESTINO: %d",1,MD_COUNT-1)) ;
 				v=instrument->FindVariable(SIP_M_DAMT(k,dk)) ;   // la celda del destino que se ve
 				ADD(new UIIntVarField(GAT(3),*v,"CANTIDAD: %d",-100,100,1,10)) ;
-			} else if (!strcmp(pn,"PALANCAS") && !sfMode_ && mode==SM_SYNTH) {
+			} else if (!strcmp(pn,"PALANCAS") && !sfMode_) {
 				// trk2als: el renglón elegido: EJE · DESDE · HASTA · INVIERTE
 				if (palLoad(instrument)) {
 					const SampleInstrument::StickMap *mp ;
@@ -2977,7 +2977,7 @@ void InstrumentView::drawWaveformBody() {
 		drawSynthOut(si,X,Y,W,H) ;
 		return ;
 	}
-	if (isSynth() && gridMode_ && !strcmp(pageName_[page_[1]],"PALANCAS")) {   // trk2als: PALANCAS
+	if (palancasHere() && gridMode_ && !strcmp(pageName_[page_[1]],"PALANCAS")) {   // trk2als: PALANCAS
 		drawStickList(si,X,Y,W,H) ;
 		return ;
 	}
@@ -2998,7 +2998,11 @@ void InstrumentView::drawWaveformBody() {
 		drawFilterCurve(si,X,Y,W,H,fg) ;
 		return ;
 	}
-	if (index<0) return ;
+	if (index<0) {   // (un Sampler sin sample: los pads sí)
+		if (simplerView_ && gridMode_ && oneRow() && palancasHere() && !strcmp(pageName_[page_[1]],"SAMPLER") && !envEdit_ && !filtEdit_)
+			drawPads(si,X,W,Y+104,156,Y+100) ;
+		return ;
+	}
 	SoundSource *src=SamplePool::GetInstance()->GetSource(index) ;
 	if (!src) return ;
 	int size=src->GetSize(-1) ;
@@ -3053,6 +3057,12 @@ void InstrumentView::drawWaveformBody() {
 	}
 
 	if (simplerView_) {
+		// trk2als: en SAMPLER, la onda arriba (bajita) y los pads de las palancas abajo
+		if (gridMode_ && oneRow() && palancasHere() && !strcmp(pageName_[page_[1]],"SAMPLER") && !envEdit_ && !filtEdit_) {
+			drawSimplerWave(si,X,Y,W,86,size) ;
+			drawPads(si,X,W,Y+104,156,Y+100) ;
+			return ;
+		}
 		drawSimplerWave(si,X,Y,W,H,size) ;
 		return ;
 	}
@@ -3533,6 +3543,12 @@ bool InstrumentView::Tick() {
 void InstrumentView::AnimationUpdate() {
 	// la nota de la escucha de la envolvente: se suelta al segundo
 	if (envOffAt_ && System::GetInstance()->GetClock()>=envOffAt_) envNoteOff() ;
+	// trk2als: Select + ↑ ↓: el sonido elegido se lanza cuando ya no se busca
+	if (!browsePending_.empty() && System::GetInstance()->GetClock()-browseAt_>=600) {
+		SoundLauncher *l=SoundLauncher::Current() ;
+		if (l) { l->Open(browseFor_,this) ; l->Launch(browsePending_) ; }
+		browsePending_.clear() ;
+	}
 	if (!current_ || current_->GetType()!=IT_SAMPLE || HasModal()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	// trk2als: mapeando: la palanca que se mueva (la que más) y hacia dónde
@@ -4254,8 +4270,13 @@ void InstrumentView::browseSimilar(int dir) {
 	else snprintf(msg,sizeof(msg),"%s · %s",InstrumentPresets::TagName(tg<0?InstrumentPresets::TAG_OTHER:tg),
 	              SoundLauncher::DisplayName(all[t]).c_str()) ;
 	browseMsg_=msg ;
-	View::SetNotification(msg) ;
-	l->Launch(all[t]) ;
+	// trk2als: no se carga en cada salto (se trababa el audio): se lanza cuando
+	// se deja de buscar un momento; entra con el lanzador (en el 1 si suena)
+	std::string wait=std::string(msg)+" ..." ;
+	View::SetNotification(wait.c_str()) ;
+	browsePending_=all[t] ;
+	browseAt_=System::GetInstance()->GetClock() ;
+	browseFor_=viewData_->currentInstrument_ ;
 	isDirty_=true ;
 }
 
@@ -4266,6 +4287,7 @@ bool InstrumentView::soundUndoStep(bool redo) {
 	if (from.empty() || !current_ || current_->GetType()!=IT_SAMPLE) return false ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	SoundLauncher *l=SoundLauncher::Current() ;
+	browsePending_.clear() ;   // deshacer cancela el que iba a entrar
 	SoundSnap s=from.back() ;
 	from.pop_back() ;
 	SoundSnap now ;
@@ -4490,7 +4512,7 @@ void InstrumentView::toggleDraw(bool porFila) {
 		outEdit_=true ;
 		return ;
 	}
-	if (!strcmp(pageName_[page_[1]],"PALANCAS") && isSynth()) {   // el sinte: sus palancas
+	if (!strcmp(pageName_[page_[1]],"PALANCAS") && palancasHere()) {   // el sinte: sus palancas
 		palEdit_=true ;
 		if (!palBox_) palBox_=PAL_HI ;
 		return ;
@@ -4536,7 +4558,7 @@ int InstrumentView::drawColumn(int *pg,int *kd,int &cur) {
 		} else if (!strcmp(pn,"MOD") && isSynth()) {   // el sinte: sus modulaciones
 			if (here && modEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=5 ;
-		} else if (!strcmp(pn,"PALANCAS") && isSynth()) {   // el sinte: lo que mueven las palancas
+		} else if (!strcmp(pn,"PALANCAS") && palancasHere()) {   // el sinte: lo que mueven las palancas
 			if (here && palEdit_) cur=n ;
 			pg[n]=i ; kd[n++]=6 ;
 		} else if (!strcmp(pn,"MÁS") && isSynth()) {   // el sinte: cómo sale (al final)
@@ -5257,6 +5279,15 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	}
 	DrawText(X+W-8-16*3,Y+H-28,"L R",Mix(bg,fg,g_chanchoHost?16:50),1) ;
 	if (!pads) return ;
+	drawPads(si,X,W,Y+84,160,eng==16?Y+64:Y+42) ;   // (el nombre de lado no tapa el del motor ni el patch del dx)
+}
+
+bool InstrumentView::palancasHere() {
+	return current_ && current_->GetType()==IT_SAMPLE && !kitMode_ && !sfMode_ ;
+}
+
+// trk2als: los dos pads de las palancas (en SINTE y en SAMPLER)
+void InstrumentView::drawPads(SampleInstrument *si,int X,int W,int PY,int S,int topLim) {
 	// trk2als: las palancas: cada eje con lo que tiene mapeado (el primero; si
 	// hay más, "+n"). El punto va dentro del recorrido de ese mapeo y se mueve
 	// con lo que suena (en "regresan", con la palanca; en "se quedan", la caja)
@@ -5293,8 +5324,6 @@ void InstrumentView::drawSynth(SampleInstrument *si,int X,int Y,int W,int H,bool
 	}
 	float raw[4] ;
 	for (int k=0;k<4;k++) raw[k]=mine?chanchoStick[k]:0.0f ;
-	const int S=160, PY=Y+84 ;
-	int topLim=eng==16?Y+64:Y+42 ;   // (el nombre de lado no tapa el del motor ni el patch del dx)
 	drawStickPad(X+W/4-S/2,PY,S,nmTxt[1].c_str(),valTxt[1].c_str(),frac[1],nmTxt[0].c_str(),valTxt[0].c_str(),frac[0],raw[0]!=0 || raw[1]!=0,topLim) ;
 	drawStickPad(X+3*W/4-S/2,PY,S,nmTxt[3].c_str(),valTxt[3].c_str(),frac[3],nmTxt[2].c_str(),valTxt[2].c_str(),frac[2],raw[2]!=0 || raw[3]!=0,topLim) ;
 }
@@ -5330,6 +5359,7 @@ std::string InstrumentView::StickNameOf(SampleInstrument *si,FourCC id) {
 		{SIP_S_FATK,"F ATTACK"},{SIP_S_FDEC,"F DECAY"},{SIP_S_FSUS,"F SUSTAIN"},{SIP_S_FREL,"F RELEASE"},
 		{SIP_S_SCOLOR,"COLOR"},{SIP_S_SDET,"DESAFINA"},{SIP_S_VOL,"VOLUMEN"},{SIP_S_PAN,"PAN"},
 		{SIP_S_GLIDE,"GLIDE"},{SIP_S_TRANSP,"TRANSP"},
+		{SIP_S_START,"INICIO"},{SIP_S_END,"FIN"},{SIP_S_DETUNE,"DETUNE"},   // trk2als: el Sampler
 		{SIP_S_ADEC,"DECAY"},{SIP_S_AACC,"ACENTO"},{SIP_S_ASLD,"SLIDE"},{SIP_S_AWAV,"ONDA"}   // trk2als: el acid
 	} ;
 	for (size_t i=0;i<sizeof(names)/sizeof(names[0]);i++) if (names[i].id==id) return names[i].n ;
@@ -5351,6 +5381,9 @@ std::string InstrumentView::stickParamValue(SampleInstrument *si,FourCC id,int v
 	else if (id==(FourCC)SIP_S_ATK || id==(FourCC)SIP_S_DEC || id==(FourCC)SIP_S_REL || id==(FourCC)SIP_S_FATK ||
 	         id==(FourCC)SIP_S_FDEC || id==(FourCC)SIP_S_FREL || id==(FourCC)SIP_S_GLIDE) snprintf(b,sizeof(b),"%dms",v) ;
 	else if (id==(FourCC)SIP_S_SUS || id==(FourCC)SIP_S_FSUS || id==(FourCC)SIP_S_VOL) snprintf(b,sizeof(b),"%ddB",v) ;
+	else if (id==(FourCC)SIP_S_START || id==(FourCC)SIP_S_END) snprintf(b,sizeof(b),"%d%%",v) ;
+	else if (id==(FourCC)SIP_S_TRANSP) snprintf(b,sizeof(b),"%+dst",v) ;
+	else if (id==(FourCC)SIP_S_DETUNE) snprintf(b,sizeof(b),"%+dct",v) ;
 	else snprintf(b,sizeof(b),"%d",v) ;
 	return b ;
 }
@@ -5552,7 +5585,7 @@ int InstrumentView::HostPalBox(FourCC id) {
 }
 
 void InstrumentView::HostPalSelect(int i) {
-	if (!isSynth()) return ;
+	if (!palancasHere()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	si->StickSync() ;
 	const SampleInstrument::StickMap *mp ;
@@ -5566,7 +5599,7 @@ void InstrumentView::HostPalSelect(int i) {
 int InstrumentView::HostPalAxis(int i) {
 	if (i<0) i=palRow_ ;   // (-1: el elegido)
 	HostPalSelect(i) ;
-	if (!isSynth() || palRow_!=i) return -1 ;
+	if (!palancasHere() || palRow_!=i) return -1 ;
 	int was=palVar_[0]->GetInt()&3, want=(was+1)&3 ;
 	palVar_[0]->SetInt(want,false) ;
 	PalWrite() ;   // (si ya mueve 3, se queda en el suyo)
@@ -5575,7 +5608,7 @@ int InstrumentView::HostPalAxis(int i) {
 }
 
 void InstrumentView::HostPalEdge(bool hi) {
-	if (!isSynth() || palRow_<0) return ;
+	if (!palancasHere() || palRow_<0) return ;
 	int lo=0, mx=0 ;
 	if (!HostRange(hi?(FourCC)PAL_HI:(FourCC)PAL_LO,lo,mx)) return ;
 	palVar_[hi?2:1]->SetInt(hi?mx:lo,false) ;
@@ -5584,14 +5617,14 @@ void InstrumentView::HostPalEdge(bool hi) {
 }
 
 void InstrumentView::HostPalInvert() {
-	if (!isSynth() || palRow_<0) return ;
+	if (!palancasHere() || palRow_<0) return ;
 	palVar_[3]->SetInt(palVar_[3]->GetInt()?0:1,false) ;
 	PalWrite() ;
 	onInstrumentChange() ;
 }
 
 void InstrumentView::HostPalRemove(int i) {
-	if (!isSynth()) return ;
+	if (!palancasHere()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	si->StickSync() ;
 	const SampleInstrument::StickMap *mp ;
@@ -5644,7 +5677,7 @@ void InstrumentView::PalWrite() {
 // en su dibujo: L / R el renglón; ← → hasta; A + ← → desde; A + ↑ ↓ el eje;
 // X + ← → invierte; B + A quita el mapeo
 bool InstrumentView::processPalEdit(unsigned short mask,bool pressed) {
-	if (!isSynth() || !gridMode_) { palEdit_=false ; return false ; }
+	if (!palancasHere() || !gridMode_) { palEdit_=false ; return false ; }
 	const unsigned short arrows=EPBM_UP|EPBM_DOWN|EPBM_LEFT|EPBM_RIGHT ;
 	if ((mask&(EPBM_SELECT|EPBM_R)) && (mask&arrows) && !(mask&EPBM_B)) { palEdit_=false ; return false ; }
 	if (mask&EPBM_SELECT) return false ;

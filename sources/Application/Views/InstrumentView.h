@@ -196,6 +196,8 @@ private:
 	bool synthEdit_ ;
 	FourCC synthBox_ ;    // la macro que se movió al último (su caja se marca)
 	bool isSynth() ;
+	bool palancasHere() ;   // trk2als: lleva palancas (sinte o Sampler; no kit ni multicapa)
+	void drawPads(SampleInstrument *si,int X,int W,int PY,int S,int topLim) ;
 	bool processSynthEdit(unsigned short mask,bool pressed) ;
 	bool outEdit_ ;
 public:
@@ -440,6 +442,9 @@ private:
 	int browseSeq_ ;            // el paso de la racha (si nada más se deshizo en medio)
 	std::string browseName_ ;   // por dónde va
 	std::string browseMsg_ ;    // el aviso al entrar ("bass · Bajo gordo · 3 de 12")
+	std::string browsePending_ ;   // el que se va a lanzar cuando se deje de buscar
+	unsigned long browseAt_ ;      // cuándo fue el último salto
+	int browseFor_ ;               // a qué instrumento
 	bool firstScreen() ;
 	void browseSimilar(int dir) ;
 	bool soundUndoStep(bool redo) ;

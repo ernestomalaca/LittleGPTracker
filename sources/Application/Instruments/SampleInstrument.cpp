@@ -2264,6 +2264,15 @@ static void stickFactory(SampleInstrument *si,std::vector<SampleInstrument::Stic
 	SampleInstrument::StickMap m ;
 	m.inv=false ;
 	m.min=0 ; m.max=100 ;
+	if (!si->IsSynthMode()) {
+		// trk2als: el Sampler: izq ↔ el inicio (escarbar el sample), izq ↕ el
+		// tono, der ↔ el corte, der ↕ el envío 1
+		m.axis=0 ; m.id=SIP_S_START ; m.lo=-100 ; m.hi=100 ; m.min=0 ; m.max=99 ; v.push_back(m) ;
+		m.axis=1 ; m.id=SIP_S_TRANSP ; m.lo=-12 ; m.hi=12 ; m.min=-48 ; m.max=48 ; v.push_back(m) ;
+		m.axis=2 ; m.id=SIP_S_FHZ ; m.lo=-120 ; m.hi=120 ; m.min=30 ; m.max=22000 ; v.push_back(m) ;
+		m.axis=3 ; m.id=SIP_P_SEND0 ; m.lo=-100 ; m.hi=70 ; m.min=0 ; m.max=100 ; v.push_back(m) ;
+		return ;
+	}
 	if (si->IsSynthMode()) {   // (todo el recorrido: de la caja a los topes)
 		m.axis=0 ; m.id=SIP_S_SHARM ; m.lo=-100 ; m.hi=100 ; v.push_back(m) ;
 		m.axis=1 ; m.id=SIP_S_STIMB ; v.push_back(m) ;
