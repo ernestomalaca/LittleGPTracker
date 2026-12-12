@@ -546,6 +546,13 @@ void worker(int idx) {
 	}
 }
 
+// trk2als: un clip espera algo que se está preparando para la tarjeta (lo
+// apartó la prueba del navegador): eso ya no es especulativo
+bool clipWaitsOnDisk() {
+	std::lock_guard<std::mutex> lk(mtx) ;
+	return !diskWaiting.empty() ;
+}
+
 // hay algo que la música está esperando (un clip por entrar, un tempo nuevo)
 bool urgentWork() {
 	std::lock_guard<std::mutex> lk(mtx) ;
@@ -867,7 +874,10 @@ void pvJob(int gen,std::string in,std::string out,double ratio,float transpose,i
 		// trk2als: la música primero: la prueba espera mientras un clip espera
 		// lo suyo, y lo de dejarlo preparado, también si la consola está tibia
 		for (;;) {
-			bool wait=urgentWork() || (sounded && heatLevel()>=1) ;
+			// (con calor, la segunda vuelta espera... salvo que un clip la esté
+			// esperando: antes se quedaban los dos esperando mientras la
+			// consola siguiera tibia, y el clip no sonaba)
+			bool wait=urgentWork() || (sounded && heatLevel()>=1 && !clipWaitsOnDisk()) ;
 			if (!wait) break ;
 			if (!sounded && pvGen.load()!=gen) return false ;
 			if (!paused && dbg) fprintf(stderr,"[WARP] %ld preparar en el navegador: en pausa\n",warpMs()) ;
