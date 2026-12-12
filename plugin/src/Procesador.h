@@ -64,6 +64,13 @@ public:
 	bool PadFijo(int pad) const { return pad >= 0 && pad < 2 && fijo_[pad] ; }
 	void FijarPad(int pad, bool on) { if (pad >= 0 && pad < 2) fijo_[pad] = on ; }
 	void ElegirMod(int k, int src, int dest) ;
+	// PALANCAS (en el dibujo k): elegir un renglón, su eje al siguiente (-1: ya
+	// mueve 3), el desde / hasta al extremo, invertir, quitar
+	void PalElegir(int k, int i) ;
+	int PalEje(int k, int i) ;
+	void PalExtremo(int k, bool hi) ;
+	void PalInvertir(int k) ;
+	void PalQuitar(int k, int i) ;
 	std::vector<std::string> Temas() ;   // los de Documentos/Chancho/temas
 	std::string TemaActual() ;
 	void CambiarTema(const std::string &n) ;   // en MOD: la fuente (y destino) de las cajas de abajo   // una variable del sinte, directo (las envolventes)

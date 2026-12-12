@@ -34,6 +34,16 @@ public:
 	// el FILTRO: dónde corta (el punto que arrastra el mouse) y su escala
 	struct HostFilt { int X,Y,W,H,cx,cy ; } ;
 	static std::vector<HostFilt> *hostFilts_ ;
+	// PALANCAS: dónde quedó cada renglón (i: cuál mapeo), su circulito (ax: su
+	// centro) y sus dos valores (desde: lo, lw; hasta: hi, hw)
+	struct HostPalRow { int x,y,w,h,i,ax,lo,lw,hi,hw ; } ;
+	static std::vector<HostPalRow> *hostPalRows_ ;
+	void HostPalSelect(int i) ;          // el renglón de las cajas de abajo
+	int HostPalAxis(int i) ;             // al siguiente eje (-1: esa palanca ya mueve 3)
+	void HostPalEdge(bool hi) ;          // el desde / hasta del elegido al extremo
+	void HostPalInvert() ;
+	void HostPalRemove(int i) ;
+	static int HostPalBox(FourCC id) ;   // 0 EJE, 1 DESDE, 2 HASTA, 3 INVIERTE (-1: otra)
 	void HostModSelect(int q,int d) ;   // la fuente (y su destino) que editan las cajas de abajo
 	static std::vector<HostBox> *hostBoxes_ ;
 	static std::vector<HostPad> *hostPads_ ;

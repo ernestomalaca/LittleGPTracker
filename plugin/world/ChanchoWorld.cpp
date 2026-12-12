@@ -266,6 +266,7 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 	out.pads.assign((size_t)n, std::vector<Pad>()) ;
 	out.envs.assign((size_t)n, std::vector<Env>()) ;
 	out.filts.assign((size_t)n, std::vector<Filt>()) ;
+	out.pal.assign((size_t)n, std::vector<PalRow>()) ;
 	out.modGeom.assign((size_t)n, Panels::ModGeom()) ;
 	out.kind.assign(kd, kd + n) ;
 	SDL_Surface *sf = ChanchoScreen::Surface() ;
@@ -291,6 +292,8 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 		std::vector<InstrumentView::HostEnv> he ;
 		std::vector<InstrumentView::HostMod> hm ;
 		std::vector<InstrumentView::HostFilt> hf ;
+		std::vector<InstrumentView::HostPalRow> hr ;
+		InstrumentView::hostPalRows_ = &hr ;
 		InstrumentView::hostMods_ = &hm ;
 		InstrumentView::hostFilts_ = &hf ;
 		InstrumentView::hostBoxes_ = &hb ;
@@ -302,6 +305,19 @@ void ChanchoWorld::Capture(int track, Panels &out) {
 		InstrumentView::hostEnvs_ = 0 ;
 		InstrumentView::hostMods_ = 0 ;
 		InstrumentView::hostFilts_ = 0 ;
+		InstrumentView::hostPalRows_ = 0 ;
+		if (!hr.empty() && si) {
+			si->StickSync() ;
+			const SampleInstrument::StickMap *mp ;
+			int nm = si->StickMaps(mp) ;
+			for (auto &q : hr) {
+				PalRow o ;
+				o.x = q.x ; o.y = q.y - TOP ; o.w = q.w ; o.h = q.h ; o.i = q.i ;
+				o.ax = q.ax ; o.lo = q.lo ; o.lw = q.lw ; o.hi = q.hi ; o.hw = q.hw ;
+				if (q.i >= 0 && q.i < nm) o.name = InstrumentView::StickNameOf(si, mp[q.i].id) ;
+				out.pal[(size_t)k].push_back(o) ;
+			}
+		}
 		for (auto &q : hf) {
 			Filt o ;
 			o.X = q.X ; o.Y = q.Y - TOP ; o.W = q.W ; o.H = q.H ; o.cx = q.cx ; o.cy = q.cy - TOP ;
@@ -371,6 +387,32 @@ void ChanchoWorld::Nudge(int track, int k, uint32_t id, int mask, int n) {
 	InstrumentView *v = extraView(w, k) ;
 	if (v->HostNudge((FourCC)id, (unsigned short)mask, n)) refreshGen++ ;
 }
+
+// --- PALANCAS (en el dibujo k: su vista tiene el renglón elegido)
+static InstrumentView *palView(int track, int k) {
+	AppWindow *w = app() ;
+	if (!w || !w->HostShowInstrument(track)) return 0 ;
+	return extraView(w, k) ;
+}
+void ChanchoWorld::PalSelect(int track, int k, int i) {
+	if (InstrumentView *v = palView(track, k)) { v->HostPalSelect(i) ; refreshGen++ ; }
+}
+int ChanchoWorld::PalAxis(int track, int k, int i) {
+	InstrumentView *v = palView(track, k) ;
+	if (!v) return -1 ;
+	refreshGen++ ;
+	return v->HostPalAxis(i) ;
+}
+void ChanchoWorld::PalEdge(int track, int k, bool hi) {
+	if (InstrumentView *v = palView(track, k)) { v->HostPalEdge(hi) ; refreshGen++ ; }
+}
+void ChanchoWorld::PalInvert(int track, int k) {
+	if (InstrumentView *v = palView(track, k)) { v->HostPalInvert() ; refreshGen++ ; }
+}
+void ChanchoWorld::PalRemove(int track, int k, int i) {
+	if (InstrumentView *v = palView(track, k)) { v->HostPalRemove(i) ; refreshGen++ ; }
+}
+int ChanchoWorld::PalBox(uint32_t id) { return InstrumentView::HostPalBox((FourCC)id) ; }
 
 void ChanchoWorld::SetModAmount(int track, int src, int dest, int amt) {
 	SampleInstrument *si = trackSI(track) ;

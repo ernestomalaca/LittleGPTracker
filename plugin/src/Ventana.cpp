@@ -529,6 +529,9 @@ public:
 				}
 			nodo = nodoBajo(k, l) ;
 			if (nodo >= 0) nodoK_ = k ;
+			int pf, pp ;
+			if (palBajo(k, l, pf, pp)) { if (palK_ != k || palFila_ != pf || palParte_ != pp) { palK_ = k ; palFila_ = pf ; palParte_ = pp ; repaint() ; } }
+			else if (palK_ >= 0) { palK_ = -1 ; palFila_ = -1 ; palParte_ = -1 ; repaint() ; }
 			if (filtroBajo(k, l)) { filt = true ; filtK_ = k ; }
 		}
 		if (pad != padHover_ || nodo != nodoHover_ || barra != barraHover_ || filt != filtHover_) {
@@ -544,7 +547,7 @@ public:
 		setMouseCursor(cursorPara(raton_)) ;
 	}
 	void mouseExit(const juce::MouseEvent &) override {
-		if (arr_ == A_NADA) { padHover_ = -1 ; nodoHover_ = -1 ; barraHover_ = -1 ; filtHover_ = false ; botonHover_ = {} ; pista_ = {} ; repaint() ; }
+		if (arr_ == A_NADA) { padHover_ = -1 ; nodoHover_ = -1 ; barraHover_ = -1 ; filtHover_ = false ; botonHover_ = {} ; pista_ = {} ; palK_ = palFila_ = palParte_ = -1 ; repaint() ; }
 	}
 
 	void mouseDown(const juce::MouseEvent &e) override {
@@ -620,9 +623,41 @@ public:
 				return ;
 			}
 		}
+		// PALANCAS: un renglón (elegirlo), su circulito (el eje), su desde / hasta
+		// (arrastrarlos, como sus cajas) o su × (quitarlo; ↶ lo regresa)
+		{
+			int pf, pp ;
+			if (palBajo(k, l, pf, pp)) {
+				const auto &r = vista_.pal[(size_t)k][(size_t)pf] ;
+				juce::String nm = juce::String::fromUTF8(r.name.c_str()) ;
+				if (pp == P_QUITA) {
+					if (juce::Time::getMillisecondCounter() - quitadoEn_ < 500) return ;   // (el segundo clic de un doble clic: no otro)
+					quitadoEn_ = juce::Time::getMillisecondCounter() ;
+					proc_.PalQuitar(k, r.i) ;
+					avisar(nm, juce::String::fromUTF8("ya no lo mueve la palanca · ↶ lo regresa")) ;
+					palK_ = palFila_ = palParte_ = -1 ;
+					repaint() ;
+					return ;
+				}
+				if (pp == P_EJE) { ejePal(k, r.i, nm) ; return ; }
+				proc_.PalElegir(k, r.i) ;
+				uint32_t id = pp == P_DESDE ? cajaPal(k, 1) : pp == P_HASTA ? cajaPal(k, 2) : 0 ;
+				if (id) {
+					curK_ = k ; curId_ = id ;
+					arr_ = A_VALOR ;
+					avisar(nm, pp == P_DESDE ? "desde" : "hasta") ;
+					startTimerHz(30) ;
+				} else avisar(nm, "sus cajas abajo") ;
+				repaint() ;
+				return ;
+			}
+		}
 		// una caja: el cursor ahí, y arrastrar cambia su valor
 		for (auto &bx : vista_.boxes[(size_t)k])
 			if (bx.id && usable(k) && juce::Rectangle<float>((float)bx.x, (float)bx.y, (float)bx.w, (float)bx.h).contains(l)) {
+				int pb = ChanchoWorld::PalBox(bx.id) ;   // (PALANCAS: EJE e INVIERTE, con un clic)
+				if (pb == 0) { curK_ = k ; curId_ = bx.id ; ejePal(k, -1, "") ; repaint() ; return ; }
+				if (pb == 3) { curK_ = k ; curId_ = bx.id ; proc_.PalInvertir(k) ; avisar("INVIERTE", "") ; repaint() ; return ; }
 				curK_ = k ; curId_ = bx.id ;
 				arr_ = A_VALOR ;
 				avisar(juce::String::fromUTF8(bx.name.c_str()), "") ;
@@ -795,6 +830,29 @@ public:
 		}
 		for (auto &h : puntas_)
 			if (h.k == k && h.r.expanded(4).contains(e.getPosition().toFloat())) { fijarMonto(h.q, h.d, 0, false) ; return ; }
+		// PALANCAS: el desde / hasta (en el renglón o en su caja) al extremo
+		{
+			int pf, pp ;
+			if (palBajo(k, l, pf, pp) && (pp == P_DESDE || pp == P_HASTA)) {
+				const auto &r = vista_.pal[(size_t)k][(size_t)pf] ;
+				proc_.PalElegir(k, r.i) ;
+				proc_.PalExtremo(k, pp == P_HASTA) ;
+				avisar(juce::String::fromUTF8(r.name.c_str()), pp == P_HASTA ? "hasta: el máximo" : juce::String::fromUTF8("desde: el mínimo")) ;
+				return ;
+			}
+			for (auto &bx : vista_.boxes[(size_t)k]) {
+				int pb = bx.id ? ChanchoWorld::PalBox(bx.id) : -1 ;
+				if ((pb == 1 || pb == 2) && juce::Rectangle<float>((float)bx.x, (float)bx.y, (float)bx.w, (float)bx.h).contains(l)) {
+					proc_.PalExtremo(k, pb == 2) ;
+					avisar(pb == 2 ? "HASTA" : "DESDE", pb == 2 ? juce::String::fromUTF8("el máximo") : juce::String::fromUTF8("el mínimo")) ;
+					return ;
+				}
+				if (pb == 0 || pb == 3) {
+					if (juce::Rectangle<float>((float)bx.x, (float)bx.y, (float)bx.w, (float)bx.h).contains(l)) return ;   // (ya cambió con el clic)
+				}
+			}
+			if (palBajo(k, l, pf, pp)) return ;   // (el circulito, la ×: ya lo hizo el clic)
+		}
 		// una caja: a su valor por defecto
 		if (usable(k))
 			for (auto &bx : vista_.boxes[(size_t)k])
@@ -815,6 +873,21 @@ public:
 		}
 		int k ; juce::Point<float> l ;
 		if (!enCelda(e.getPosition(), k, l) || esMod(k) || !usable(k)) return ;
+		{   // PALANCAS: la rueda en el desde / hasta de un renglón
+			int pf, pp ;
+			if (palBajo(k, l, pf, pp) && (pp == P_DESDE || pp == P_HASTA)) {
+				uint32_t id = cajaPal(k, pp == P_DESDE ? 1 : 2) ;
+				rueda_ += w.deltaY * (e.mods.isShiftDown() ? 8.0f : 30.0f) ;
+				int n = (int)rueda_ ;
+				if (id && n) {
+					rueda_ -= n ;
+					abrirTeclas() ;
+					proc_.PalElegir(k, vista_.pal[(size_t)k][(size_t)pf].i) ;
+					proc_.Mover(k, id, n > 0 ? M_RIGHT : M_LEFT, std::abs(n)) ;
+				}
+				return ;
+			}
+		}
 		for (auto &bx : vista_.boxes[(size_t)k])
 			if (bx.id && juce::Rectangle<float>((float)bx.x, (float)bx.y, (float)bx.w, (float)bx.h).contains(l)) {
 				rueda_ += w.deltaY * (e.mods.isShiftDown() ? 8.0f : 30.0f) ;
@@ -873,7 +946,40 @@ private:
 	bool claro() const { return fondo_.getPerceivedBrightness() > 0.5f ; }
 	bool esMod(int k) const { return vista_.synth && k >= 0 && k < (int)vista_.kind.size() && vista_.kind[(size_t)k] == 5 ; }
 	// las cajas que se mueven con el mouse (PALANCAS todavía no: su renglón)
-	bool usable(int k) const { return k >= 0 && k < (int)vista_.kind.size() && !(vista_.synth && vista_.kind[(size_t)k] == 6) ; }
+	bool usable(int k) const { return k >= 0 && k < (int)vista_.kind.size() ; }
+	// --- PALANCAS: qué parte de un renglón está bajo el mouse (fila: en vista_.pal[k];
+	// parte: 0 el renglón, 1 el circulito del eje, 2 el desde, 3 el hasta, 4 la ×)
+	enum { P_FILA, P_EJE, P_DESDE, P_HASTA, P_QUITA } ;
+	bool palBajo(int k, juce::Point<float> l, int &fila, int &parte) const {
+		if (k < 0 || k >= (int)vista_.pal.size()) return false ;
+		const auto &rs = vista_.pal[(size_t)k] ;
+		for (int i = 0; i < (int)rs.size(); i++) {
+			const auto &r = rs[(size_t)i] ;
+			if (!juce::Rectangle<float>((float)r.x, (float)r.y, (float)r.w, (float)r.h).contains(l)) continue ;
+			fila = i ;
+			float cy = r.y + r.h / 2.0f ;
+			if (quitaPal(r).contains(l)) parte = P_QUITA ;
+			else if (std::abs(l.x - r.ax) <= 16 && std::abs(l.y - cy) <= 16) parte = P_EJE ;
+			else if (l.x >= r.lo - 6 && l.x <= r.lo + r.lw + 4) parte = P_DESDE ;
+			else if (l.x >= r.hi - 4 && l.x <= r.hi + r.hw + 6) parte = P_HASTA ;
+			else parte = P_FILA ;
+			return true ;
+		}
+		return false ;
+	}
+	static juce::Rectangle<float> quitaPal(const ChanchoWorld::PalRow &r) { return {(float)(r.x + r.w - 44), (float)r.y + 2, 38.0f, (float)r.h - 4} ; }
+	uint32_t cajaPal(int k, int cual) const {   // (1 DESDE, 2 HASTA: el id de su caja abajo)
+		if (k < 0 || k >= (int)vista_.boxes.size()) return 0 ;
+		for (auto &b : vista_.boxes[(size_t)k]) if (b.id && ChanchoWorld::PalBox(b.id) == cual) return b.id ;
+		return 0 ;
+	}
+	int palK_ = -1, palFila_ = -1, palParte_ = -1 ;
+	juce::uint32 quitadoEn_ = 0 ;
+	void ejePal(int k, int i, const juce::String &nm) {
+		int e = proc_.PalEje(k, i) ;
+		if (e >= 0) avisar(juce::String("palanca ") + EJES[e & 3], nm) ;
+		else avisar("esa palanca ya mueve 3", juce::String::fromUTF8("quita uno con la × o elige otro eje")) ;
+	}
 	void avisar(const juce::String &que, const juce::String &txt) { aviso_ = que ; avisoTxt_ = txt ; repaint() ; }
 	// deshacer: un clic (hasta soltar) es un paso; las teclas y la rueda seguidas,
 	// también (se cierra a los 0.7 s sin tocar nada)
@@ -1018,6 +1124,10 @@ private:
 			if (fuenteMod(k, l, q)) return juce::MouseCursor::DraggingHandCursor ;
 		}
 		if (nodoBajo(k, l) >= 0 || filtroBajo(k, l)) return juce::MouseCursor::DraggingHandCursor ;
+		{
+			int pf, pp ;
+			if (palBajo(k, l, pf, pp)) return pp == P_DESDE || pp == P_HASTA ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::PointingHandCursor ;
+		}
 		if (k == padK_ && padHover_ >= 0 && padHover_ < (int)vista_.pads[(size_t)k].size()) {
 			const auto &pd = vista_.pads[(size_t)k][(size_t)padHover_] ;
 			if (barraBajo(pd, l) >= 0) return juce::MouseCursor::DraggingHandCursor ;
@@ -1100,6 +1210,7 @@ private:
 			vista_.envs = v->p.envs ;
 			vista_.filts = v->p.filts ;
 			vista_.modGeom = v->p.modGeom ;
+			vista_.pal = v->p.pal ;
 			vista_.kind = v->p.kind ;
 			vista_.mod = v->p.mod ;
 			vista_.synth = v->p.synth ;
@@ -1467,6 +1578,28 @@ private:
 				float rad = 11 * s ;
 				g.drawEllipse(c.x - rad, c.y - rad, rad * 2, rad * 2, 2.5f) ;
 			}
+		// PALANCAS: el renglón bajo el mouse: su × (quitar) y lo que se puede tocar
+		if (palK_ == k && palFila_ >= 0 && k < (int)vista_.pal.size() && palFila_ < (int)vista_.pal[(size_t)k].size()) {
+			const auto &r = vista_.pal[(size_t)k][(size_t)palFila_] ;
+			juce::Rectangle<float> q = quitaPal(r) ;
+			juce::Rectangle<float> qr = aPantalla(k, q.getX(), q.getY(), q.getWidth(), q.getHeight()) ;
+			bool hq = palParte_ == P_QUITA ;
+			g.setColour(hq ? juce::Colour(0xffd23c3c) : fondo_.interpolatedWith(tinta_, 0.12f)) ;
+			g.fillRoundedRectangle(qr, 5 * s) ;
+			g.setColour(hq ? juce::Colours::white : juce::Colour(0xffe05a5a)) ;
+			g.setFont(letraChancho(juce::jmax(12.0f, 30.0f * s))) ;
+			g.drawText(juce::String::fromUTF8("×"), qr, juce::Justification::centred) ;
+			juce::Rectangle<float> hr ;
+			float cy = r.y + r.h / 2.0f ;
+			if (palParte_ == P_EJE) hr = aPantalla(k, (float)r.ax - 15, cy - 15, 30, 30) ;
+			else if (palParte_ == P_DESDE) hr = aPantalla(k, (float)r.lo - 6, (float)r.y + 3, (float)r.lw + 10, (float)r.h - 6) ;
+			else if (palParte_ == P_HASTA) hr = aPantalla(k, (float)r.hi - 4, (float)r.y + 3, (float)r.hw + 10, (float)r.h - 6) ;
+			if (!hr.isEmpty()) {
+				g.setColour(NARANJA) ;
+				if (palParte_ == P_EJE) g.drawEllipse(hr, 3.0f) ;
+				else g.drawRoundedRectangle(hr, 5 * s, 3.0f) ;
+			}
+		}
 		// empujando un pad: donde está el mouse
 		if (arr_ == A_PAD && padK_ == k && padArr_ >= 0 && padArr_ < (int)vista_.pads[(size_t)k].size()) {
 			const auto &p = vista_.pads[(size_t)k][(size_t)padArr_] ;

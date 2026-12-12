@@ -54,8 +54,12 @@ namespace ChanchoWorld {
 		int amt[4][9] = {} ;
 		float onda[4][64] = {} ;   // su forma (-1..1), como la dibuja Chancho
 	} ;
+	// PALANCAS: un renglón (i: cuál mapeo), su circulito (ax: su centro) y sus
+	// dos valores (desde: lo, lw; hasta: hi, hw), en coordenadas de 640 x 448
+	struct PalRow { int x = 0, y = 0, w = 0, h = 0, i = 0, ax = 0, lo = 0, lw = 0, hi = 0, hw = 0 ; std::string name ; } ;
 	struct Panels {
 		int count = 0, cur = -1 ;
+		std::vector<std::vector<PalRow>> pal ;
 		std::vector<std::vector<uint32_t>> px ;
 		std::vector<std::vector<Box>> boxes ;
 		std::vector<std::vector<Pad>> pads ;
@@ -91,6 +95,15 @@ namespace ChanchoWorld {
 	void ResetVar(int track, uint32_t id) ;   // a su valor por defecto (como B + A en la consola)
 	// una palanca (eje 0 izq X, 1 izq Y, 2 der X, 3 der Y) a la caja id; false si ya mueve 3
 	bool AddStick(int track, int axis, uint32_t id) ;
+	// (en el hilo de Chancho) PALANCAS, en el dibujo k: elegir el renglón i (sus
+	// cajas abajo), su eje al siguiente (-1: esa palanca ya mueve 3), el desde /
+	// hasta del elegido al extremo, invertirlo, quitar el renglón i
+	void PalSelect(int track, int k, int i) ;
+	int PalAxis(int track, int k, int i) ;
+	void PalEdge(int track, int k, bool hi) ;
+	void PalInvert(int track, int k) ;
+	void PalRemove(int track, int k, int i) ;
+	int PalBox(uint32_t id) ;   // 0 EJE, 1 DESDE, 2 HASTA, 3 INVIERTE (-1: otra caja)
 
 	// una palanca empujada con el mouse (eje 0..3, -1..1; 0 la suelta), en esa pista
 	void Stick(int track, int axis, float v) ;

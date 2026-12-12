@@ -578,6 +578,43 @@ std::string ChanchoSinte::TemaActual() {
 	return t ;
 }
 
+void ChanchoSinte::PalElegir(int k, int i) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, k, i] { ChanchoWorld::PalSelect(t, k, i) ; }) ;
+	PedirDibujos() ;
+}
+
+int ChanchoSinte::PalEje(int k, int i) {
+	if (!synth_) return -1 ;
+	int t = track_ ;
+	auto r = std::make_shared<int>(-1) ;
+	ChanchoWorld::RunSync([t, k, i, r] { *r = ChanchoWorld::PalAxis(t, k, i) ; }, 1000) ;
+	PedirDibujos() ;
+	return *r ;
+}
+
+void ChanchoSinte::PalExtremo(int k, bool hi) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, k, hi] { ChanchoWorld::PalEdge(t, k, hi) ; }) ;
+	PedirDibujos() ;
+}
+
+void ChanchoSinte::PalInvertir(int k) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, k] { ChanchoWorld::PalInvert(t, k) ; }) ;
+	PedirDibujos() ;
+}
+
+void ChanchoSinte::PalQuitar(int k, int i) {
+	if (!synth_) return ;
+	int t = track_ ;
+	ChanchoWorld::Run([t, k, i] { ChanchoWorld::PalRemove(t, k, i) ; }) ;
+	PedirDibujos() ;
+}
+
 void ChanchoSinte::CambiarTema(const std::string &n) {
 	ChanchoWorld::Run([n] { ChanchoWorld::SetTheme(n) ; }) ;
 	PedirDibujos() ;

@@ -102,6 +102,7 @@ std::vector<InstrumentView::HostBox> *InstrumentView::hostBoxes_=0 ;
 std::vector<InstrumentView::HostPad> *InstrumentView::hostPads_=0 ;
 std::vector<InstrumentView::HostEnv> *InstrumentView::hostEnvs_=0 ;
 std::vector<InstrumentView::HostFilt> *InstrumentView::hostFilts_=0 ;
+std::vector<InstrumentView::HostPalRow> *InstrumentView::hostPalRows_=0 ;
 std::vector<InstrumentView::HostMod> *InstrumentView::hostMods_=0 ;
 
 // trk2als: un color por fuente de MOD, el mismo que en el plugin de Live
@@ -5263,6 +5264,66 @@ bool InstrumentView::palLoad(SampleInstrument *si) {
 	return true ;
 }
 
+// trk2als: el plugin: el mouse en los renglones de PALANCAS
+int InstrumentView::HostPalBox(FourCC id) {
+	return id==(FourCC)PAL_EJE?0:id==(FourCC)PAL_LO?1:id==(FourCC)PAL_HI?2:id==(FourCC)PAL_INV?3:-1 ;
+}
+
+void InstrumentView::HostPalSelect(int i) {
+	if (!isSynth()) return ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	si->StickSync() ;
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	if (i<0 || i>=n) return ;
+	palRow_=i ;
+	onInstrumentChange() ;   // (las cajas: las del renglón)
+	isDirty_=true ;
+}
+
+int InstrumentView::HostPalAxis(int i) {
+	if (i<0) i=palRow_ ;   // (-1: el elegido)
+	HostPalSelect(i) ;
+	if (!isSynth() || palRow_!=i) return -1 ;
+	int was=palVar_[0]->GetInt()&3, want=(was+1)&3 ;
+	palVar_[0]->SetInt(want,false) ;
+	PalWrite() ;   // (si ya mueve 3, se queda en el suyo)
+	onInstrumentChange() ;
+	return (palVar_[0]->GetInt()&3)==want?want:-1 ;
+}
+
+void InstrumentView::HostPalEdge(bool hi) {
+	if (!isSynth() || palRow_<0) return ;
+	int lo=0, mx=0 ;
+	if (!HostRange(hi?(FourCC)PAL_HI:(FourCC)PAL_LO,lo,mx)) return ;
+	palVar_[hi?2:1]->SetInt(hi?mx:lo,false) ;
+	PalWrite() ;
+	onInstrumentChange() ;
+}
+
+void InstrumentView::HostPalInvert() {
+	if (!isSynth() || palRow_<0) return ;
+	palVar_[3]->SetInt(palVar_[3]->GetInt()?0:1,false) ;
+	PalWrite() ;
+	onInstrumentChange() ;
+}
+
+void InstrumentView::HostPalRemove(int i) {
+	if (!isSynth()) return ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	si->StickSync() ;
+	const SampleInstrument::StickMap *mp ;
+	int n=si->StickMaps(mp) ;
+	if (i<0 || i>=n) return ;
+	SampleInstrument::StickMap all[SampleInstrument::STICK_MAPS] ;
+	int k=0 ;
+	for (int j=0;j<n;j++) if (j!=i) all[k++]=mp[j] ;
+	si->StickSetMaps(all,k) ;
+	if (palRow_>=k) palRow_=k-1 ;
+	onInstrumentChange() ;
+	isDirty_=true ;
+}
+
 // las cajas del renglón, de vuelta al mapeo
 void InstrumentView::PalWrite() {
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
@@ -5436,6 +5497,10 @@ void InstrumentView::drawStickList(SampleInstrument *si,int X,int Y,int W,int H)
 		for (int r=0;r<4;r++) FillRect(ax+14+r,y+8+r,1,8-2*r,cd) ;
 		DrawText(ax+28,y+2,b.c_str(),c,1) ;
 		if (m.inv) DrawText(X+W-64,y+2,"inv",c,1) ;
+		if (hostPalRows_) {   // (el plugin: el mouse en el renglón)
+			HostPalRow r={X,y-6,W,RH-4,i,cx,X+300,16*int(a.size()),ax+28,16*int(b.size())} ;
+			hostPalRows_->push_back(r) ;
+		}
 	}
 }
 

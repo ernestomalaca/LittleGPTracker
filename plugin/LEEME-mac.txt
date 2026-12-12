@@ -1,4 +1,4 @@
-CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.7.1)
+CHANCHO SINTE — el sinte de Chancho 6 en Ableton Live (versión 0.8)
 
 INSTALAR
 1. Copia "Chancho Sinte.component" a:
@@ -53,6 +53,11 @@ CON EL MOUSE
   esa palanca (como en Chancho: 3 por eje).
 - Doble clic en un pad: se queda donde lo sueltas (marco naranja); otro
   doble clic: regresa al centro al soltarlo.
+- PALANCAS: clic en un renglón y sus cajas de abajo son las suyas. El desde
+  y el hasta se arrastran arriba / abajo (en el renglón o en sus cajas; la
+  rueda también; doble clic: el mínimo / el máximo). Clic en el circulito:
+  al siguiente eje. La × (al pasar el mouse) lo quita; ↶ lo regresa.
+  INVIERTE: un clic. Lo que editas sube al primer lugar, como en Chancho.
 - La navegación de Chancho (A, X, L R, flechitas) se ve apagada: aquí no
   se usa.
 
@@ -66,6 +71,3 @@ EN LIVE
   son fijos: las macros se llaman Macro 1, 2 y 3 (el valor dice qué son).
 - Lo que mueves en la ventana, Live lo ve (y lo graba si estás grabando
   automatización).
-
-TODAVÍA NO
-- Editar los renglones de PALANCAS con el mouse (desde / hasta).
