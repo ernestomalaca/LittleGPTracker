@@ -458,6 +458,9 @@ private:
 	void fxSync() ;
 	void setFxMode(bool on) ;
 	void drawFxBody(int X,int Y,int W,int H) ;
+	void drawFxCard(int slot,int X,int Y,int W,int H) ;
+	void drawFxCurve(int type,const short *p,int X,int Y,int W,int H) ;
+	float fxMeter_[2] ;
 	bool showPads() ;
 	void drawXYHint() ;
 	bool padsShown_ ;

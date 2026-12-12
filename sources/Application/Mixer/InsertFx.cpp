@@ -139,6 +139,15 @@ struct Slot {
 static Slot g_slot[InsertFx::CHAINS][InsertFx::SLOTS] ;
 static bool g_init=false ;
 static volatile int g_duckSeq=0 ;
+static volatile float g_peak[InsertFx::CHAINS][InsertFx::SLOTS] ;
+static volatile float g_red[InsertFx::CHAINS][InsertFx::SLOTS] ;
+
+void InsertFx::Meter(int chain,int slot,float &peak,float &reduceDb) {
+	peak=0 ; reduceDb=0 ;
+	if (chain<0 || chain>=CHAINS || slot<0 || slot>=SLOTS) return ;
+	peak=g_peak[chain][slot] ; g_peak[chain][slot]=0 ;
+	reduceDb=g_red[chain][slot] ;
+}
 static volatile float g_duckAmt=0.0f ;
 
 void InsertFx::DuckHit(float amount) {
@@ -301,6 +310,15 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		}
 		if (t==NONE) { if (g_slot[chain][s].type!=NONE) g_slot[chain][s].reset(NONE) ; continue ; }
 		runSlot(g_slot[chain][s],t,p,&L[0],&R[0],frames) ;
+		// (para la pantalla: el pico que sale y lo que agacha / limita)
+		float pk=0 ;
+		for (int i=0;i<frames;i++) { float a=fabsf(L[i]), b=fabsf(R[i]) ; if (a>pk) pk=a ; if (b>pk) pk=b ; }
+		if (pk>g_peak[chain][s]) g_peak[chain][s]=pk ;
+		Slot &sl=g_slot[chain][s] ;
+		float red=0 ;
+		if (t==DUCK) { float fl=powf(10.0f,p[0]/20.0f), g=1.0f-sl.env*(1.0f-fl) ; red=g>0.0001f?-20.0f*log10f(g):80.0f ; }
+		else if (t==SATURA) { float ce=powf(10.0f,p[2]/20.0f) ; red=(sl.peakEnv>ce)?20.0f*log10f(sl.peakEnv/ce):0.0f ; }
+		g_red[chain][s]=red ;
 	}
 	const float B=1073741824.0f ;
 	for (int i=0;i<frames;i++) {

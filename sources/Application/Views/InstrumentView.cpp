@@ -552,7 +552,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
 	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ;
-	fxMode_=false ; fxInstrPage_=0 ;
+	fxMode_=false ; fxInstrPage_=0 ; fxMeter_[0]=fxMeter_[1]=0 ;
 	for (int s=0;s<2;s++) {
 		fxTypeVar_[s]=new Variable("fx tipo",FX_TYPE_ID(s),0,0) ;
 		for (int k=0;k<6;k++) fxParVar_[s][k]=new Variable("fx perilla",FX_PAR_ID(s,k),0,0) ;
@@ -3055,26 +3055,22 @@ void InstrumentView::setFxMode(bool on) {
 	isDirty_=true ;
 }
 
-// el dibujo de arriba: lo que hace el efecto del lugar
+// trk2als: FX, arriba: los dos lugares lado a lado (tarjetas). Cada uno con
+// su curva, lo que sale (medidor) y lo que está haciendo ahora; el encendido
+// es el de las cajas de abajo
 void InstrumentView::drawFxBody(int X,int Y,int W,int H) {
+	int w=(W-12)/2 ;
+	drawFxCard(0,X-4,Y,w,H) ;
+	drawFxCard(1,X-4+w+12,Y,w,H) ;
+	if (fxMode_) isDirty_=true ;   // (se mueve con lo que suena)
+}
+
+void InstrumentView::drawFxCurve(int t,const short *p,int X,int Y,int W,int H) {
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
-	GUIColor dim=Mix(bg,fg,40), faint=Mix(bg,fg,18) ;
-	Mixer *mx=Mixer::GetInstance() ;
-	int c=fxChain(), s=page_[1]<0?0:page_[1]>1?1:page_[1] ;
-	int t=mx->GetFxType(c,s) ;
-	short p[6] ;
-	for (int k=0;k<6;k++) p[k]=(short)mx->GetFxPar(c,s,k) ;
-	int top=Y+44, h=H-96, mid=top+h/2 ;
-	DrawText(X+8,Y+8,InsertFx::TypeName(t),fg,2) ;
-	char tr[32] ;
-	snprintf(tr,sizeof(tr),"pista %d",c+1) ;
-	DrawText(X+W-8-16*(int)strlen(tr),Y+12,tr,dim,1) ;
-	if (t==InsertFx::NONE) {
-		DrawText(X+W/2-16*9,mid,"A + flechas en TIPO",dim,1) ;
-		return ;
-	}
+	GUIColor faint=Mix(bg,fg,18) ;
+	int top=Y, h=H, mid=top+h/2 ;
 	// una curva: N puntos (x de 0 a 1) -> y de -1 a 1
-	const int N=(W-16)/3 ;   // (una columna de 3 px por punto: la línea seguida)
+	const int N=(W-16)/3>2?(W-16)/3:2 ;   // (una columna de 3 px por punto: la línea seguida)
 	int py=-1 ;
 	FillRect(X,mid,W,1,faint) ;
 	for (int i=0;i<N;i++) {
@@ -3115,7 +3111,74 @@ void InstrumentView::drawFxBody(int X,int Y,int W,int H) {
 		FillRect(x,a-1,3,b-a+3,fg) ;
 		py=yy ;
 	}
-	(void)bg ;
+}
+
+void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor dim=Mix(bg,fg,45), card=Mix(bg,fg,7) ;
+	Mixer *mx=Mixer::GetInstance() ;
+	int c=fxChain() ;
+	bool on=(page_[1]==s) ;
+	int t=mx->GetFxType(c,s) ;
+	short p[6] ;
+	for (int k=0;k<6;k++) p[k]=(short)mx->GetFxPar(c,s,k) ;
+	FillRect(X,Y,W,H,card,8) ;
+	if (on) FrameRect(X,Y,W,H,fg,8,3) ;
+	char b[40] ;
+	snprintf(b,sizeof(b),"FX %d",s+1) ;
+	DrawText(X+12,Y+10,b,dim,1) ;
+	if (t==InsertFx::NONE) {
+		DrawText(X+12,Y+40,"vacío",on?fg:dim,2) ;
+		DrawText(X+12,Y+H-60,"A + flechas",dim,1) ;
+		DrawText(X+12,Y+H-36,"en TIPO",dim,1) ;
+		return ;
+	}
+	DrawText(X+12,Y+40,InsertFx::TypeName(t),on?fg:Mix(bg,fg,75),2) ;
+	// la curva y, a la derecha, el medidor de lo que sale
+	int cx=X+8, cw=W-44, cy=Y+86, ch=H-196 ;
+	drawFxCurve(t,p,cx,cy,cw,ch) ;
+	float pk=0, red=0 ;
+	InsertFx::Meter(c,s,pk,red) ;
+	float &hold=fxMeter_[s] ;
+	hold=pk>hold?pk:hold*0.82f ;
+	int mx0=X+W-26, mh=ch ;
+	FillRect(mx0,cy,12,mh,Mix(bg,fg,18),3) ;
+	int lv=int((hold>1.0f?1.0f:hold)*mh) ;
+	if (lv>0) FillRect(mx0,cy+mh-lv,12,lv,hold>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),3) ;
+	// lo que está haciendo ahora
+	b[0]=0 ;
+	if (t==InsertFx::DUCK || t==InsertFx::SATURA) {
+		int db=int(red+0.5f) ;
+		snprintf(b,sizeof(b),"%s %d dB",t==InsertFx::DUCK?"agacha":"limita",db) ;
+		int gw=W-24 ;
+		FillRect(X+12,Y+H-76,gw,8,Mix(bg,fg,18),3) ;
+		int rw=int(gw*(red>24.0f?1.0f:red/24.0f)) ;
+		if (rw>0) FillRect(X+12+gw-rw,Y+H-76,rw,8,ColorOf(CD_HILITE1),3) ;
+		DrawText(X+12,Y+H-100,b,on?fg:dim,1) ;
+	} else {
+		if (t==InsertFx::FILTRO) {
+			if (p[0]==0) snprintf(b,sizeof(b),"no corta") ;
+			else {
+				float hz=(p[0]<0)?22000.0f*powf(60.0f/22000.0f,-p[0]/100.0f):20.0f*powf(8000.0f/20.0f,p[0]/100.0f) ;
+				if (hz>=1000) snprintf(b,sizeof(b),"%s %.1fkHz",p[0]<0?"corta arriba de":"corta abajo de",hz/1000.0f) ;
+				else snprintf(b,sizeof(b),"%s %dHz",p[0]<0?"corta arriba de":"corta abajo de",int(hz)) ;
+			}
+		} else if (t==InsertFx::EQ) {
+			char f[16] ;
+			InsertFx::ParamText(t,2,p[2],f,sizeof(f)) ;
+			snprintf(b,sizeof(b),"medios en %s",f) ;
+		} else if (t==InsertFx::CRUSH) snprintf(b,sizeof(b),"%d bits a %dkHz",p[0],p[1]) ;
+		else if (t==InsertFx::CHORUS) snprintf(b,sizeof(b),"ondula %d%%",p[1]) ;
+		DrawText(X+12,Y+H-84,b,on?fg:dim,1) ;
+	}
+	// sus valores (los tres primeros)
+	int n=InsertFx::ParamCount(t) ;
+	if (n>3) n=3 ;
+	for (int k=0;k<n;k++) {
+		char v[16] ;
+		InsertFx::ParamText(t,k,p[k],v,sizeof(v)) ;
+		DrawText(X+12+k*((W-24)/3),Y+H-40,v,on?fg:dim,1) ;
+	}
 }
 
 // trk2als: en el primer dibujo (SINTE / SAMPLER), a la derecha: ▲ XY

@@ -30,6 +30,9 @@ public:
 	static void DuckHit(float amount) ;
 	// proyecto nuevo / borrar pista: las colas y estados, desde limpio
 	static void Reset(int chain) ;
+	// lo que pasa ahora (para la pantalla): el pico que salió de ese lugar
+	// desde la última vez (0..1) y cuánto agacha / limita (dB, positivo)
+	static void Meter(int chain,int slot,float &peak,float &reduceDb) ;
 } ;
 
 #endif
