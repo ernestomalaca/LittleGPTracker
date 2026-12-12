@@ -544,7 +544,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
+	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -2870,6 +2870,7 @@ void InstrumentView::drawWaveform() {
 	topInfo_.clear() ;
 	helpText_=0 ;
 	drawWaveformBody() ;
+	drawXYHint() ;   // trk2als
 	// trk2als: las barras de los pinceles, encima de todo
 	std::string ctx ;
 	if (ownedByTrack()) {
@@ -2952,6 +2953,22 @@ void InstrumentView::drawWaveform() {
 	drawAutoMarks() ;   // trk2als
 }
 
+// trk2als: en el primer dibujo (SINTE / SAMPLER), a la derecha: ▲ XY
+// (↑ abre / cierra los pads de las palancas)
+void InstrumentView::drawXYHint() {
+	if (!gridMode_ || !tabsFijas() || !palancasHere() || strcmp(pageName_[page_[1]],"SAMPLER")) return ;
+	bool first=isSynth()?synthEdit_:(waveEdit_ && waveRow_==0) ;
+	if (!first) return ;
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	const int X=16, Y=48, W=WF_BARS*8, H=oneRow()?282:186 ;
+	int bw=16*2+28, bh=24 ;
+	int bx=X+W-bw, by=Y+H/2-bh/2 ;
+	FillRect(bx-4,by-4,bw+8,bh+8,Mix(bg,fg,9),8) ;   // un fondito: legible sobre la onda
+	int ax=bx+8, ay=by+bh/2-4 ;
+	for (int r=0;r<7;r++) FillRect(ax-r,ay+r,2*r+1,1,fg) ;
+	DrawText(bx+20,by+4,"XY",padsShown_?fg:Mix(bg,fg,60),1) ;
+}
+
 void InstrumentView::drawWaveformBody() {
 	if (!SupportsShapes() || !current_ || current_->GetType()!=IT_SAMPLE) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
@@ -3007,7 +3024,7 @@ void InstrumentView::drawWaveformBody() {
 	// trk2als: el sinte: en SINTE, la onda que sale (en FILTRO y lo demás, sus
 	// curvas de siempre, sin onda detrás)
 	if (isSynth() && gridMode_ && !filtEdit_ && !envEdit_ && strcmp(pageName_[page_[1]],"FILTRO")) {
-		drawSynth(si,X,Y,W,H,!outEdit_ && !strcmp(pageName_[page_[1]],"SAMPLER")) ;
+		drawSynth(si,X,Y,W,H,!outEdit_ && !strcmp(pageName_[page_[1]],"SAMPLER") && showPads()) ;
 		return ;
 	}
 
@@ -3735,7 +3752,7 @@ bool InstrumentView::clipSounding() {
 
 // trk2als: los pads XY abajo de la onda: en la pestaña SAMPLER (no en AMP / ENV)
 bool InstrumentView::padsHere() {
-	if (!palancasHere() || strcmp(pageName_[page_[1]],"SAMPLER") || envEdit_ || filtEdit_ || fadeEdit_) return false ;
+	if (!palancasHere() || strcmp(pageName_[page_[1]],"SAMPLER") || envEdit_ || filtEdit_ || fadeEdit_ || !showPads()) return false ;
 	if (waveEdit_) return waveRow_==0 ;
 	return shownRow()<=0 ;
 }
@@ -4122,6 +4139,7 @@ bool InstrumentView::processFadeEdit(unsigned short mask,bool pressed) {
 
 void InstrumentView::OnFocus() {
 	fadeEdit_=false ;
+	padsShown_=false ;   // trk2als: al llegar, solo la onda (↑ en el dibujo: con los pads)
 	envNoteOff() ;
 	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ;
 	bool fromCurve=(viewData_->curveFocus_!=0) ;
@@ -4654,6 +4672,7 @@ void InstrumentView::drawColumnHint(int X,int Y,int W,int H) {
 	// ▲ si hay uno arriba, ▼ si hay uno abajo
 	int ax=cx+D/2 ;
 	if (cur>0) for (int r=0;r<6;r++) FillRect(ax-r,y0-16+r,2*r+1,1,fg) ;
+
 	if (cur<n-1) for (int r=0;r<6;r++) FillRect(ax-r,y0+colH+15-r,2*r+1,1,fg) ;
 }
 
@@ -4703,9 +4722,21 @@ void InstrumentView::HostPrepare(int k) {
 	SetDirty(true) ;
 }
 
+// trk2als: en el primer dibujo (SINTE / SAMPLER), ↑ cambia entre la onda
+// completa y la onda con los pads XY (las palancas funcionan igual sin
+// verlos). Cada vez que se llega al instrumento: solo la onda
+bool InstrumentView::showPads() {
+	return padsShown_ ;
+}
+
 void InstrumentView::hopDrawing(int dir) {
 	int pg[10], kd[10], cur ;
 	int n=drawColumn(pg,kd,cur) ;
+	if (dir<0 && cur==0 && palancasHere() && !strcmp(pageName_[pg[0]],"SAMPLER")) {   // ↑ en el primero: pads sí / no
+		padsShown_=!padsShown_ ;
+		isDirty_=true ;
+		return ;
+	}
 	if (cur<0 || cur+dir<0 || cur+dir>=n) return ;
 	int t=cur+dir ;
 	int col=g_chanchoHost?-1:drawCol() ;   // (en la consola: la misma columna en el dibujo de al lado)

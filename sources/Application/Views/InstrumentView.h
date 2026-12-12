@@ -447,6 +447,9 @@ private:
 	int browseFor_ ;               // a qué instrumento
 	std::vector<std::string> browseList_ ;   // la lista de la racha (se lee una vez)
 	bool padsHere() ;
+	bool showPads() ;
+	void drawXYHint() ;
+	bool padsShown_ ;
 	int waveRow_ ;                 // la onda se abrió desde SAMPLER (0) o AMP (1)
 	int browseTagN_ ;              // cuántos de la lista son de su etiqueta
 	bool firstScreen() ;
