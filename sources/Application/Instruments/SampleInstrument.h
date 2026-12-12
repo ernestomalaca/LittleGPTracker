@@ -427,6 +427,7 @@ private:
 	   void applyLive(renderParams *rp) ;     // trk2als
 	   // trk2als: warp complex; deja size cuadros estirados en warpOut_
 	   void renderComplex(int channel,renderParams *rp,int size) ;
+	   void renderBeats(int channel,renderParams *rp,int size) ;   // trk2als: warp beats
 	   void renderAcid(int channel,renderParams *rp,int size,int ch) ;   // trk2als: el acid (la 303)
 	   void renderSynth(int channel,renderParams *rp,int size,int ch) ;   // trk2als: el sinte, a warpOut_
 	   void synthMods(renderParams *rp,int size) ;   // trk2als: MOD: lo que mueven las fuentes en este bloque

@@ -264,8 +264,8 @@ SampleInstrument::SampleInstrument() {
 	 fromBar_=new Variable("from bar",SIP_FROMBAR,1) ;
 	 Insert(fromBar_) ;
 
-	 static const char *warpTypes[2]={"re-pitch","complex"} ;
-	 warp_=new Variable("warp",SIP_WARP,warpTypes,2,0) ;
+	 static const char *warpTypes[3]={"re-pitch","complex","beats"} ;   // trk2als: (beats al final: los proyectos de antes no cambian)
+	 warp_=new Variable("warp",SIP_WARP,warpTypes,3,0) ;
 	 Insert(warp_) ;
 	 transpose_=new Variable("transpose",SIP_TRANSPOSE,0) ;
 	 Insert(transpose_) ;
@@ -1361,7 +1361,8 @@ void SampleInstrument::InitAudioClip() {
 	// y no calientan la consola); lo demás con lo de config.xml
 	int idx=GetSampleIndex() ;
 	bool drums=idx>=0 && IsDrumLoop(SamplePool::GetInstance()->SourcePath(idx).c_str()) ;
-	if (lw && !strcasecmp(lw,"complex") && WarpStretch::Available() && !drums) warp_->SetInt(1) ;
+	if (drums) warp_->SetInt(2) ;   // beats: cada golpe en su lugar, sin estirar
+	else if (lw && !strcasecmp(lw,"complex") && WarpStretch::Available()) warp_->SetInt(1) ;
 }
 
 // trk2als: un loop de batería (por su carpeta o su nombre: "Drum loops", "drums"...)
@@ -1747,6 +1748,19 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
         lastSample=input+(size+1)*channelCount ;
         dsBasePtr=input ;
     }
+    // trk2als: warp beats (clips de audio): cada golpe del loop suena tal
+    // cual, empezando en su lugar de la rejilla al tempo del proyecto
+    bool beats=(!rp->simpler_ && loopMode==SILM_LOOPSYNC && rp->warpMode_==2 && !rpReverse && !synth && !complex) ;
+    if (beats) {
+        renderBeats(channel,rp,size) ;
+        wavbuf=(char *)&warpOut_[0] ;
+        input=(short *)wavbuf ;
+        fpPos=0 ;
+        fpSpeed=FP_ONE ;
+        loopPosition=input ;
+        lastSample=input+(size+1)*channelCount ;
+        dsBasePtr=input ;
+    }
     if (complex) {
         renderComplex(channel,rp,size) ;
         wavbuf=(char *)&warpOut_[0] ;
@@ -1911,8 +1925,8 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
 						fixedpanl=panlaw[254-pan] ;
 						fixedpanr=panlaw[pan] ;
 
-						if (complex) {
-							fpSpeed=FP_ONE ;   // trk2als: la velocidad la pone el time-stretch
+						if (complex || beats) {
+							fpSpeed=FP_ONE ;   // trk2als: la velocidad la pone el time-stretch (o beats)
 						} else if (rpReverse) {
 							fpSpeed=-rp->speed_ ;
 						} else {
@@ -2128,6 +2142,7 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
         rp->position_=float(p) ;
     }
     if (synth) rp->position_=float(rp->rendLoopStart_) ;   // (no avanza: no hay sample que recorrer)
+    if (beats) rp->position_=float(rp->beatPos_) ;           // trk2als: la rejilla, con su fracción
     rp->justWrapped_=(rp->position_<posBefore) ;
 
 		// Update feedback position
@@ -2758,6 +2773,102 @@ static volatile unsigned long g_warpWaitMs[SONG_CHANNEL_COUNT] ;
 bool SampleInstrument::WarpWaiting(int ch) {
 	if (ch<0 || ch>=SONG_CHANNEL_COUNT || !g_warpWaitMs[ch]) return false ;
 	return System::GetInstance()->GetClock()-g_warpWaitMs[ch]<200 ;
+}
+
+// trk2als: warp beats. Los golpes del loop (como al grabar un one shot en el
+// kit); se calculan una vez por sample y región. Si no hay golpes claros, 16avos
+struct BeatSlices { const void *data ; int ls, le ; std::vector<int> at ; } ;
+static const std::vector<int> &beatSlices(const short *d,int cc,int ls,int le) {
+	static std::vector<BeatSlices> cache ;
+	for (size_t i=0;i<cache.size();i++)
+		if (cache[i].data==d && cache[i].ls==ls && cache[i].le==le) return cache[i].at ;
+	if (cache.size()>32) cache.erase(cache.begin()) ;
+	BeatSlices b ;
+	b.data=d ; b.ls=ls ; b.le=le ;
+	int size=le-ls ;
+	const int F=256 ;
+	int nf=size/F ;
+	if (nf>=4) {
+		std::vector<int> e(nf) ;
+		int gpk=0 ;
+		for (int f=0;f<nf;f++) {
+			int pk=0 ;
+			const short *q=d+size_t(ls+f*F)*cc ;
+			for (int i=0;i<F;i++) { int v=q[i*cc] ; if (v<0) v=-v ; if (v>pk) pk=v ; }
+			e[f]=pk ;
+			if (pk>gpk) gpk=pk ;
+		}
+		int thr=std::max(1000,gpk*12/100), last=-100000 ;
+		for (int f=0;f<nf;f++) {
+			int before=std::max(200,std::max(f>0?e[f-1]:0,f>1?e[f-2]:0)) ;
+			if (e[f]<thr || e[f]<2*before) continue ;
+			if ((f-last)*F<44100*6/100) continue ;   // (60 ms entre golpes)
+			last=f ;
+			int from=std::max(0,(f-1)*F), want=std::max(thr/2,e[f]/4), at=f*F ;
+			for (int i=from;i<(f+1)*F && i<size;i++) { int v=d[size_t(ls+i)*cc] ; if (v<0) v=-v ; if (v>=want) { at=i ; break ; } }
+			b.at.push_back(ls+std::max(0,at-32)) ;
+		}
+	}
+	if (b.at.size()<2) {   // sin golpes claros: 16avos
+		b.at.clear() ;
+		for (int k=0;k<16;k++) b.at.push_back(ls+int((long long)size*k/16)) ;
+	}
+	if (b.at[0]>ls+256) b.at.insert(b.at.begin(),ls) ;   // (lo de antes del primer golpe también suena)
+	else b.at[0]=ls ;
+	cache.push_back(b) ;
+	return cache.back().at ;
+}
+
+void SampleInstrument::renderBeats(int channel,renderParams *rp,int size) {
+	int cc=rp->channelCount_ ;
+	int ch=cc>1?2:1 ;
+	if ((int)warpOut_.size()<(size+2)*ch) warpOut_.resize((size+2)*ch) ;
+	const short *d=(const short *)rp->sampleBuffer_ ;
+	int ls=rp->rendLoopStart_, le=rp->rendLoopEnd_, len=le-ls ;
+	double speed=fp2fl(rp->speed_) ;
+	if (!d || len<=1 || speed<=0.0) {
+		for (int i=0;i<(size+2)*ch;i++) warpOut_[i]=0 ;
+		rp->beatPos_=ls ;
+		return ;
+	}
+	const std::vector<int> &sl=beatSlices(d,cc,ls,le) ;
+	int n=(int)sl.size() ;
+	// el golpe suena a su velocidad (su tono; con TRANSP / DETUNE, transpuesto)
+	float rate=source_?float(source_->GetSampleRate(rp->midiNote_)):44100.0f ;
+	double r=rate/44100.0*pow(2.0,(transpose_->GetInt()+GetSimpler(SIP_A_DET)/100.0)/12.0) ;
+	double p=rp->position_ ;
+	while (p<ls) p+=len ;
+	while (p>=le) p-=len ;
+	const double FO=88.0, FI=8.0 ;   // fundidos: 2 ms al cortarse, casi nada al entrar
+	int k=0 ;
+	for (int i=0;i<size+2;i++) {
+		while (k+1<n && sl[k+1]<=p) k++ ;
+		while (k>0 && sl[k]>p) k-- ;   // (dio la vuelta)
+		int s=sl[k], e=(k+1<n)?sl[k+1]:le ;
+		double into=(p-s)/speed ;      // cuadros de salida desde que empezó este golpe
+		double src=s+into*r ;
+		double g=1.0 ;
+		double outLeft=(e-p)/speed ;   // lo que falta para el golpe siguiente (más rápido: se corta)
+		if (outLeft<FO) g=outLeft/FO ;
+		double srcLeft=(e-src)/r ;     // lo que le queda al golpe (más lento: se acaba antes)
+		if (srcLeft<=0) g=0 ; else if (srcLeft<FO && srcLeft/FO<g) g=srcLeft/FO ;
+		if (into<FI) g*=into/FI ;
+		for (int c=0;c<ch;c++) {
+			float v=0.0f ;
+			if (g>0.0) {
+				int i0=int(src) ;
+				float fr=float(src-i0) ;
+				int i1=(i0+1<le)?i0+1:i0 ;
+				v=(d[size_t(i0)*cc+c]*(1.0f-fr)+d[size_t(i1)*cc+c]*fr)*float(g) ;
+			}
+			warpOut_[i*ch+c]=short(v) ;
+		}
+		if (i<size) {
+			p+=speed ;
+			if (p>=le) { p-=len ; k=0 ; }
+		}
+	}
+	rp->beatPos_=p ;
 }
 
 void SampleInstrument::renderComplex(int channel,renderParams *rp,int size) {

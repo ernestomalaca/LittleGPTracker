@@ -1336,8 +1336,8 @@ void InstrumentView::fillSampleParameters() {
 			if (v->GetInt()<=0) v->SetInt(instrument->FindVariable(SIP_LOOPBARS)->GetInt()) ;
 			ADD(new UIIntVarField(GAT(2),*v,"LARGO: %dcomp",1,16,1,4)) ;
 			v=instrument->FindVariable(SIP_WARP) ;
-			ADD(new UIIntVarField(GAT(3),*v,"WARP: %s",0,1,1,1)) ;
-			if (instrument->FindVariable(SIP_WARP)->GetInt()==1) {
+			ADD(new UIIntVarField(GAT(3),*v,"WARP: %s",0,2,1,1)) ;
+			if (instrument->FindVariable(SIP_WARP)->GetInt()>=1) {   // (complex y beats: el tono no lo cambia el tempo)
 				v=instrument->FindVariable(SIP_TRANSPOSE) ;
 				ADD(new UIIntVarField(GAT(4),*v,"TRANSP: %+dst",-24,24,1,12)) ;
 				v=instrument->FindVariable(SIP_A_DET) ;
@@ -1375,7 +1375,7 @@ void InstrumentView::fillSampleParameters() {
 		LABEL("WARP") ;
 		bool complex=(instrument->FindVariable(SIP_WARP)->GetInt()==1) ;
 		v=instrument->FindVariable(SIP_WARP) ;
-		ADD(new UIIntVarField(AT(L),*v,"warp: %s",0,1,1,1)) ;
+		ADD(new UIIntVarField(AT(L),*v,"warp: %s",0,2,1,1)) ;
 		v=instrument->FindVariable(SIP_LOOPBPM) ;
 		ADD(new UIIntVarField(AT(R),*v,"bpm: %3d",0,300,1,10)) ;
 		// complex: "124>120" junto al bpm; re-pitch: cuánto sube o baja la
@@ -2242,7 +2242,7 @@ void InstrumentView::DrawView() {
             int tempo=viewData_->project_->GetTempo() ;
             float ratio=secs/(bars*240.0f/tempo) ; // >1 = se acelera
             char info[32] ;
-            if (audioMode_ && si->FindVariable(SIP_WARP)->GetInt()==1) {
+            if (audioMode_ && si->FindVariable(SIP_WARP)->GetInt()>=1) {
                 sprintf(info,"%d>%d",bpm,tempo) ;   // complex: el tono no cambia
             } else {
                 sprintf(info,"%d>%d %+.1fst",bpm,tempo,12.0f*log2f(ratio)) ;
