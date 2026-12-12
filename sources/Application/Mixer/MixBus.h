@@ -8,4 +8,10 @@ public:
 	MixBus():AudioMixer("bus") {} ;
 	virtual ~MixBus() {} ;
 } ;
+
+// trk2als: el master: lo de las pistas y los envíos, y luego sus efectos
+class MasterBus: public MixBus {
+public:
+	virtual void PreVolume(fixed *buffer,int samplecount) ;
+} ;
 #endif

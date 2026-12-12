@@ -2,6 +2,8 @@
 #include "InstrumentView.h"
 #include "MidiCapture.h"
 #include "Application/Mixer/MixerService.h"
+#include "Application/Mixer/InsertFx.h"
+#include "Application/Model/Mixer.h"
 #include "Application/Instruments/SF2Import.h"
 #include "Application/Instruments/SoundFontPreset.h"
 #include "Application/AppWindow.h"
@@ -206,6 +208,11 @@ public:
 #define PAL_LO  MAKE_FOURCC('Q','P','L','O')
 #define PAL_HI  MAKE_FOURCC('Q','P','H','I')
 #define PAL_INV MAKE_FOURCC('Q','P','I','N')
+// trk2als: FX: el tipo de cada lugar y sus perillas (viven en el Mixer)
+#define FX_TYPE_ID(s) MAKE_FOURCC('F','X','T',(char)('0'+(s)))
+#define FX_PAR_ID(s,p) MAKE_FOURCC('F','X',(char)('0'+(s)),(char)('0'+(p)))
+static bool fxTypeId(FourCC id,int &s) { for (s=0;s<2;s++) if (id==(FourCC)FX_TYPE_ID(s)) return true ; return false ; }
+static bool fxParId(FourCC id,int &s,int &p) { for (s=0;s<2;s++) for (p=0;p<6;p++) if (id==(FourCC)FX_PAR_ID(s,p)) return true ; return false ; }
 class UIPalField : public UIIntVarField {
 public:
 	UIPalField(GUIPoint &p,Variable &v,const char *fmt,int lo,int hi,InstrumentView *iv,bool lg=false)
@@ -544,7 +551,12 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ; gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
+	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ;
+	fxMode_=false ; fxInstrPage_=0 ;
+	for (int s=0;s<2;s++) {
+		fxTypeVar_[s]=new Variable("fx tipo",FX_TYPE_ID(s),0,0) ;
+		for (int k=0;k<6;k++) fxParVar_[s][k]=new Variable("fx perilla",FX_PAR_ID(s,k),0,0) ;
+	} gesturePending_=false ; stickGesture_=false ; baFieldPending_=false ; baStick_=false ; baDrawID_=0 ;
 	palVar_[0]=new Variable("p eje",PAL_EJE,0) ;
 	palVar_[1]=new Variable("p desde",PAL_LO,0) ;
 	palVar_[2]=new Variable("p hasta",PAL_HI,0) ;
@@ -758,6 +770,20 @@ void InstrumentView::fillSampleParameters() {
 	// Sampler estilo Simpler: el instrumento de las pistas MIDI (salvo los
 	// viejos en looper sync, que siguen con la pantalla de LGPT)
 	simplerView_=!audioMode_ && !sync ;
+	if (!simplerView_) fxMode_=false ;
+	if (simplerView_ && fxMode_) {   // trk2als: FX de la pista: FX 1 · FX 2
+		kitMode_=false ;
+		sfMode_=false ;
+		gridMode_=true ;
+		T_SimpleList<UIField>::Remove(*f1,true) ;
+		pageCount_=0 ;
+		pageName_[pageCount_++]="FX 1" ;
+		pageName_[pageCount_++]="FX 2" ;
+		int &pg=page_[1] ;
+		if (pg<0 || pg>=pageCount_) pg=0 ;
+		buildFxFields(pg) ;
+		return ;
+	}
 	if (simplerView_) {
 		instrument->InitSimpler() ;
 		int mode=instrument->GetSimpler(SIP_S_MODE) ;
@@ -1998,6 +2024,8 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
             // R Modifier
 
             if (mask & EPBM_R) {
+                if ((mask & EPBM_LEFT) && fxMode_) { setFxMode(false) ; return ; }   // trk2als: de FX al instrumento
+                if ((mask & EPBM_RIGHT) && !fxMode_ && simplerView_ && !audioMode_) { setFxMode(true) ; return ; }   // trk2als: a FX
                 if (mask & EPBM_LEFT) {
                     // trk2als: si vino de un loop de la song, regresa a la song
                     ViewType vt = viewData_->instrumentFromSong_ ? VT_SONG : VT_CLIP;
@@ -2563,6 +2591,12 @@ void InstrumentView::drawGrid() {
 			FourCC id=vf.GetVariableID() ;
 			int iv=vf.GetVariable().GetInt() ;
 			char b[24] ;
+			int fs=0, fp=0 ;
+			if (fxTypeId(id,fs)) value=InsertFx::TypeName(iv) ;
+			else if (fxParId(id,fs,fp)) {
+				InsertFx::ParamText(Mixer::GetInstance()->GetFxType(fxChain(),fs),fp,iv,b,sizeof(b)) ;
+				value=b ;
+			} else
 			if (id==(FourCC)PAL_EJE || id==(FourCC)PAL_LO || id==(FourCC)PAL_HI || id==(FourCC)PAL_INV) {
 				// trk2als: PALANCAS: en su idioma
 				static const char *an[4]={"izq X","izq Y","der X","der Y"} ;
@@ -2953,6 +2987,137 @@ void InstrumentView::drawWaveform() {
 	drawAutoMarks() ;   // trk2als
 }
 
+// trk2als: FX: la pista de este instrumento (sus efectos son de la pista)
+int InstrumentView::fxChain() {
+	int tr=ownerTrack(viewData_) ;
+	if (tr<0) tr=viewData_->songX_ ;
+	if (tr<0 || tr>=SONG_CHANNEL_COUNT) tr=0 ;
+	return tr ;
+}
+
+// las cajas del lugar: TIPO y sus perillas (arriba 3, abajo las demás)
+void InstrumentView::buildFxFields(int slot) {
+	Mixer *mx=Mixer::GetInstance() ;
+	int c=fxChain() ;
+	int type=mx->GetFxType(c,slot) ;
+	const int GX[4]={1,11,21,31}, GY[3]={20,26,29} ;
+	GUIPoint pt ;
+	fxTypeVar_[slot]->SetInt(type,false) ;
+	pt=GUIPoint(GX[0],GY[0]) ;
+	T_SimpleList<UIField>::Insert(new UIIntVarField(pt,*fxTypeVar_[slot],"TIPO: %d",0,InsertFx::TYPES-1,1,1)) ;
+	int n=InsertFx::ParamCount(type) ;
+	for (int k=0;k<n;k++) {
+		int g=k+1 ;
+		fxParVar_[slot][k]->SetInt(mx->GetFxPar(c,slot,k),false) ;
+		char fmt[32] ;
+		snprintf(fmt,sizeof(fmt),"%s: %%d",InsertFx::ParamName(type,k)) ;
+		fxFmt_[slot][k]=fmt ;
+		pt=GUIPoint(GX[g%4],GY[g/4]) ;
+		T_SimpleList<UIField>::Insert(new UIIntVarField(pt,*fxParVar_[slot][k],fxFmt_[slot][k].c_str(),
+		                              InsertFx::ParamMin(type,k),InsertFx::ParamMax(type,k),
+		                              InsertFx::ParamStep(type,k),InsertFx::ParamBigStep(type,k))) ;
+	}
+}
+
+// lo que se movió en las cajas pasa al Mixer (lo oye el audio); si cambió el
+// TIPO, sus perillas de fábrica y las cajas de nuevo
+void InstrumentView::fxSync() {
+	if (!fxMode_ || !current_) return ;
+	Mixer *mx=Mixer::GetInstance() ;
+	int c=fxChain(), s=page_[1] ;
+	if (s<0 || s>1) return ;
+	int t=fxTypeVar_[s]->GetInt() ;
+	if (t!=mx->GetFxType(c,s)) {
+		mx->SetFxType(c,s,t) ;
+		lastFocusID_=FX_TYPE_ID(s) ;
+		onInstrumentChange() ;
+		View::SetNotification(InsertFx::TypeName(t)) ;
+		isDirty_=true ;
+		return ;
+	}
+	int n=InsertFx::ParamCount(t) ;
+	for (int k=0;k<n;k++) {
+		int v=fxParVar_[s][k]->GetInt() ;
+		if (v!=mx->GetFxPar(c,s,k)) { mx->SetFxPar(c,s,k,v) ; isDirty_=true ; }
+	}
+}
+
+// entrar / salir de FX (Select + → / Select + ←)
+void InstrumentView::setFxMode(bool on) {
+	if (on==fxMode_) return ;
+	if (on) { fxInstrPage_=page_[1] ; page_[1]=0 ; }
+	else page_[1]=fxInstrPage_ ;
+	fxMode_=on ;
+	exitWaveEdit() ;
+	envEdit_=filtEdit_=zoneEdit_=synthEdit_=outEdit_=modEdit_=palEdit_=fadeEdit_=false ;
+	lastFocusID_=on?FX_TYPE_ID(0):0 ;
+	onInstrumentChange() ;
+	isDirty_=true ;
+}
+
+// el dibujo de arriba: lo que hace el efecto del lugar
+void InstrumentView::drawFxBody(int X,int Y,int W,int H) {
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor dim=Mix(bg,fg,40), faint=Mix(bg,fg,18) ;
+	Mixer *mx=Mixer::GetInstance() ;
+	int c=fxChain(), s=page_[1]<0?0:page_[1]>1?1:page_[1] ;
+	int t=mx->GetFxType(c,s) ;
+	short p[6] ;
+	for (int k=0;k<6;k++) p[k]=(short)mx->GetFxPar(c,s,k) ;
+	int top=Y+44, h=H-96, mid=top+h/2 ;
+	DrawText(X+8,Y+8,InsertFx::TypeName(t),fg,2) ;
+	char tr[32] ;
+	snprintf(tr,sizeof(tr),"pista %d",c+1) ;
+	DrawText(X+W-8-16*(int)strlen(tr),Y+12,tr,dim,1) ;
+	if (t==InsertFx::NONE) {
+		DrawText(X+W/2-16*9,mid,"A + flechas en TIPO",dim,1) ;
+		return ;
+	}
+	// una curva: N puntos (x de 0 a 1) -> y de -1 a 1
+	const int N=(W-16)/3 ;   // (una columna de 3 px por punto: la línea seguida)
+	int py=-1 ;
+	FillRect(X,mid,W,1,faint) ;
+	for (int i=0;i<N;i++) {
+		float f=float(i)/(N-1), y=0.0f ;
+		if (t==InsertFx::FILTRO) {
+			float cut=p[0]/100.0f, x=f*2.0f-1.0f ;   // (de graves a agudos)
+			if (cut<0) { float e=1.0f+cut ; y=(x<e*2-1)?0.6f:0.6f-(x-(e*2-1))*2.5f ; }
+			else if (cut>0) { float e=cut ; y=(x>e*2-1)?0.6f:0.6f-((e*2-1)-x)*2.5f ; }
+			else y=0.6f ;
+			if (y<-1) y=-1 ;
+		} else if (t==InsertFx::EQ) {
+			float fm=log10f(120.0f*powf(7500.0f/120.0f,p[2]/100.0f)/20.0f)/3.0f ;
+			y=(p[0]/15.0f)/(1.0f+expf((f-0.23f)*30.0f))+(p[1]/12.0f)*expf(-powf((f-fm)/0.08f,2))+(p[3]/15.0f)/(1.0f+expf(-(f-0.8f)*30.0f)) ;
+			y*=0.8f ;
+		} else if (t==InsertFx::SATURA) {
+			float x=(f*2-1)*2.0f, g=powf(10.0f,p[0]*0.3f/20.0f) ;
+			y=tanhf(x*g)/sqrtf(g)*1.6f ;
+			float ce=powf(10.0f,p[2]/20.0f)*0.9f ;
+			if (y>ce) y=ce ; if (y<-ce) y=-ce ;
+		} else if (t==InsertFx::DUCK) {
+			float ph=fmodf(f*4.0f,1.0f), fl=powf(10.0f,p[0]/20.0f) ;
+			float att=p[1]/250.0f, rel=p[2]/1000.0f*0.25f+0.02f ;
+			float e=(ph<att)?ph/(att>0?att:1):expf(-(ph-att)/rel) ;
+			y=0.8f-1.6f*e*(1.0f-fl) ;
+		} else if (t==InsertFx::CRUSH) {
+			float st=2.0f/float(1<<p[0]) ;
+			float hold=1.0f/(p[1]>0?p[1]:1)*2.0f ;
+			float fq=floorf(f/hold*44.0f/44.0f*hold*40.0f)/(40.0f*hold) ;
+			y=floorf(sinf(fq*float(M_PI)*4)*0.8f/st+0.5f)*st ;
+			(void)hold ;
+		} else if (t==InsertFx::CHORUS) {
+			y=sinf(f*float(M_PI)*(2.0f+p[1]/10.0f))*(0.15f+p[0]/140.0f) ;
+		}
+		int x=X+8+int(f*(W-16)) ;
+		int yy=mid-int(y*(h/2-4)) ;
+		if (py<0) py=yy ;
+		int a=py<yy?py:yy, b=py<yy?yy:py ;
+		FillRect(x,a-1,3,b-a+3,fg) ;
+		py=yy ;
+	}
+	(void)bg ;
+}
+
 // trk2als: en el primer dibujo (SINTE / SAMPLER), a la derecha: ▲ XY
 // (↑ abre / cierra los pads de las palancas)
 void InstrumentView::drawXYHint() {
@@ -2990,6 +3155,7 @@ void InstrumentView::drawWaveformBody() {
 	if (!(kitMode_ && gridMode_)) FillRect(X-8,Y-4,W+16,H+8,Mix(bg,fg,9),8) ;
 	if (gridMode_ && drawEditing()) FrameRect(X-8,Y-4,W+16,H+8,fg,8,3) ;   // dibujando: el marco pasa aquí
 
+	if (fxMode_) { drawFxBody(X,Y,W,H) ; return ; }   // trk2als: FX de la pista
 	if (kitMode_) {   // trk2als: kit: la rejilla de pads
 		if (gridMode_) drawKit(si) ;
 		else drawPadGrid(si,X,Y,W,H) ;
@@ -3577,6 +3743,7 @@ bool InstrumentView::Tick() {
 }
 
 void InstrumentView::AnimationUpdate() {
+	fxSync() ;   // trk2als: FX: lo de las cajas al audio
 	// la nota de la escucha de la envolvente: se suelta al segundo
 	if (envOffAt_ && System::GetInstance()->GetClock()>=envOffAt_) envNoteOff() ;
 	// trk2als: Select + ↑ ↓: el sonido elegido se lanza cuando ya no se busca
@@ -4140,6 +4307,7 @@ bool InstrumentView::processFadeEdit(unsigned short mask,bool pressed) {
 void InstrumentView::OnFocus() {
 	fadeEdit_=false ;
 	padsShown_=false ;   // trk2als: al llegar, solo la onda (↑ en el dibujo: con los pads)
+	if (fxMode_) { fxMode_=false ; page_[1]=fxInstrPage_ ; }   // (y en el instrumento, no en sus FX)
 	envNoteOff() ;
 	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ;
 	bool fromCurve=(viewData_->curveFocus_!=0) ;
@@ -4251,7 +4419,7 @@ void InstrumentView::LaunchAfter(int instrument,int track,const std::string &nam
 // trk2als: la primera pantalla del instrumento (SINTE / SAMPLER / ZONAS), en
 // el dibujo o en sus cajas. Ahí Select + ↑ ↓ cambia de sonido
 bool InstrumentView::firstScreen() {
-	if (!tabsFijas() || HasModal()) return false ;
+	if (!tabsFijas() || HasModal() || fxMode_) return false ;
 	int tp[10], tr[10] ;
 	const char *tn[10] ;
 	int n=fixedTabs(tp,tr,tn) ;

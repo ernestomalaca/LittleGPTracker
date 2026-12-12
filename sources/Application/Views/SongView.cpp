@@ -3834,6 +3834,11 @@ void SongView::drawBlockGrid() {
             int tci = project->GetTrackColor(i);
         GUIColor tc(trackColors[tci][0], trackColors[tci][1], trackColors[tci][2]);
             if (muted) tc = Mix(tc, bg, 55);
+            // trk2als: el clip que suena pero espera su warp complex (callado):
+            // en gris, con el marco parpadeando, hasta que de verdad entra
+            bool warpWait = player->IsRunning() && player->IsChannelPlaying(i) &&
+                            viewData_->songPlayPos_[i] == row && SampleInstrument::WarpWaiting(i);
+            if (warpWait) tc = Mix(bg, fg, 30);
             // trk2als: se borró el clip que suena: sigue a la vista, apagado,
             // hasta que de verdad termina su vuelta (si no, el marco de
             // "sonando" quedaba sobre una celda vacía)
@@ -3890,6 +3895,7 @@ void SongView::drawBlockGrid() {
             bool playingHere = player->IsRunning() && player->IsChannelPlaying(i) &&
                                viewData_->currentPlayChain_[i] != 0xFF &&
                                viewData_->songPlayPos_[i] == row;
+            if (warpWait) playingHere = false;   // (no suena todavía)
             bool queuedHere = player->GetSequencerMode() == SM_LIVE && player->IsRunning() &&
                               player->GetQueueingMode(i) != QM_NONE &&
                               player->GetQueuePosition(i) == row &&
@@ -3904,7 +3910,7 @@ void SongView::drawBlockGrid() {
                 (void)stopping;
                 FrameRect(x, y, w, h, muted ? dim : fg, 3, 3);
             }
-            else if (queuedHere && queueBlink()) FrameRect(x, y, w, h, hi1, 3, 3);
+            else if ((queuedHere || warpWait) && queueBlink()) FrameRect(x, y, w, h, hi1, 3, 3);
             // trk2als: grabando aquí: marco rojo (esperando: parpadea) y la
             // barrita roja de abajo es lo grabado de la vuelta
             if (recState && i == recCh && row == recRow) {

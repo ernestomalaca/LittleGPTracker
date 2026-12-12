@@ -73,7 +73,7 @@ private:
 	int sliceLeft_ ;   // trk2als: lo que falta de la rebanada (el audio va de a bloques)
   void initRendering(MixerServiceRenderMode);
   AudioOut *out_;
-  MixBus master_;
+  MasterBus master_;   // trk2als: con sus efectos
   MixBus bus_[MAX_BUS_COUNT];
   MixerServiceRenderMode mode_;
   SDL_mutex *sync_;

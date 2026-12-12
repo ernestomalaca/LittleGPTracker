@@ -1,0 +1,312 @@
+// trk2als: los efectos de cada pista y del master (ver InsertFx.h).
+// FILTRO usa el filtro de estado variable de stmlib (Mutable Instruments,
+// MIT); lo demás son piezas chicas hechas aquí (biquads de RBJ para el EQ,
+// un saturador con limitador, el ducking por golpes, el crush y un chorus).
+#include "InsertFx.h"
+#include "Application/Model/Mixer.h"
+#include "stmlib/dsp/filter.h"
+#include <math.h>
+#include <string.h>
+#include <stdio.h>
+#include <vector>
+
+static const float SR=44100.0f ;
+static const float K=1.0f/1073741824.0f ;   // fixed (2^30 a tope) -> float (1 a tope)
+
+// --- lo de las perillas -------------------------------------------------------
+
+struct ParamDef { const char *name ; short min, max, def, step, big ; } ;
+static const ParamDef DEFS[InsertFx::TYPES][InsertFx::PARAMS]={
+	{ {0} },
+	// FILTRO: CORTE -100 (pasa bajos) .. 0 (nada) .. +100 (pasa altos)
+	{ {"CORTE",-100,100,0,1,10}, {"RESO",0,100,10,1,10} },
+	// EQ (como el Channel EQ)
+	{ {"GRAVES",-15,15,0,1,3}, {"MEDIOS",-12,12,0,1,3}, {"FREQ",0,100,50,1,10},
+	  {"AGUDOS",-15,15,0,1,3}, {"CORTE 80",0,1,0,1,1}, {"SALIDA",-12,6,0,1,3} },
+	// SATURA
+	{ {"DRIVE",0,100,30,1,10}, {"TONO",0,100,70,1,10}, {"TECHO",-12,0,-1,1,3}, {"MEZCLA",0,100,100,1,10} },
+	// DUCK
+	{ {"TECHO",-40,0,-12,1,3}, {"ATAQUE",0,50,5,1,5}, {"REGRESO",10,1000,150,10,50} },
+	// CRUSH
+	{ {"BITS",2,16,8,1,2}, {"MUESTREO",1,44,11,1,5}, {"MEZCLA",0,100,100,1,10} },
+	// CHORUS
+	{ {"CANTIDAD",0,100,50,1,10}, {"VELOCIDAD",0,100,30,1,10}, {"MEZCLA",0,100,50,1,10} },
+} ;
+
+const char *InsertFx::TypeName(int t) {
+	static const char *n[TYPES]={"vacío","FILTRO","EQ","SATURA","DUCK","CRUSH","CHORUS"} ;
+	return (t>=0 && t<TYPES)?n[t]:"" ;
+}
+
+int InsertFx::ParamCount(int t) {
+	if (t<=0 || t>=TYPES) return 0 ;
+	int n=0 ;
+	while (n<PARAMS && DEFS[t][n].name) n++ ;
+	return n ;
+}
+const char *InsertFx::ParamName(int t,int p) { return (p<ParamCount(t))?DEFS[t][p].name:"" ; }
+int InsertFx::ParamMin(int t,int p) { return (p<ParamCount(t))?DEFS[t][p].min:0 ; }
+int InsertFx::ParamMax(int t,int p) { return (p<ParamCount(t))?DEFS[t][p].max:0 ; }
+int InsertFx::ParamDefault(int t,int p) { return (p<ParamCount(t))?DEFS[t][p].def:0 ; }
+int InsertFx::ParamStep(int t,int p) { return (p<ParamCount(t))?DEFS[t][p].step:1 ; }
+int InsertFx::ParamBigStep(int t,int p) { return (p<ParamCount(t))?DEFS[t][p].big:1 ; }
+
+static float eqMidHz(int v) { return 120.0f*powf(7500.0f/120.0f,v/100.0f) ; }
+
+void InsertFx::ParamText(int t,int p,int v,char *b,int size) {
+	if (t==FILTRO && p==0) {
+		if (v==0) snprintf(b,size,"off") ;
+		else snprintf(b,size,"%s %d%%",v<0?"LP":"HP",v<0?-v:v) ;
+	} else if (t==EQ && p==2) {
+		float hz=eqMidHz(v) ;
+		if (hz>=1000.0f) snprintf(b,size,"%.1fkHz",hz/1000.0f) ;
+		else snprintf(b,size,"%dHz",int(hz+0.5f)) ;
+	} else if (t==EQ && p==4) snprintf(b,size,"%s",v?"sí":"no") ;
+	else if ((t==EQ && p!=2) || (t==SATURA && p==2) || (t==DUCK && p==0)) snprintf(b,size,"%+ddB",v) ;
+	else if (t==DUCK) snprintf(b,size,"%dms",v) ;
+	else if (t==CRUSH && p==0) snprintf(b,size,"%d",v) ;
+	else if (t==CRUSH && p==1) snprintf(b,size,"%dkHz",v) ;
+	else snprintf(b,size,"%d%%",v) ;
+}
+
+// --- el sonido -----------------------------------------------------------------
+
+struct Biquad {
+	float b0,b1,b2,a1,a2 ;
+	float z1[2],z2[2] ;
+	void clear() { z1[0]=z1[1]=z2[0]=z2[1]=0.0f ; }
+	void flat() { b0=1.0f ; b1=b2=a1=a2=0.0f ; }
+	void set(float B0,float B1,float B2,float A0,float A1,float A2) {
+		float i=1.0f/A0 ; b0=B0*i ; b1=B1*i ; b2=B2*i ; a1=A1*i ; a2=A2*i ;
+	}
+	inline float run(float x,int c) {
+		float y=b0*x+z1[c] ;
+		z1[c]=b1*x-a1*y+z2[c] ;
+		z2[c]=b2*x-a2*y ;
+		return y ;
+	}
+	void lowShelf(float f,float db) {
+		float A=powf(10.0f,db/40.0f), w=2.0f*float(M_PI)*f/SR, cs=cosf(w), al=sinf(w)/2.0f*sqrtf(2.0f), sa=2.0f*sqrtf(A)*al ;
+		set(A*((A+1)-(A-1)*cs+sa),2*A*((A-1)-(A+1)*cs),A*((A+1)-(A-1)*cs-sa),(A+1)+(A-1)*cs+sa,-2*((A-1)+(A+1)*cs),(A+1)+(A-1)*cs-sa) ;
+	}
+	void highShelf(float f,float db) {
+		float A=powf(10.0f,db/40.0f), w=2.0f*float(M_PI)*f/SR, cs=cosf(w), al=sinf(w)/2.0f*sqrtf(2.0f), sa=2.0f*sqrtf(A)*al ;
+		set(A*((A+1)+(A-1)*cs+sa),-2*A*((A-1)+(A+1)*cs),A*((A+1)+(A-1)*cs-sa),(A+1)-(A-1)*cs+sa,2*((A-1)-(A+1)*cs),(A+1)-(A-1)*cs-sa) ;
+	}
+	void peak(float f,float db,float q) {
+		float A=powf(10.0f,db/40.0f), w=2.0f*float(M_PI)*f/SR, cs=cosf(w), al=sinf(w)/(2.0f*q) ;
+		set(1+al*A,-2*cs,1-al*A,1+al/A,-2*cs,1-al/A) ;
+	}
+	void highPass(float f) {
+		float w=2.0f*float(M_PI)*f/SR, cs=cosf(w), al=sinf(w)/(2.0f*0.7071f) ;
+		set((1+cs)/2,-(1+cs),(1+cs)/2,1+al,-2*cs,1-al) ;
+	}
+} ;
+
+struct Slot {
+	int type ;
+	short key[InsertFx::PARAMS] ;   // con qué perillas se calcularon los coeficientes
+	// FILTRO
+	stmlib::Svf svf[2] ;
+	float cut ;                     // el CORTE ya suavizado
+	// EQ
+	Biquad bq[4] ;
+	// SATURA
+	float lp[2], peakEnv ;
+	// DUCK
+	int seq ; bool attacking ; float env, target ;
+	// CRUSH
+	float hold[2], phase ;
+	// CHORUS
+	std::vector<float> dl[2] ;
+	int dw ; float lfo ;
+	void reset(int t) {
+		type=t ;
+		for (int i=0;i<InsertFx::PARAMS;i++) key[i]=-32768 ;
+		svf[0].Init() ; svf[1].Init() ;
+		cut=0.0f ;
+		for (int i=0;i<4;i++) { bq[i].flat() ; bq[i].clear() ; }
+		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ;
+		attacking=false ; env=target=0.0f ;
+		hold[0]=hold[1]=0.0f ; phase=1.0f ;
+		if (t==InsertFx::CHORUS) {
+			for (int c=0;c<2;c++) { dl[c].assign(4096,0.0f) ; }
+		} else { dl[0].clear() ; dl[1].clear() ; }
+		dw=0 ; lfo=0.0f ;
+	}
+} ;
+
+static Slot g_slot[InsertFx::CHAINS][InsertFx::SLOTS] ;
+static bool g_init=false ;
+static volatile int g_duckSeq=0 ;
+static volatile float g_duckAmt=0.0f ;
+
+void InsertFx::DuckHit(float amount) {
+	if (amount<=0.0f) return ;
+	g_duckAmt=amount>1.0f?1.0f:amount ;
+	__sync_synchronize() ;
+	g_duckSeq++ ;
+}
+
+void InsertFx::Reset(int chain) {
+	if (chain<0 || chain>=CHAINS) return ;
+	for (int s=0;s<SLOTS;s++) g_slot[chain][s].reset(NONE) ;
+}
+
+static inline float softSat(float x) {   // como tanh, barato
+	if (x>3.0f) return 1.0f ;
+	if (x<-3.0f) return -1.0f ;
+	float x2=x*x ;
+	return x*(27.0f+x2)/(27.0f+9.0f*x2) ;
+}
+
+static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
+	if (s.type!=type) { s.reset(type) ; s.seq=g_duckSeq ; }
+	switch (type) {
+	case InsertFx::FILTRO: {
+		float target=p[0] ;
+		float q=0.6f+p[1]/100.0f*5.4f ;   // (RESO: Q de 0.6 a 6)
+		for (int i=0;i<n;i+=16) {
+			s.cut+=(target-s.cut)*0.25f ;   // (sin escalones al moverlo con la palanca)
+			if (fabsf(s.cut-target)<0.05f) s.cut=target ;
+			int m=(n-i<16)?n-i:16 ;
+			float c=s.cut ;
+			if (fabsf(c)<0.5f) continue ;   // en medio: nada
+			float hz=(c<0)?22000.0f*powf(60.0f/22000.0f,-c/100.0f):20.0f*powf(8000.0f/20.0f,c/100.0f) ;
+			float f=hz/SR ;
+			if (f>0.45f) f=0.45f ;
+			for (int k=0;k<2;k++) s.svf[k].set_f_q<stmlib::FREQUENCY_ACCURATE>(f,q) ;
+			if (c<0) {
+				for (int j=0;j<m;j++) { L[i+j]=s.svf[0].Process<stmlib::FILTER_MODE_LOW_PASS>(L[i+j]) ; R[i+j]=s.svf[1].Process<stmlib::FILTER_MODE_LOW_PASS>(R[i+j]) ; }
+			} else {
+				for (int j=0;j<m;j++) { L[i+j]=s.svf[0].Process<stmlib::FILTER_MODE_HIGH_PASS>(L[i+j]) ; R[i+j]=s.svf[1].Process<stmlib::FILTER_MODE_HIGH_PASS>(R[i+j]) ; }
+			}
+		}
+		break ;
+	}
+	case InsertFx::EQ: {
+		if (memcmp(s.key,p,sizeof(short)*6)) {
+			memcpy(s.key,p,sizeof(short)*6) ;
+			s.bq[0].lowShelf(100.0f,p[0]) ;
+			s.bq[1].peak(eqMidHz(p[2]),p[1],0.9f) ;
+			s.bq[2].highShelf(8000.0f,p[3]) ;
+			if (p[4]) s.bq[3].highPass(80.0f) ; else s.bq[3].flat() ;
+		}
+		float out=powf(10.0f,p[5]/20.0f) ;
+		int nb=p[4]?4:3 ;
+		for (int i=0;i<n;i++) {
+			float l=L[i], r=R[i] ;
+			for (int b=0;b<nb;b++) { l=s.bq[b].run(l,0) ; r=s.bq[b].run(r,1) ; }
+			L[i]=l*out ; R[i]=r*out ;
+		}
+		break ;
+	}
+	case InsertFx::SATURA: {
+		float g=powf(10.0f,p[0]*0.3f/20.0f) ;            // DRIVE: 0..30 dB
+		float make=0.5f/softSat(0.5f*g) ;   // (algo a -6 dB sale casi igual de fuerte)
+		float fc=1500.0f*powf(13.0f,p[1]/100.0f) ;       // TONO: 1.5k..20k
+		float a=1.0f-expf(-2.0f*float(M_PI)*fc/SR) ;
+		bool tone=p[1]<100 ;
+		float ceil=powf(10.0f,p[2]/20.0f) ;
+		float wet=p[3]/100.0f, dry=1.0f-wet ;
+		for (int i=0;i<n;i++) {
+			float l=softSat(L[i]*g)*make, r=softSat(R[i]*g)*make ;
+			if (tone) { s.lp[0]+=a*(l-s.lp[0]) ; s.lp[1]+=a*(r-s.lp[1]) ; l=s.lp[0] ; r=s.lp[1] ; }
+			l=L[i]*dry+l*wet ; r=R[i]*dry+r*wet ;
+			// el TECHO: un limitador (sube al instante, baja despacio)
+			float pk=fabsf(l)>fabsf(r)?fabsf(l):fabsf(r) ;
+			if (pk>s.peakEnv) s.peakEnv=pk ; else s.peakEnv+=(pk-s.peakEnv)*0.0002f ;
+			float gain=(s.peakEnv>ceil)?ceil/s.peakEnv:1.0f ;
+			L[i]=l*gain ; R[i]=r*gain ;
+		}
+		break ;
+	}
+	case InsertFx::DUCK: {
+		float floor=powf(10.0f,p[0]/20.0f) ;
+		float atk=p[1]>0?1.0f/(p[1]*SR/1000.0f):1.0f ;
+		float rel=expf(logf(0.01f)/(p[2]*SR/1000.0f)) ;
+		int seq=g_duckSeq ;
+		if (seq!=s.seq) { s.seq=seq ; s.target=g_duckAmt>s.env?g_duckAmt:s.env ; s.attacking=true ; }
+		for (int i=0;i<n;i++) {
+			if (s.attacking) {
+				s.env+=atk ;
+				if (s.env>=s.target) { s.env=s.target ; s.attacking=false ; }
+			} else s.env*=rel ;
+			float g=1.0f-s.env*(1.0f-floor) ;
+			L[i]*=g ; R[i]*=g ;
+		}
+		break ;
+	}
+	case InsertFx::CRUSH: {
+		float step=2.0f/float(1<<p[0]) ;
+		float inc=p[1]*1000.0f/SR ;
+		float wet=p[2]/100.0f, dry=1.0f-wet ;
+		for (int i=0;i<n;i++) {
+			s.phase+=inc ;
+			if (s.phase>=1.0f) {
+				s.phase-=floorf(s.phase) ;
+				s.hold[0]=floorf(L[i]/step+0.5f)*step ;
+				s.hold[1]=floorf(R[i]/step+0.5f)*step ;
+			}
+			L[i]=L[i]*dry+s.hold[0]*wet ; R[i]=R[i]*dry+s.hold[1]*wet ;
+		}
+		break ;
+	}
+	case InsertFx::CHORUS: {
+		if (s.dl[0].empty()) s.reset(type) ;
+		float depth=(0.3f+p[0]/100.0f*7.0f)*SR/1000.0f ;   // CANTIDAD: 0.3..7.3 ms de vaivén
+		float hz=0.08f+p[1]/100.0f*4.0f ;                   // VELOCIDAD: 0.08..4 Hz
+		float base=12.0f*SR/1000.0f ;
+		float wet=p[2]/100.0f, dry=1.0f-wet*0.5f ;
+		const int M=4095 ;
+		for (int i=0;i<n;i++) {
+			s.dl[0][s.dw]=L[i] ; s.dl[1][s.dw]=R[i] ;
+			s.lfo+=hz/SR ; if (s.lfo>=1.0f) s.lfo-=1.0f ;
+			for (int c=0;c<2;c++) {
+				float ph=s.lfo+(c?0.5f:0.0f) ;
+				float d=base+depth*(0.5f+0.5f*sinf(2.0f*float(M_PI)*ph)) ;
+				float rp=float(s.dw)-d ;
+				while (rp<0) rp+=4096.0f ;
+				int i0=int(rp) ; float fr=rp-i0 ;
+				float v=s.dl[c][i0&M]*(1.0f-fr)+s.dl[c][(i0+1)&M]*fr ;
+				if (c==0) L[i]=L[i]*dry+v*wet ; else R[i]=R[i]*dry+v*wet ;
+			}
+			s.dw=(s.dw+1)&M ;
+		}
+		break ;
+	}
+	default: break ;
+	}
+}
+
+void InsertFx::Process(int chain,fixed *buffer,int frames) {
+	if (chain<0 || chain>=CHAINS || frames<=0) return ;
+	if (!g_init) { for (int c=0;c<CHAINS;c++) for (int s=0;s<SLOTS;s++) g_slot[c][s].reset(NONE) ; g_init=true ; }
+	Mixer *mx=Mixer::GetInstance() ;
+	int t0=mx->GetFxType(chain,0), t1=mx->GetFxType(chain,1) ;
+	if (t0==NONE && t1==NONE) {   // nada: ni se convierte
+		if (g_slot[chain][0].type!=NONE) g_slot[chain][0].reset(NONE) ;
+		if (g_slot[chain][1].type!=NONE) g_slot[chain][1].reset(NONE) ;
+		return ;
+	}
+	static std::vector<float> L, R ;
+	if ((int)L.size()<frames) { L.resize(frames) ; R.resize(frames) ; }
+	for (int i=0;i<frames;i++) { L[i]=buffer[2*i]*K ; R[i]=buffer[2*i+1]*K ; }
+	for (int s=0;s<SLOTS;s++) {
+		int t=mx->GetFxType(chain,s) ;
+		short p[PARAMS] ;
+		for (int k=0;k<PARAMS;k++) {   // (siempre en su rango: al cambiar de tipo, un bloque puede leer las de antes)
+			int v=mx->GetFxPar(chain,s,k), lo=ParamMin(t,k), hi=ParamMax(t,k) ;
+			p[k]=(short)(v<lo?lo:v>hi?hi:v) ;
+		}
+		if (t==NONE) { if (g_slot[chain][s].type!=NONE) g_slot[chain][s].reset(NONE) ; continue ; }
+		runSlot(g_slot[chain][s],t,p,&L[0],&R[0],frames) ;
+	}
+	const float B=1073741824.0f ;
+	for (int i=0;i<frames;i++) {
+		float l=L[i], r=R[i] ;
+		if (l>1.9f) l=1.9f ; if (l<-1.9f) l=-1.9f ;   // (que no se desborde el entero)
+		if (r>1.9f) r=1.9f ; if (r<-1.9f) r=-1.9f ;
+		buffer[2*i]=fixed(l*B) ; buffer[2*i+1]=fixed(r*B) ;
+	}
+}

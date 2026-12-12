@@ -46,7 +46,7 @@ MIFILES := \
 # trk2als: lo de Mutable Instruments (la reverb de los envíos y el sinte) es
 # C++11, siempre optimizado; TEST = su versión portátil (sin ensamblador de ARM de 32 bits)
 MUTABLE := $(PWD)/../sources/Externals/mutable
-SendFx.o PlaitsVoice.o $(MIFILES): CXXFLAGS += -std=gnu++11 -O2 -DTEST -include cstdio -include cmath -I$(MUTABLE) -Wno-unused -Wno-sign-compare
+SendFx.o InsertFx.o PlaitsVoice.o $(MIFILES): CXXFLAGS += -std=gnu++11 -O2 -DTEST -include cstdio -include cmath -I$(MUTABLE) -Wno-unused -Wno-sign-compare
 
 # trk2als: el acid del sinte (Open303, de Robin Schmidt, MIT): siempre optimizado
 OPEN303 := $(PWD)/../sources/Externals/open303
@@ -304,7 +304,7 @@ COMMONFILES := \
 	AudioOut.o \
 	DummyAudioOut.o PlayerChannel.o AudioFileStreamer.o \
 	MixBus.o \
-	MixerService.o SendBus.o SendFx.o PlayerMixer.o PlaitsVoice.o $(MIFILES) MidiKeys.o AudioIO.o MidiCapture.o SysVolume.o MidiMap.o MidiOut.o AcidVoice.o o303_all.o \
+	MixerService.o SendBus.o SendFx.o InsertFx.o PlayerMixer.o PlaitsVoice.o $(MIFILES) MidiKeys.o AudioIO.o MidiCapture.o SysVolume.o MidiMap.o MidiOut.o AcidVoice.o o303_all.o \
 	Service.o ServiceRegistry.o SubService.o \
 	Variable.o VariableContainer.o WatchedVariable.o \
 	SoundFontPreset.o SoundFontManager.o SoundFontSample.o \

@@ -28,6 +28,8 @@ public:
     virtual void SetSoftclip(int clip, int gain);
     virtual void SetMasterVolume(int volume) ;
 	virtual bool Clipped() ;
+	// trk2als: lo sumado, antes del volumen (el master: sus efectos)
+	virtual void PreVolume(fixed *buffer,int samplecount) {}
 	
 private:
   fixed hardClip(fixed sample);

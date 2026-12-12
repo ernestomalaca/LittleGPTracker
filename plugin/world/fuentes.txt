@@ -36,6 +36,7 @@
 ../sources/Application/Mixer/MixerService.cpp
 ../sources/Application/Mixer/SendBus.cpp
 ../sources/Application/Mixer/SendFx.cpp
+../sources/Application/Mixer/InsertFx.cpp
 ../sources/Application/Model/Clip.cpp
 ../sources/Application/Model/Config.cpp
 ../sources/Application/Model/Groove.cpp

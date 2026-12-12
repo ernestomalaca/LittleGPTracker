@@ -78,7 +78,7 @@ foreach(f ${CHANCHO_FUENTES})
         set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "${PRIMERO};-w")
     endif()
 endforeach()
-set_source_files_properties(../sources/Application/Instruments/PlaitsVoice.cpp ../sources/Application/Mixer/SendFx.cpp
+set_source_files_properties(../sources/Application/Instruments/PlaitsVoice.cpp ../sources/Application/Mixer/SendFx.cpp ../sources/Application/Mixer/InsertFx.cpp
     PROPERTIES COMPILE_OPTIONS "-DTEST;-include;cstdio;-include;cmath;-I${MUT};-w")
 set_source_files_properties(../sources/Application/Instruments/AcidVoice.cpp
     PROPERTIES COMPILE_OPTIONS "${PRIMERO};-I${O303};-w")

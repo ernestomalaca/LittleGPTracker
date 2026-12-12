@@ -2741,6 +2741,12 @@ void SampleInstrument::readLoop(renderParams *rp,int n) {
 }
 
 int g_warpRealtimeBlocks=0, g_warpCacheBlocks=0 ;
+// trk2als: la pista espera su warp complex (en silencio): cuándo fue la última vez
+static volatile unsigned long g_warpWaitMs[SONG_CHANNEL_COUNT] ;
+bool SampleInstrument::WarpWaiting(int ch) {
+	if (ch<0 || ch>=SONG_CHANNEL_COUNT || !g_warpWaitMs[ch]) return false ;
+	return System::GetInstance()->GetClock()-g_warpWaitMs[ch]<200 ;
+}
 
 void SampleInstrument::renderComplex(int channel,renderParams *rp,int size) {
 	int ch=rp->channelCount_>1?2:1 ;
@@ -2902,6 +2908,7 @@ void SampleInstrument::renderComplex(int channel,renderParams *rp,int size) {
 			if (waitBar || (!rp->simpler_ && rp->warpFresh_ && WarpCache::Building(key))) {
 				if (!rp->warpWaitSince_) rp->warpWaitSince_=now ;
 				if (now-rp->warpWaitSince_<15000) {
+					if (channel>=0 && channel<SONG_CHANNEL_COUNT) g_warpWaitMs[channel]=now ;   // (la Session lo pinta en gris)
 					if ((int)warpOut_.size()<(size+2)*ch) warpOut_.resize((size+2)*ch) ;
 					for (int i=0;i<(size+2)*ch;i++) warpOut_[i]=0 ;
 					rp->complexPos_=int(rp->position_) ;

@@ -96,6 +96,7 @@ bool AudioMixer::Render(fixed *buffer,int samplecount) {
      //  Apply volume
 
      if (gotData) {
+         PreVolume(buffer, samplecount);   // trk2als
          fixed *c = buffer;
          float damp = pow((float)masterVolume_ / 100, 4.0f);
 

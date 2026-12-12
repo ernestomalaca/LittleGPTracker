@@ -32,6 +32,15 @@ public:
     inline int GetFx(int p) { return fx_[p]; }
     inline void SetFx(int p, int value) { fx_[p] = (unsigned char)value; }
 
+    // trk2als: los efectos de cada pista (0..7) y del master (8): dos lugares
+    enum { FX_CHAINS = 9, FX_SLOTS = 2, FX_PARAMS = 6 };
+    inline int GetFxType(int c, int s) { return fxType_[c][s]; }
+    void SetFxType(int c, int s, int type);   // (con sus perillas de fábrica)
+    inline int GetFxPar(int c, int s, int p) { return fxPar_[c][s][p]; }
+    inline void SetFxPar(int c, int s, int p, int v) { fxPar_[c][s][p] = (short)v; }
+    void MoveFx(int to, int from);   // (borrar una pista: lo de la de al lado se recorre)
+    void ClearFx(int c);
+
 	virtual void SaveContent(TiXmlNode *node) ;
 	virtual void RestoreContent(TiXmlElement *element);
 private:
@@ -41,6 +50,8 @@ private:
     unsigned short channelLPF_[SONG_CHANNEL_COUNT];
     unsigned char channelSend_[SEND_COUNT][SONG_CHANNEL_COUNT];
     unsigned char fx_[FX_COUNT];
+    unsigned char fxType_[FX_CHAINS][FX_SLOTS];
+    short fxPar_[FX_CHAINS][FX_SLOTS][FX_PARAMS];
 } ;	
 
 #endif

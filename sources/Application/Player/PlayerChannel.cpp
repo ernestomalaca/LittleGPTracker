@@ -4,6 +4,7 @@
 #include "PlayerChannel.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Mixer/SendBus.h"
+#include "Application/Mixer/InsertFx.h"
 #include "Application/Model/Mixer.h"
 #include "Application/Player/SyncMaster.h"
 #include "Application/Utils/fixed.h"
@@ -140,6 +141,9 @@ bool PlayerChannel::Render(fixed *buffer,int samplecount) {
                  lpfPrevOutput_[1] = out_r;
              }
          }
+
+         // trk2als: los efectos de la pista (FX 1 -> FX 2), antes del volumen
+         InsertFx::Process(index_, buffer, samplecount);
 
          // Apply per-channel volume
          // trk2als: si cambió, en rampa a lo largo de este bloque (un salto

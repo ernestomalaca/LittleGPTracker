@@ -447,6 +447,17 @@ private:
 	int browseFor_ ;               // a qué instrumento
 	std::vector<std::string> browseList_ ;   // la lista de la racha (se lee una vez)
 	bool padsHere() ;
+	// trk2als: FX de la pista (Select + →)
+	bool fxMode_ ;
+	int fxInstrPage_ ;
+	Variable *fxTypeVar_[2] ;
+	Variable *fxParVar_[2][6] ;
+	std::string fxFmt_[2][6] ;
+	int fxChain() ;
+	void buildFxFields(int slot) ;
+	void fxSync() ;
+	void setFxMode(bool on) ;
+	void drawFxBody(int X,int Y,int W,int H) ;
 	bool showPads() ;
 	void drawXYHint() ;
 	bool padsShown_ ;
