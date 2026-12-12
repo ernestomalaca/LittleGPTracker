@@ -111,6 +111,13 @@ private:
 	const char *pageName_[5] ;
 	int pageTap_ ;           // L o R tocado solo: al soltar, cambia de página
 	void turnPage(int dir) ;
+	// trk2als: las pestañas fijas del instrumento: una por pantalla (página y
+	// fila donde empieza), con su nombre corto. Kit y clip de audio: no
+	int fixedTabs(int *pg,int *row,const char **nm) ;
+	int fixedTabNow(const int *pg,const int *row,int n) ;   // la de ahora
+	bool tabsFijas() ;
+	int drawCol() ;               // la columna de la caja del dibujo (-1: no hay)
+	void setDrawCol(int kd,int col) ;
 	int gridSlot(UIField &f) ;
 	void gridBox(int k,int &x,int &y,int &w,int &h) ;
 	bool oneRow() ;
@@ -149,7 +156,7 @@ private:
 	int tapPending_ ;         // Start en slice: tras la precuenta suena desde aquí
 	bool canMark() ;          // slice a mano: se pueden poner marcas
 	bool waveAPut_ ;          // A en un lugar vacío: la marca se pone al soltar (o al moverla)
-	void toggleDraw() ;
+	void toggleDraw(bool porFila=false) ;   // porFila: al dibujo de la fila donde está el cursor (Select)
 	void waveARelease() ;
 	// trk2als: one-shot, página AMP: Select entra a los fades (L / R los
 	// eligen; B + L / B + R con ← → los mueven y va sonando)

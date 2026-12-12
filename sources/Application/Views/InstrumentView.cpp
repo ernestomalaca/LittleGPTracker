@@ -1594,7 +1594,7 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		bool was=drawEditing() ;
 		FourCC land=0 ;
 		if (oneRow() && was) land=envEdit_?envID(envSel_):filtEdit_?filtBox_:synthEdit_?synthBox_:outEdit_?outBox_:(FourCC)SIP_S_MODE ;
-		toggleDraw() ;
+		toggleDraw(true) ;
 		if (!kitMode_) boxMode_=was ;
 		if (land) {   // a la fila que se estaba viendo
 			UIField *first=0, *hit=0 ;
@@ -2287,9 +2287,68 @@ void InstrumentView::gridBox(int k,int &x,int &y,int &w,int &h) {
 	y=GRID_Y+(oneRow()?0:(k/4)*(GRID_H+GRID_GAP)) ;
 }
 
+// trk2als: pestañas fijas (una por pantalla: SINTE · AMP · FLTR · FLTR ENV ·
+// MOD · XY · MÁS). Siempre las mismas y del mismo tamaño: no se recorren
+bool InstrumentView::tabsFijas() {
+	if (g_chanchoHost) return false ;   // (el plugin: después, como lo decida la consola)
+	return gridMode_ && !kitMode_ && !audioMode_ && current_ && current_->GetType()==IT_SAMPLE ;
+}
+
+int InstrumentView::fixedTabs(int *pg,int *row,const char **nm) {
+	int n=0 ;
+	for (int i=0;i<pageCount_ && n<10;i++) {
+		const char *p=pageName_[i] ;
+		if (!strcmp(p,"SAMPLER")) {
+			if (isSynth()) { pg[n]=i ; row[n]=0 ; nm[n++]="SINTE" ; pg[n]=i ; row[n]=1 ; nm[n++]="AMP" ; }
+			else { pg[n]=i ; row[n]=0 ; nm[n++]=sfMode_?"ZONAS":"SAMPLER" ; }
+		} else if (!strcmp(p,"FILTRO")) {
+			pg[n]=i ; row[n]=0 ; nm[n++]="FLTR" ;
+			pg[n]=i ; row[n]=1 ; nm[n++]="FLTR ENV" ;
+		} else if (!strcmp(p,"PALANCAS")) { pg[n]=i ; row[n]=0 ; nm[n++]="XY" ; }
+		else { pg[n]=i ; row[n]=0 ; nm[n++]=p ; }   // (AMP, MOD, MÁS)
+	}
+	return n ;
+}
+
+int InstrumentView::fixedTabNow(const int *pg,const int *row,int n) {
+	int r=shownRow() ;
+	if (r<0) r=0 ;
+	if (filtEdit_ || synthEdit_ || waveEdit_ || outEdit_ || modEdit_ || palEdit_ || zoneEdit_) r=0 ;
+	if (envEdit_ && !envFilter_ && !isSynth()) r=0 ;   // (multicapa: AMP es su página)
+	int best=-1 ;
+	for (int k=0;k<n;k++)
+		if (pg[k]==page_[1] && row[k]<=r) best=k ;
+	return best ;
+}
+
 void InstrumentView::turnPage(int dir) {
 	int kind=audioMode_?0:1 ;
 	int slot=(GetFocus() && GetFocus()->GetPosition()._y>=20)?gridSlot(*GetFocus()):0 ;
+	if (tabsFijas()) {   // de pestaña en pestaña (AMP y FLTR ENV son filas de su página)
+		int tp[10], tr[10] ;
+		const char *tn[10] ;
+		int n=fixedTabs(tp,tr,tn) ;
+		int cur=fixedTabNow(tp,tr,n) ;
+		if (n>0 && cur>=0) {
+			int t=(cur+dir+n)%n ;
+			int col=slot%4 ;
+			if (tp[t]!=page_[kind]) { page_[kind]=tp[t] ; lastFocusID_=0 ; onInstrumentChange() ; }
+			UIField *best=0, *rowFirst=0 ;
+			IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+			for (it->Begin();!it->IsDone();it->Next()) {
+				UIField &f=it->CurrentItem() ;
+				if (f.IsStatic() || f.GetPosition()._y<20) continue ;
+				int s=gridSlot(f) ;
+				if (s/4!=tr[t]) continue ;
+				if (!rowFirst || s<gridSlot(*rowFirst)) rowFirst=&f ;
+				if (s%4==col) best=&f ;
+			}
+			if (!best) best=rowFirst ;
+			if (best) { ClearFocus() ; SetFocus(best) ; lastFocusID_=((UIIntVarField *)best)->GetVariableID() ; }
+			isDirty_=true ;
+			return ;
+		}
+	}
 	page_[kind]=(page_[kind]+dir+pageCount_)%pageCount_ ;
 	lastFocusID_=0 ;
 	onInstrumentChange() ;
@@ -2348,7 +2407,36 @@ void InstrumentView::drawGrid() {
 	// trk2als: dibujando, en vez de las pestañas (que brincaban de lado al
 	// bajar): el dibujo de ahora en su globo, y a los lados a dónde llevan ↑ y ↓
 	int colPg[10], colKd[10], colCur=-1, colN=0 ;
-	if (drawEditing() && kind==1 && !kitMode_) colN=drawColumn(colPg,colKd,colCur) ;
+	if (kind==1 && tabsFijas()) {
+		// trk2als: las pestañas fijas: una por pantalla, siempre las mismas y del
+		// mismo tamaño; solo se enciende la de ahora (la puntita: arriba el
+		// dibujo, abajo las cajas)
+		int tp[10], tr[10] ;
+		const char *tn[10] ;
+		int n=fixedTabs(tp,tr,tn) ;
+		int cur=fixedTabNow(tp,tr,n) ;
+		bool up=drawEditing() ;
+		int x=10 ;
+		for (int k=0;k<n;k++) {
+			int nl=0 ;
+			for (const char *q=tn[k];*q;q++) if ((*q&0xC0)!=0x80) nl++ ;
+			int w=16*nl+12 ;
+			if (k==cur) {
+				FillRect(x,GRID_TABS_Y,w,28,fg,14) ;
+				DrawText(x+6,GRID_TABS_Y+6,tn[k],bg,1) ;
+				int px=x+w/2 ;
+				for (int q=0;q<8;q++) {
+					int tw=2*q+2 ;
+					if (up) FillRect(px-tw/2,GRID_TABS_Y-8+q,tw,1,fg) ;
+					else FillRect(px-tw/2,GRID_TABS_Y+28+(7-q),tw,1,fg) ;
+				}
+			} else DrawText(x+6,GRID_TABS_Y+6,tn[k],up?Mix(bg,fg,18):dim,1) ;
+			x+=w+4 ;
+		}
+		if (!up && n>1) DrawText(640-10-16*3,GRID_TABS_Y+6,"L·R",dim,1) ;
+		colN=-1 ;   // (ya están: ni el globo ni las de antes)
+	}
+	if (colN==0 && drawEditing() && kind==1 && !kitMode_) colN=drawColumn(colPg,colKd,colCur) ;
 	if (colN>1 && colCur>=0) {
 		std::string nm[10] ;
 		for (int k=0;k<colN;k++) {
@@ -2381,7 +2469,7 @@ void InstrumentView::drawGrid() {
 		DrawText(x+12,GRID_TABS_Y+6,nm[colCur].c_str(),bg,1) ;
 		for (int q=0;q<8;q++) { int tw=2*q+2 ; FillRect(x+w/2-tw/2,GRID_TABS_Y-8+q,tw,1,fg) ; }   // la puntita: hacia el dibujo
 	}
-	for (int i=0;i<pageCount_ && !(colN>1 && colCur>=0);i++) {
+	for (int i=0;i<pageCount_ && colN>=0 && !(colN>1 && colCur>=0);i++) {
 		// (multicapa: su primera pestaña son las zonas)
 		const char *pname=(sfMode_ && kind==1 && !strcmp(pageName_[i],"SAMPLER"))?"ZONAS":pageName_[i] ;
 		if (kind==1 && isSynth() && !strcmp(pageName_[i],"SAMPLER")) pname="SINTE" ;
@@ -2416,9 +2504,9 @@ void InstrumentView::drawGrid() {
 		} else DrawText(tx+12,GRID_TABS_Y+6,pname,dim,1) ;
 		tx+=w+8 ;
 	}
-	if (pageCount_>1 && !drawEditing()) DrawText(640-10-16*3,GRID_TABS_Y+6,"L·R",dim,1) ;
+	if (pageCount_>1 && !drawEditing() && colN>=0) DrawText(640-10-16*3,GRID_TABS_Y+6,"L·R",dim,1) ;
 	// la bandera donde se está: su valor aquí (su caja queda en la fila de abajito)
-	if (oneRow() && waveEdit_ && flagID) {
+	if (oneRow() && waveEdit_ && flagID && !tabsFijas()) {
 		char fn[24] ;
 		snprintf(fn,sizeof(fn),"%s %d%%",flagID==SIP_S_START?"INICIO":"FIN",current_->FindVariable(flagID)->GetInt()) ;
 		DrawText(640-10-14-12-16*int(strlen(fn)),GRID_TABS_Y+6,fn,fg,1) ;
@@ -2651,7 +2739,7 @@ void InstrumentView::drawGrid() {
 	// hay otra fila abajito (o arriba): dos rayitas, encendida la que se ve
 	// (dibujando no: ahí ↑ ↓ cambian de dibujo, y eso lo dicen los puntitos
 	// del panel; las rayitas hacían creer que movían de fila)
-	if (row>=0 && rows[0] && rows[1] && !drawEditing()) {
+	if (row>=0 && rows[0] && rows[1] && !drawEditing() && !tabsFijas()) {
 		int ix=640-10-16*3-26 ;
 		int nr=rows[2]?3:2 ;
 		for (int r=0;r<nr;r++)
@@ -4231,7 +4319,7 @@ void InstrumentView::enterWaveEdit(bool play) {
 
 // trk2als: Select: cajas <-> dibujo. Por ahora el dibujo editable son las
 // rebanadas a mano (página SONIDO, modo slice, slice by manual)
-void InstrumentView::toggleDraw() {
+void InstrumentView::toggleDraw(bool porFila) {
 	if (waveEdit_) { exitWaveEdit() ; return ; }
 	if (fadeEdit_) { fadeEdit_=false ; return ; }
 	if (envEdit_ || filtEdit_ || zoneEdit_ || synthEdit_ || outEdit_ || modEdit_ || palEdit_) { envNoteOff() ; envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ; return ; }
@@ -4249,6 +4337,27 @@ void InstrumentView::toggleDraw() {
 	(void)si ;
 	// FILTRO: su envolvente; AMP (classic / slice): la de volumen
 	bool fpage=!strcmp(pageName_[page_[1]],"FILTRO"), apage=!strcmp(pageName_[page_[1]],"AMP") ;
+	// trk2als: con Select, de las cajas al dibujo de SU fila (la envolvente si se
+	// estaba en sus cajas), no siempre al primero de la página: cada pantalla se
+	// edita de las dos formas sin saltar a otra
+	FourCC fid=0 ;
+	if (porFila && GetFocus() && !GetFocus()->IsStatic()) fid=((UIIntVarField *)GetFocus())->GetVariableID() ;
+	if (fid && fpage) {
+		static const FourCC flt[4]={SIP_S_FATK,SIP_S_FDEC,SIP_S_FSUS,SIP_S_FREL} ;
+		for (int p=0;p<4;p++) if (fid==flt[p]) { envEdit_=true ; envFilter_=true ; envSel_=p ; return ; }
+		if (fid==(FourCC)SIP_S_FTYPE || fid==(FourCC)SIP_S_FQ || fid==(FourCC)SIP_S_FHZ) { filtEdit_=true ; filtBox_=fid ; return ; }
+	}
+	if (fid && isSynth() && !strcmp(pageName_[page_[1]],"SAMPLER")) {
+		envFilter_=false ;
+		for (int p=0;p<5;p++)
+			if (fid==envID(p)) { envEdit_=true ; envSel_=p ; return ; }
+		if (fid==(FourCC)SIP_S_STIMB || fid==(FourCC)SIP_S_SMORPH || fid==(FourCC)SIP_S_SHARM ||
+		    fid==(FourCC)SIP_S_SDET || fid==(FourCC)SIP_S_SENG) synthBox_=fid ;   // (y en el dibujo, esa caja)
+	}
+	if (fid && isSynth() && !strcmp(pageName_[page_[1]],"MÁS") &&
+	    (fid==(FourCC)SIP_S_VOL || fid==(FourCC)SIP_S_PAN || fid==(FourCC)SIP_S_TRANSP || fid==(FourCC)SIP_S_POLY)) {
+		outEdit_=true ; outBox_=fid ; return ;
+	}
 	if (fpage) {   // FILTRO: primero el filtro (su curva); abajo, su envolvente
 		filtEdit_=true ;
 		filtBox_=SIP_S_FHZ ;
@@ -4405,6 +4514,7 @@ void InstrumentView::hopDrawing(int dir) {
 	int n=drawColumn(pg,kd,cur) ;
 	if (cur<0 || cur+dir<0 || cur+dir>=n) return ;
 	int t=cur+dir ;
+	int col=g_chanchoHost?-1:drawCol() ;   // (en la consola: la misma columna en el dibujo de al lado)
 	if (waveEdit_) exitWaveEdit() ;
 	envNoteOff() ;
 	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ;
@@ -4422,7 +4532,50 @@ void InstrumentView::hopDrawing(int dir) {
 		if (kd[t]==1) { filtEdit_=true ; filtBox_=SIP_S_FHZ ; }
 		else { envEdit_=true ; envFilter_=true ; envSel_=0 ; }
 	} else toggleDraw() ;
+	if (col>=0) setDrawCol(kd[t],col) ;
 	isDirty_=true ;
+}
+
+// trk2als: la columna (0..3) de la caja que mueve el dibujo de ahora
+int InstrumentView::drawCol() {
+	if (envEdit_) return envSel_>3?0:envSel_ ;
+	FourCC id=palEdit_?palBox_:drawBoxID() ;
+	if (!id) return -1 ;
+	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		UIField &f=it->CurrentItem() ;
+		if (!f.IsStatic() && f.GetPosition()._y>=20 && ((UIIntVarField &)f).GetVariableID()==id) return gridSlot(f)%4 ;
+	}
+	return -1 ;
+}
+
+// y en el dibujo nuevo, la caja de esa columna (si ahí hay una que mueva)
+void InstrumentView::setDrawCol(int kd,int col) {
+	if (col<0) return ;
+	if (col>3) col=3 ;
+	if (envEdit_) { envSel_=col ; return ; }
+	if (filtEdit_) {
+		static const FourCC f[4]={SIP_S_FTYPE,SIP_S_FHZ,SIP_S_FQ,SIP_S_FQ} ;
+		filtBox_=f[col] ;
+		return ;
+	}
+	if (palEdit_) {
+		static const FourCC p[4]={PAL_EJE,PAL_LO,PAL_HI,PAL_INV} ;
+		palBox_=p[col] ;
+		return ;
+	}
+	if (!synthEdit_ && !outEdit_) return ;
+	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		UIField &f=it->CurrentItem() ;
+		if (f.IsStatic() || f.GetPosition()._y<20 || gridSlot(f)!=col) continue ;
+		FourCC id=((UIIntVarField &)f).GetVariableID() ;
+		if (synthEdit_ && (id==(FourCC)SIP_S_SENG || id==(FourCC)SIP_S_SHARM || id==(FourCC)SIP_S_STIMB ||
+		                   id==(FourCC)SIP_S_SMORPH || id==(FourCC)SIP_S_SDET)) synthBox_=id ;
+		if (outEdit_ && (id==(FourCC)SIP_S_VOL || id==(FourCC)SIP_S_PAN || id==(FourCC)SIP_S_TRANSP || id==(FourCC)SIP_S_POLY)) outBox_=id ;
+		return ;
+	}
+	(void)kd ;
 }
 
 // trk2als: el dibujo del filtro: su curva de respuesta. Izq / der cambia el
