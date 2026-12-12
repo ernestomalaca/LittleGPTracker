@@ -4539,7 +4539,7 @@ void InstrumentView::hopDrawing(int dir) {
 // trk2als: la columna (0..3) de la caja que mueve el dibujo de ahora
 int InstrumentView::drawCol() {
 	if (envEdit_) return envSel_>3?0:envSel_ ;
-	FourCC id=palEdit_?palBox_:drawBoxID() ;
+	FourCC id=palEdit_?palBox_:modEdit_?modBox_:drawBoxID() ;
 	if (!id) return -1 ;
 	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
 	for (it->Begin();!it->IsDone();it->Next()) {
@@ -4564,17 +4564,29 @@ void InstrumentView::setDrawCol(int kd,int col) {
 		palBox_=p[col] ;
 		return ;
 	}
-	if (!synthEdit_ && !outEdit_) return ;
+	if (!synthEdit_ && !outEdit_ && !modEdit_) return ;
+	// la caja de esa columna en la fila de arriba (o la más cercana que mueva)
+	FourCC best=0 ;
+	int bestD=99 ;
 	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
 	for (it->Begin();!it->IsDone();it->Next()) {
 		UIField &f=it->CurrentItem() ;
-		if (f.IsStatic() || f.GetPosition()._y<20 || gridSlot(f)!=col) continue ;
+		if (f.IsStatic() || f.GetPosition()._y<20 || gridSlot(f)>3) continue ;
 		FourCC id=((UIIntVarField &)f).GetVariableID() ;
-		if (synthEdit_ && (id==(FourCC)SIP_S_SENG || id==(FourCC)SIP_S_SHARM || id==(FourCC)SIP_S_STIMB ||
-		                   id==(FourCC)SIP_S_SMORPH || id==(FourCC)SIP_S_SDET)) synthBox_=id ;
-		if (outEdit_ && (id==(FourCC)SIP_S_VOL || id==(FourCC)SIP_S_PAN || id==(FourCC)SIP_S_TRANSP || id==(FourCC)SIP_S_POLY)) outBox_=id ;
-		return ;
+		bool ok=false ;
+		if (synthEdit_) ok=(id==(FourCC)SIP_S_SENG || id==(FourCC)SIP_S_SHARM || id==(FourCC)SIP_S_STIMB ||
+		                    id==(FourCC)SIP_S_SMORPH || id==(FourCC)SIP_S_SDET) ;
+		if (outEdit_) ok=(id==(FourCC)SIP_S_VOL || id==(FourCC)SIP_S_PAN || id==(FourCC)SIP_S_TRANSP || id==(FourCC)SIP_S_POLY) ;
+		if (modEdit_) ok=modSrcOf(id)==modSrc_ ;
+		if (!ok) continue ;
+		int d=gridSlot(f)-col ;
+		if (d<0) d=-d ;
+		if (d<bestD) { bestD=d ; best=id ; }
 	}
+	if (!best) return ;
+	if (synthEdit_) synthBox_=best ;
+	if (outEdit_) outBox_=best ;
+	if (modEdit_) modBox_=best ;
 	(void)kd ;
 }
 
