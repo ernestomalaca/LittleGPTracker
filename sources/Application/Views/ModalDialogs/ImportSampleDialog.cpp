@@ -189,7 +189,10 @@ void SampleFilePreview(Path element, ViewData *viewData_, int toInstr_, bool aud
 			// trk2als: si los loops entran en complex, la prueba también: se
 			// estira por detrás y suena cuando está (SampleFilePreviewTick)
 			const char *lw=Config::GetInstance()->GetValue("LOOPWARP") ;
-			if (lw && !strcasecmp(lw,"complex") && WarpStretch::Available()) {
+			// trk2als: la batería se escucha (y entra) en re-pitch; y con la
+			// consola caliente (80 °C) la prueba no estira: suena en re-pitch
+			bool plain=SampleInstrument::IsDrumLoop(element.GetPath().c_str()) || WarpCache::HeatLevel()>=2 ;
+			if (lw && !strcasecmp(lw,"complex") && WarpStretch::Available() && !plain) {
 				WavFile *w2=WavFile::Open(element.GetPath().c_str()) ;
 				int rate=w2?w2->GetSampleRate(-1):44100 ;
 				long frames=w2?w2->GetSize(-1):0 ;

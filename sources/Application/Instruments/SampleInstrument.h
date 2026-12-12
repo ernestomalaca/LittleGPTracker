@@ -432,6 +432,7 @@ private:
 	   void synthMods(renderParams *rp,int size) ;   // trk2als: MOD: lo que mueven las fuentes en este bloque
    public:
 	   // trk2als: MOD, para la pantalla: nombres y valores
+	   static bool IsDrumLoop(const char *path) ;   // trk2als: va en re-pitch
 	   static bool WarpWaiting(int ch) ;   // trk2als: la pista espera su warp complex (callada)
 	   static const char *ModShapeName(int i) ;   // seno, tri, sierra, cuadro, azar
 	   static const char *ModRateName(int i) ;    // 1/32 .. 4 compases

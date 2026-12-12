@@ -71,6 +71,7 @@ public:
 	static void SetEnabled(bool on) ;
 	// °C: desde 'warm' nada especulativo; desde 'hot' un solo hilo (la consola frena a 85)
 	static void SetHeat(int warm,int hot) ;
+	static int HeatLevel() ;   // trk2als: 0 normal, 1 tibio, 2 caliente
 	static bool Enabled() ;
 } ;
 

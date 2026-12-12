@@ -1357,7 +1357,19 @@ void SampleInstrument::InitAudioClip() {
 	// trk2als: con qué warp entran los loops nuevos (config.xml:
 	// <LOOPWARP value="complex"/>; si no, re-pitch)
 	const char *lw=Config::GetInstance()->GetValue("LOOPWARP") ;
-	if (lw && !strcasecmp(lw,"complex") && WarpStretch::Available()) warp_->SetInt(1) ;
+	// trk2als: los loops de batería, en re-pitch (suenan bien así, entran ya
+	// y no calientan la consola); lo demás con lo de config.xml
+	int idx=GetSampleIndex() ;
+	bool drums=idx>=0 && IsDrumLoop(SamplePool::GetInstance()->SourcePath(idx).c_str()) ;
+	if (lw && !strcasecmp(lw,"complex") && WarpStretch::Available() && !drums) warp_->SetInt(1) ;
+}
+
+// trk2als: un loop de batería (por su carpeta o su nombre: "Drum loops", "drums"...)
+bool SampleInstrument::IsDrumLoop(const char *path) {
+	if (!path) return false ;
+	std::string low(path) ;
+	for (size_t i=0;i<low.size();i++) low[i]=tolower((unsigned char)low[i]) ;
+	return low.find("drum")!=std::string::npos || low.find("break")!=std::string::npos ;
 }
 
 void SampleInstrument::startTail(int channel) {

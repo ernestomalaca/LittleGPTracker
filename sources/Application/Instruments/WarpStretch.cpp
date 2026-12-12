@@ -969,6 +969,8 @@ int WarpPreview::Request(const char *in,const char *out,double ratio,float trans
 bool WarpPreview::Ready(int job) { return job>0 && pvDone.load()==job && pvGen.load()==job ; }
 bool WarpPreview::Failed(int job) { return job>0 && pvFail.load()==job ; }
 
+int WarpCache::HeatLevel() { return heatLevel() ; }
+
 void WarpCache::SetHeat(int warm,int hot) {
 	if (warm>0) heatWarm=warm ;
 	if (hot>0) heatHot=hot ;
@@ -1038,6 +1040,7 @@ float WarpCache::Transpose(void *) { return 1.0f ; }
 void WarpCache::SetBudget(int) {}
 void WarpCache::SetEnabled(bool) {}
 void WarpCache::SetHeat(int,int) {}
+int WarpCache::HeatLevel() { return 0 ; }
 bool WarpCache::Enabled() { return false ; }
 void WarpStretch::Configure(int channels,int) { channels_=channels ; }
 void WarpStretch::Reset() {}
