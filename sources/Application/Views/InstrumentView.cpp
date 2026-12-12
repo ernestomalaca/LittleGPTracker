@@ -4240,10 +4240,20 @@ bool InstrumentView::firstScreen() {
 	return n>0 && fixedTabNow(tp,tr,n)==0 ;
 }
 
+// trk2als: los botones llegan con el candado del audio puesto (así venía de
+// LGPT); leer la tarjeta con él puesto deja al audio sin turno (se cortaba).
+// Esto lo suelta mientras dura y lo vuelve a poner al salir
+struct SinCandado {
+	int n ;
+	SinCandado() { n=MixerService::GetInstance()->ReleaseAll() ; }
+	~SinCandado() { MixerService::GetInstance()->Reacquire(n) ; }
+} ;
+
 void InstrumentView::browseSimilar(int dir) {
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	SoundLauncher *l=SoundLauncher::Current() ;
 	if (!si || !l) return ;
+	SinCandado libre ;   // (la lista se lee de la tarjeta: el audio sigue mientras)
 	gesturePending_=false ;   // (el cambio entra después: no es un gesto de cajas)
 	int kind=isSynth()?InstrumentPresets::PK_SYNTH:(si->IsZoned()?InstrumentPresets::PK_MULTI:InstrumentPresets::PK_SAMPLE) ;
 	l->Open(viewData_->currentInstrument_,this) ;
