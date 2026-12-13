@@ -1571,7 +1571,18 @@ void InstrumentView::warpToNext(int offset) {
 
 static FourCC focusID(FieldView &fv) ;
 
+// trk2als: FX: al terminar de atender el botón, lo de las cajas pasa al
+// Mixer (y a las tarjetas) en ese mismo momento, no hasta el siguiente cuadro
+struct FxSyncAlSalir {
+	InstrumentView *v ;
+	FxSyncAlSalir(InstrumentView *x):v(x) {}
+	~FxSyncAlSalir() { v->FxSyncNow() ; }
+} ;
+
+void InstrumentView::FxSyncNow() { fxSync() ; }
+
 void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
+	FxSyncAlSalir fxs(this) ;
 	// trk2als: Select + ↑ ↓ (llega como R + ↑ ↓) en la primera pantalla: el
 	// sonido parecido de antes / de después (en el dibujo o en las cajas)
 	if (pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !kitRec_ && !kitTrim_ && firstScreen()) {
@@ -3031,8 +3042,7 @@ void InstrumentView::fxSync() {
 		mx->SetFxType(c,s,t) ;
 		lastFocusID_=FX_TYPE_ID(s) ;
 		onInstrumentChange() ;
-		View::SetNotification(InsertFx::TypeName(t)) ;
-		isDirty_=true ;
+		isDirty_=true ;   // (el nombre ya sale grande en su tarjeta)
 		return ;
 	}
 	int n=InsertFx::ParamCount(t) ;
