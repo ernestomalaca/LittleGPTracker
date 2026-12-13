@@ -1580,7 +1580,7 @@ void ClipView::DrawView() {
         drawCurves();
         return;
     }
-    if (audio()) { drawAudio(); return; }   // trk2als: el loop de audio
+    if (audio()) { g_gridX = 8; g_stepW = 39; drawAudio(); return; }   // trk2als: el loop de audio (a todo lo ancho: no hay teclas)
 
     std::vector<Note> notes;
     readNotes(notes);
@@ -3414,7 +3414,6 @@ void ClipView::drawAudio() {
     }
     // abajo, donde va la velocity: el archivo entero chiquito, con el loop y el compás que ves
     FillRect(GRID_X, VEL_Y, gw, VEL_H, Mix(bg, fg, GridPct(5)), 4);
-    DrawText(8, VEL_Y + VEL_H / 2 - 6, "clip", dim, 0);
     if (npages > 0) {
         int first = (page >= 16) ? page - 15 : 0;
         int shown = std::min(16, npages - first);
