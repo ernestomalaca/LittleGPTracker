@@ -29,6 +29,8 @@ UIIntVarField::UIIntVarField(
 	yOffset_=yOffset ;
   displayOffset_ = displayOffset;
 	drawnLen_ = 0 ;
+	order_ = 0 ;
+	orderCount_ = 0 ;
 } ;
 
 void UIIntVarField::Draw(GUIWindow &w,int offset) {
@@ -87,6 +89,16 @@ void UIIntVarField::Text(char *buffer, int size) {
 
 void UIIntVarField::ProcessArrow(unsigned short mask) {
 	int value=src_.GetInt() ;
+	if (order_ && orderCount_>0) {
+		int at=0 ;
+		for (int i=0;i<orderCount_;i++) if (order_[i]==value) { at=i ; break ; }
+		if (mask==EPBM_UP || mask==EPBM_RIGHT) at++ ;
+		if (mask==EPBM_DOWN || mask==EPBM_LEFT) at-- ;
+		if (at<0) at=0 ;
+		if (at>=orderCount_) at=orderCount_-1 ;
+		src_.SetInt(order_[at]) ;
+		return ;
+	}
 
 	switch(mask) {
 		case EPBM_UP:

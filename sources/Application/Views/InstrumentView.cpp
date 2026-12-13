@@ -637,6 +637,12 @@ InstrumentType InstrumentView::getInstrumentType() {
     return instrument->GetType() ;
 } ;
 
+// trk2als: los modos de warp se recorren en el orden de Live: beats, tonos,
+// re-pitch, complex (por dentro siguen con su número de siempre, así los
+// proyectos guardados no cambian)
+static const int g_warpOrder[4]={2,3,0,1} ;                                          // clips de audio
+static const int g_sWarpOrder[5]={SW_OFF,SW_BEATS,SW_TONES,SW_REPITCH,SW_COMPLEX} ;  // Sampler
+
 void InstrumentView::onInstrumentChange() {
 
 	ClearFocus() ;
@@ -1129,7 +1135,7 @@ void InstrumentView::fillSampleParameters() {
 				// del loop, o los fades de las rebanadas)
 				if (mode!=SM_SYNTH) {   // (el sinte no tiene sample que estirar ni marcas)
 				v=instrument->FindVariable(SIP_S_WARP) ;
-				ADD(new UIIntVarField(GAT(0),*v,"WARP: %s",0,4,1,1)) ;
+				{ UIIntVarField *wf=new UIIntVarField(GAT(0),*v,"WARP: %s",0,4,1,1) ; wf->SetOrder(g_sWarpOrder,5) ; ADD(wf) ; }
 				v=instrument->FindVariable(SIP_S_SNAP) ;
 				ADD(new UIIntVarField(GAT(1),*v,"SNAP: %s",0,1,1,1)) ;
 				}
@@ -1367,7 +1373,7 @@ void InstrumentView::fillSampleParameters() {
 			if (v->GetInt()<=0) v->SetInt(instrument->FindVariable(SIP_LOOPBARS)->GetInt()) ;
 			ADD(new UIIntVarField(GAT(2),*v,"LARGO: %dcomp",1,16,1,4)) ;
 			v=instrument->FindVariable(SIP_WARP) ;
-			ADD(new UIIntVarField(GAT(3),*v,"WARP: %s",0,3,1,1)) ;
+			{ UIIntVarField *wf=new UIIntVarField(GAT(3),*v,"WARP: %s",0,3,1,1) ; wf->SetOrder(g_warpOrder,4) ; ADD(wf) ; }
 			if (instrument->FindVariable(SIP_WARP)->GetInt()>=1) {   // (complex y beats: el tono no lo cambia el tempo)
 				v=instrument->FindVariable(SIP_TRANSPOSE) ;
 				ADD(new UIIntVarField(GAT(4),*v,"TRANSP: %+dst",-24,24,1,12)) ;
@@ -1406,7 +1412,7 @@ void InstrumentView::fillSampleParameters() {
 		LABEL("WARP") ;
 		bool complex=(instrument->FindVariable(SIP_WARP)->GetInt()==1 || instrument->FindVariable(SIP_WARP)->GetInt()==3) ;   // (complex o tonos)
 		v=instrument->FindVariable(SIP_WARP) ;
-		ADD(new UIIntVarField(AT(L),*v,"warp: %s",0,3,1,1)) ;
+		{ UIIntVarField *wf=new UIIntVarField(AT(L),*v,"warp: %s",0,3,1,1) ; wf->SetOrder(g_warpOrder,4) ; ADD(wf) ; }
 		v=instrument->FindVariable(SIP_LOOPBPM) ;
 		ADD(new UIIntVarField(AT(R),*v,"bpm: %3d",0,300,1,10)) ;
 		// complex: "124>120" junto al bpm; re-pitch: cuánto sube o baja la

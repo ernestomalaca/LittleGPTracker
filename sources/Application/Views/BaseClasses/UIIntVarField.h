@@ -26,6 +26,9 @@ public:
   FourCC GetVariableID() ;
   // trk2als: el texto que dibujaría (para dibujarlo de otra forma) y su rango
   void Text(char *buffer, int size) ;
+  // trk2als: el orden en que se recorren los valores (si no es 0,1,2...): las
+  // flechas pasan al vecino en esta lista. La lista tiene que seguir viva
+  void SetOrder(const int *order,int count) { order_=order ; orderCount_=count ; }
   int Min() { return min_ ; }
   int Max() { return max_ ; }
 	Variable &GetVariable() ;
@@ -43,6 +46,8 @@ protected:
 	Variable &src_ ;
 	const char *format_ ;
 	int min_ ;
+	const int *order_ ;
+	int orderCount_ ;
 	int max_ ;
 	int xOffset_ ;
 	int yOffset_ ;
