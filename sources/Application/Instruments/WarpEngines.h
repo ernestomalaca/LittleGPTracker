@@ -21,7 +21,14 @@
 class WarpEngineST {
 	enum { QCAP=65536, CHUNK=512 } ;
 public:
-	WarpEngineST():ch_(0),tempo_(1.0),pitch_(1.0),owed_(0),qHead_(0),qLen_(0) {}
+	// SoundTouch trabaja a brincos: una tanda (~1 ms en la consola) cada ~65 ms.
+	// Con varios loops arrancando en el mismo 1, las tandas caían todas en el
+	// mismo bloque (5 loops = bloque tarde). Cada motor guarda una reserva de
+	// salida distinta, así cada uno hace su tanda en un bloque diferente
+	WarpEngineST():ch_(0),tempo_(1.0),pitch_(1.0),owed_(0),qHead_(0),qLen_(0) {
+		static int count=0 ;
+		phase_=(count++%8)*352 ;
+	}
 	void configure(int ch) {
 		ch_=ch ;
 		st_.setSampleRate(44100) ;
@@ -43,7 +50,7 @@ public:
 	// tanda (la salida le sale de a tandas), más holgura para cambios de tempo
 	int lookahead() {
 		int need=st_.getSetting(SETTING_INITIAL_LATENCY)+st_.getSetting(SETTING_NOMINAL_INPUT_SEQUENCE) ;
-		need+=need/2+2048 ;
+		need+=need/2+2048+int(phase_*(tempo_>1.0?tempo_:1.0)*1.5) ;
 		return need<QCAP-16384?need:QCAP-16384 ;
 	}
 	// la entrada espera en una cola y se le da a SoundTouch de a poco, lo
@@ -62,7 +69,7 @@ public:
 	}
 	void process(float **in,int nIn,float **out,int nOut) {
 		if (nIn>0) put(in,nIn) ;
-		int need=owed_+nOut ;
+		int need=owed_+nOut+phase_ ;
 		while ((int)st_.numSamples()<need && qLen_>0) {
 			int m=qLen_<CHUNK?qLen_:CHUNK ;
 			st_.putSamples(&q_[size_t(qHead_)*ch_],m) ;
@@ -94,7 +101,7 @@ private:
 	double tempo_,pitch_ ;
 	int owed_ ;
 	std::vector<float> buf_,q_ ;
-	int qHead_,qLen_ ;
+	int qHead_,qLen_,phase_ ;
 } ;
 
 class WarpEngineHome {
