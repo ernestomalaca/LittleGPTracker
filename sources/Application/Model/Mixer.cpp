@@ -34,6 +34,7 @@ void Mixer::Clear() {
 void Mixer::ClearFx(int c) {
     for (int s = 0; s < FX_SLOTS; s++) {
         fxType_[c][s] = 0;
+        fxOff_[c][s] = 0;
         for (int p = 0; p < FX_PARAMS; p++) fxPar_[c][s][p] = 0;
     }
 }
@@ -46,6 +47,7 @@ void Mixer::SetFxType(int c, int s, int type) {
 
 void Mixer::MoveFx(int to, int from) {
     memcpy(fxType_[to], fxType_[from], sizeof(fxType_[to]));
+    memcpy(fxOff_[to], fxOff_[from], sizeof(fxOff_[to]));
     memcpy(fxPar_[to], fxPar_[from], sizeof(fxPar_[to]));
 }
 
@@ -60,6 +62,7 @@ void Mixer::SaveContent(TiXmlNode *node) {
     saveHexBuffer(node, "FX", fx_, FX_COUNT);
     // trk2als: los efectos de las pistas: tipo, y sus perillas (cada una +32768, en 4 hex)
     saveHexBuffer(node, "FXTYPE", &fxType_[0][0], FX_CHAINS * FX_SLOTS);
+    saveHexBuffer(node, "FXOFF", &fxOff_[0][0], FX_CHAINS * FX_SLOTS);
     {
         unsigned char b[FX_CHAINS * FX_SLOTS * FX_PARAMS * 2];
         const short *v = &fxPar_[0][0][0];
@@ -92,6 +95,8 @@ void Mixer::RestoreContent(TiXmlElement *element) {
             restoreHexBuffer(current, fx_);
         } else if (!strcmp("FXTYPE", value)) {
             restoreHexBuffer(current, &fxType_[0][0]);
+        } else if (!strcmp("FXOFF", value)) {
+            restoreHexBuffer(current, &fxOff_[0][0]);
         } else if (!strcmp("FXPAR", value)) {
             unsigned char b[FX_CHAINS * FX_SLOTS * FX_PARAMS * 2];
             memset(b, 0x80, sizeof(b));

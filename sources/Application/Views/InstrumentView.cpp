@@ -1583,6 +1583,20 @@ void InstrumentView::FxSyncNow() { fxSync() ; }
 
 void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	FxSyncAlSalir fxs(this) ;
+	// trk2als: FX: B + Select (el gesto de mutear) apaga / prende el efecto
+	// encendido, para comparar con y sin él
+	if (fxMode_ && pressed && (mask==(EPBM_R|EPBM_B) || mask==(EPBM_B|EPBM_SELECT))) {   // (B y luego Select llega como R + B, el mute de la Session)
+		selTap_=false ;
+		Mixer *mx=Mixer::GetInstance() ;
+		int c=fxChain(), s=page_[1]<0?0:page_[1]>1?1:page_[1] ;
+		if (mx->GetFxType(c,s)!=InsertFx::NONE) {
+			bool off=!mx->GetFxOff(c,s) ;
+			mx->SetFxOff(c,s,off) ;
+			View::SetNotification(off?"FX apagado":"FX prendido") ;
+			isDirty_=true ;
+		}
+		return ;
+	}
 	// trk2als: Select + ↑ ↓ (llega como R + ↑ ↓) en la primera pantalla: el
 	// sonido parecido de antes / de después (en el dibujo o en las cajas)
 	if (pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !kitRec_ && !kitTrim_ && firstScreen()) {
@@ -3143,7 +3157,13 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 		DrawText(X+12,Y+H-36,"en TIPO",dim,1) ;
 		return ;
 	}
-	DrawText(X+12,Y+40,InsertFx::TypeName(t),on?fg:Mix(bg,fg,75),2) ;
+	bool off=mx->GetFxOff(c,s) ;
+	DrawText(X+12,Y+40,InsertFx::TypeName(t),off?Mix(bg,fg,35):on?fg:Mix(bg,fg,75),2) ;
+	if (off) {   // apagado: la tarjeta en gris, sin medidor
+		DrawText(X+W-12-16*7,Y+12,"apagado",ColorOf(CD_HILITE1),1) ;
+		DrawText(X+12,Y+H-84,"B+Select: prende",dim,1) ;
+		return ;
+	}
 	// la curva y, a la derecha, el medidor de lo que sale
 	int cx=X+8, cw=W-44, cy=Y+86, ch=H-196 ;
 	drawFxCurve(t,p,cx,cy,cw,ch) ;

@@ -38,6 +38,8 @@ public:
     void SetFxType(int c, int s, int type);   // (con sus perillas de fábrica)
     inline int GetFxPar(int c, int s, int p) { return fxPar_[c][s][p]; }
     inline void SetFxPar(int c, int s, int p, int v) { fxPar_[c][s][p] = (short)v; }
+    inline bool GetFxOff(int c, int s) { return fxOff_[c][s] != 0; }   // apagado (para comparar)
+    inline void SetFxOff(int c, int s, bool off) { fxOff_[c][s] = off ? 1 : 0; }
     void MoveFx(int to, int from);   // (borrar una pista: lo de la de al lado se recorre)
     void ClearFx(int c);
 
@@ -51,6 +53,7 @@ private:
     unsigned char channelSend_[SEND_COUNT][SONG_CHANNEL_COUNT];
     unsigned char fx_[FX_COUNT];
     unsigned char fxType_[FX_CHAINS][FX_SLOTS];
+    unsigned char fxOff_[FX_CHAINS][FX_SLOTS];
     short fxPar_[FX_CHAINS][FX_SLOTS][FX_PARAMS];
 } ;	
 

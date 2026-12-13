@@ -292,7 +292,7 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 	if (chain<0 || chain>=CHAINS || frames<=0) return ;
 	if (!g_init) { for (int c=0;c<CHAINS;c++) for (int s=0;s<SLOTS;s++) g_slot[c][s].reset(NONE) ; g_init=true ; }
 	Mixer *mx=Mixer::GetInstance() ;
-	int t0=mx->GetFxType(chain,0), t1=mx->GetFxType(chain,1) ;
+	int t0=mx->GetFxOff(chain,0)?NONE:mx->GetFxType(chain,0), t1=mx->GetFxOff(chain,1)?NONE:mx->GetFxType(chain,1) ;   // (apagado: como si no estuviera)
 	if (t0==NONE && t1==NONE) {   // nada: ni se convierte
 		if (g_slot[chain][0].type!=NONE) g_slot[chain][0].reset(NONE) ;
 		if (g_slot[chain][1].type!=NONE) g_slot[chain][1].reset(NONE) ;
@@ -302,7 +302,7 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 	if ((int)L.size()<frames) { L.resize(frames) ; R.resize(frames) ; }
 	for (int i=0;i<frames;i++) { L[i]=buffer[2*i]*K ; R[i]=buffer[2*i+1]*K ; }
 	for (int s=0;s<SLOTS;s++) {
-		int t=mx->GetFxType(chain,s) ;
+		int t=mx->GetFxOff(chain,s)?NONE:mx->GetFxType(chain,s) ;
 		short p[PARAMS] ;
 		for (int k=0;k<PARAMS;k++) {   // (siempre en su rango: al cambiar de tipo, un bloque puede leer las de antes)
 			int v=mx->GetFxPar(chain,s,k), lo=ParamMin(t,k), hi=ParamMax(t,k) ;
