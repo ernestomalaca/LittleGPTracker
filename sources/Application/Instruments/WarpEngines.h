@@ -25,7 +25,7 @@ public:
 	// Con varios loops arrancando en el mismo 1, las tandas caían todas en el
 	// mismo bloque (5 loops = bloque tarde). Cada motor guarda una reserva de
 	// salida distinta, así cada uno hace su tanda en un bloque diferente
-	WarpEngineST():ch_(0),tempo_(1.0),pitch_(1.0),owed_(0),qHead_(0),qLen_(0) {
+	WarpEngineST():ch_(0),tempo_(1.0),pitch_(1.0),owed_(0),qHead_(0),qLen_(0),ramp_(0) {
 		static int count=0 ;
 		phase_=(count++%8)*352 ;
 	}
@@ -43,14 +43,22 @@ public:
 		if (tempo<0.05) tempo=0.05 ;
 		if (pitch<0.05) pitch=0.05 ;
 		if (fabs(tempo-tempo_)>tempo_*1e-5) { st_.setTempo(tempo) ; tempo_=tempo ; }
-		if (fabs(pitch-pitch_)>pitch_*1e-5) { st_.setPitch(pitch) ; pitch_=pitch ; }
+		if (fabs(pitch-pitch_)>pitch_*1e-5) {
+			st_.setPitch(pitch) ;
+			pitch_=pitch ;
+			// sin transponer no hay nada que filtrar: SoundTouch igual le pasaba
+			// su filtro de 64 puntos a todo el audio (procesador de balde, y un
+			// pico al arrancar cada voz, que traga la entrada por adelantado)
+			st_.setSetting(SETTING_USE_AA_FILTER,fabs(pitch-1.0)>1e-4?1:0) ;
+		}
 	}
-	void reset() { st_.clear() ; owed_=0 ; qHead_=qLen_=0 ; }
+	void reset() { st_.clear() ; owed_=0 ; qHead_=qLen_=0 ; ramp_=0 ; }
 	// entrada por adelantado: lo que pide para dar el primer cuadro, más una
 	// tanda (la salida le sale de a tandas), más holgura para cambios de tempo
 	int lookahead() {
 		int need=st_.getSetting(SETTING_INITIAL_LATENCY)+st_.getSetting(SETTING_NOMINAL_INPUT_SEQUENCE) ;
-		need+=need/2+2048+int(phase_*(tempo_>1.0?tempo_:1.0)*1.5) ;
+		// (el doble de lo justo: aguanta brincos de tempo más grandes sin callarse)
+		need+=need+4096+int(phase_*(tempo_>1.0?tempo_:1.0)*1.5) ;
 		return need<QCAP-16384?need:QCAP-16384 ;
 	}
 	// la entrada espera en una cola y se le da a SoundTouch de a poco, lo
@@ -69,7 +77,10 @@ public:
 	}
 	void process(float **in,int nIn,float **out,int nOut) {
 		if (nIn>0) put(in,nIn) ;
-		int need=owed_+nOut+phase_ ;
+		// la reserva se junta de a poco (al arrancar, todas las voces a la vez:
+		// ese bloque tiene que ser barato)
+		if (ramp_<phase_) { ramp_+=44 ; if (ramp_>phase_) ramp_=phase_ ; }
+		int need=owed_+nOut+ramp_ ;
 		while ((int)st_.numSamples()<need && qLen_>0) {
 			int m=qLen_<CHUNK?qLen_:CHUNK ;
 			st_.putSamples(&q_[size_t(qHead_)*ch_],m) ;
@@ -101,7 +112,7 @@ private:
 	double tempo_,pitch_ ;
 	int owed_ ;
 	std::vector<float> buf_,q_ ;
-	int qHead_,qLen_,phase_ ;
+	int qHead_,qLen_,phase_,ramp_ ;
 } ;
 
 class WarpEngineHome {
