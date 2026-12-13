@@ -12,6 +12,7 @@
 
 PlayerChannel::PlayerChannel(int index) {             
     index_=index ;
+    fxChain_=index ;
     instr_=0 ;
     prev_=0 ;
     muted_=false ;
@@ -143,7 +144,7 @@ bool PlayerChannel::Render(fixed *buffer,int samplecount) {
          }
 
          // trk2als: los efectos de la pista (FX 1 -> FX 2), antes del volumen
-         InsertFx::Process(index_, buffer, samplecount);
+         InsertFx::Process(fxChain_, buffer, samplecount);
 
          // Apply per-channel volume
          // trk2als: si cambió, en rampa a lo largo de este bloque (un salto

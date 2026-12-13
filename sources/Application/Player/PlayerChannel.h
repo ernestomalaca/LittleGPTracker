@@ -24,6 +24,8 @@ public:
 	void SetMute(bool muted) ;
 	bool IsMuted() ;
 	void SetMixBus(int i) ;
+	// trk2als: la pista que suena aquí (sus FX); tras borrar una pista no es el canal
+	void SetFxChain(int t) { fxChain_=t ; }
     void SetVolume(fixed volume);
     void SetHPFMode(unsigned char mode);
     void ApplyHPF(fixed *buffer, int samplecount);
@@ -33,6 +35,7 @@ public:
 
   private:
 	int index_ ;
+	int fxChain_ ;
 	I_Instrument *instr_ ;
 	bool muted_ ;
 	float muteGain_ ;

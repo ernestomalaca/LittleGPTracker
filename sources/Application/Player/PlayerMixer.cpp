@@ -159,6 +159,7 @@ void PlayerMixer::Update(Observable &o,I_ObservableData *d) {
   for (int i=0;i<SONG_CHANNEL_COUNT;i++) {
       PlayerChannel *pc=channel_[map_[i]] ;   // la pista i suena en su canal
       pc->SetMixBus(mixer->GetBus(i));
+      pc->SetFxChain(i);
       pc->SetVolume(fl2fp(mixer->GetChannelVolume(i) / 255.0f));
       pc->SetHPFMode((unsigned char)mixer->GetChannelHPF(i));
       pc->SetLPFFreq(mixer->GetChannelLPF(i));

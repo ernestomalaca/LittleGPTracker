@@ -770,8 +770,8 @@ void InstrumentView::fillSampleParameters() {
 	// Sampler estilo Simpler: el instrumento de las pistas MIDI (salvo los
 	// viejos en looper sync, que siguen con la pantalla de LGPT)
 	simplerView_=!audioMode_ && !sync ;
-	if (!simplerView_) fxMode_=false ;
-	if (simplerView_ && fxMode_) {   // trk2als: FX de la pista: FX 1 · FX 2
+	if (!simplerView_ && !audioMode_) fxMode_=false ;   // (las pistas de audio también llevan FX)
+	if ((simplerView_ || audioMode_) && fxMode_) {   // trk2als: FX de la pista: FX 1 · FX 2
 		kitMode_=false ;
 		sfMode_=false ;
 		gridMode_=true ;
@@ -2070,7 +2070,7 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
 
             if (mask & EPBM_R) {
                 if ((mask & EPBM_LEFT) && fxMode_) { setFxMode(false) ; return ; }   // trk2als: de FX al instrumento
-                if ((mask & EPBM_RIGHT) && !fxMode_ && simplerView_ && !audioMode_) { setFxMode(true) ; return ; }   // trk2als: a FX
+                if ((mask & EPBM_RIGHT) && !fxMode_ && (simplerView_ || audioMode_)) { setFxMode(true) ; return ; }   // trk2als: a FX
                 if (mask & EPBM_LEFT) {
                     // trk2als: si vino de un loop de la song, regresa a la song
                     ViewType vt = viewData_->instrumentFromSong_ ? VT_SONG : VT_CLIP;
