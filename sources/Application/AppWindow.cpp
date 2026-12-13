@@ -467,6 +467,8 @@ void AppWindow::ReloadTheme() {
 AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
 
     instance = this;
+    printf("[VERSION] compilado %s %s\n", __DATE__, __TIME__);   // trk2als: para saber en el registro qué versión corre
+    fflush(stdout);
 
     // trk2als: pantalla de arranque
     {
