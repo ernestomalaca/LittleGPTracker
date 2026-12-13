@@ -184,7 +184,7 @@ enum SimplerSliceBy { SSB_REGION=0, SSB_MANUAL=1 } ;
 #define SI_VOICE_COUNT (SONG_CHANNEL_COUNT*(2+SI_CHORD_VOICES))
 enum SimplerMode { SM_CLASSIC = 0, SM_ONESHOT, SM_SLICE, SM_SYNTH };   // SM_SYNTH: no lee el sample, suena el sinte
 // trk2als: warp del Sampler (como en Simpler): sin warp, re-pitch o complex
-enum SimplerWarp { SW_OFF = 0, SW_REPITCH, SW_COMPLEX, SW_BEATS };
+enum SimplerWarp { SW_OFF = 0, SW_REPITCH, SW_COMPLEX, SW_BEATS, SW_TONES };   // (tonos al final: los proyectos de antes no cambian)
 
 #define FB_BUFFER_LENGTH 3500 // (in samples)
 

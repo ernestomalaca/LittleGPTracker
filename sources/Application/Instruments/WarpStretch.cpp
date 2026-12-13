@@ -3,18 +3,20 @@
 #include <stddef.h>
 
 #if __cplusplus >= 201103L
-#include "signalsmith-stretch/signalsmith-stretch.h"
-typedef signalsmith::stretch::SignalsmithStretch<float> Stretch ;
+#include "WarpEngines.h"
+// trk2als (13 dic): el motor del complex ya no es Signalsmith (había que
+// estirar cada loop por adelantado: medio segundo, un compás de espera y la
+// consola a 80 °C): es SoundTouch, que estira en vivo. Y "tonos", hecho en
+// casa. Ver WarpEngines.h
+typedef WarpEngine Stretch ;
 #define IMPL ((Stretch *)impl_)
 
 WarpStretch::WarpStretch():impl_(new Stretch()),channels_(0) {}
 WarpStretch::~WarpStretch() { delete IMPL ; }
-// trk2als: complex en su versión económica (un tercio menos de procesador que
-// la de antes). <COMPLEX value="NO"/> lo apaga; <WARPQUALITY value="default"/>
-// vuelve a la cara
-static bool complexOn_=true ;
-void WarpStretch::SetComplex(bool on) { complexOn_=on ; }
-bool WarpStretch::Available() { return complexOn_ ; }
+void WarpStretch::SetComplex(bool) {}
+bool WarpStretch::Available() { return true ; }
+void WarpStretch::SetEngine(int engine) { if (IMPL->engine()!=engine) { IMPL->setEngine(engine) ; channels_=0 ; } }
+void WarpStretch::SetSpeed(double speed) { IMPL->setSpeed(speed) ; }
 
 static int quality_=1 ;
 static bool split_=true ;
@@ -132,7 +134,7 @@ std::deque<Entry *> copyQueue ;
 size_t bytes=0 ;
 size_t budget=size_t(256)*1024*1024 ;
 unsigned long useClock=0 ;
-bool enabled=true ;
+bool enabled=false ;   // trk2als: sin pre-render: los motores de ahora estiran en vivo
 bool workerStarted=false ;
 int busyWorkers=0 ;      // (con mtx) cuántos están estirando algo que alguien espera
 
@@ -187,6 +189,7 @@ bool stretchCore(const WarpCacheKey &k,const short *src,int srcLo,std::vector<sh
 	if (quality_==1) st.presetCheaper(ch,44100.0f,split_) ;
 	else st.presetDefault(ch,44100.0f,split_) ;
 	st.setTransposeFactor(k.transpose) ;
+	st.setSpeed(k.speed) ;
 
 	double first=(k.loopEnd-k.start)/k.speed ;      // cuadros de salida hasta el fin del loop
 	loopAt=-1 ;
@@ -808,7 +811,7 @@ void WarpCache::SetBudget(int mb) {
 	std::lock_guard<std::mutex> lk(mtx) ;
 	budget=size_t(mb>0?mb:1)*1024*1024 ;
 }
-void WarpCache::SetEnabled(bool on) { enabled=on ; }
+void WarpCache::SetEnabled(bool) {}
 bool WarpCache::Enabled() { return enabled ; }
 
 
@@ -1016,6 +1019,19 @@ int WarpDisk::Prepared(const char *file,int tempo) {
 
 int WarpDisk::Generation() { return diskGen.load() ; }
 
+// SoundTouch, aquí mismo (al final: sus macros no tocan lo de arriba)
+#include "../../Externals/soundtouch/AAFilter.cpp"
+#include "../../Externals/soundtouch/FIFOSampleBuffer.cpp"
+#include "../../Externals/soundtouch/FIRFilter.cpp"
+#include "../../Externals/soundtouch/InterpolateCubic.cpp"
+#include "../../Externals/soundtouch/InterpolateLinear.cpp"
+#undef PI
+#include "../../Externals/soundtouch/InterpolateShannon.cpp"
+#include "../../Externals/soundtouch/RateTransposer.cpp"
+#include "../../Externals/soundtouch/SoundTouch.cpp"
+#include "../../Externals/soundtouch/cpu_detect_x86.cpp"
+#include "../../Externals/soundtouch/TDStretch.cpp"
+
 #else   // compilador viejo: sin complex (se toca como re-pitch)
 
 WarpStretch::WarpStretch():impl_(NULL),channels_(0) {}
@@ -1055,5 +1071,7 @@ int WarpStretch::InputLatency() { return 0 ; }
 int WarpStretch::OutputLatency() { return 0 ; }
 void WarpStretch::Seek(float **,int,double) {}
 void WarpStretch::Process(float **,int,float **,int) {}
+void WarpStretch::SetEngine(int) {}
+void WarpStretch::SetSpeed(double) {}
 
 #endif

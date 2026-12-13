@@ -1129,7 +1129,7 @@ void InstrumentView::fillSampleParameters() {
 				// del loop, o los fades de las rebanadas)
 				if (mode!=SM_SYNTH) {   // (el sinte no tiene sample que estirar ni marcas)
 				v=instrument->FindVariable(SIP_S_WARP) ;
-				ADD(new UIIntVarField(GAT(0),*v,"WARP: %s",0,3,1,1)) ;
+				ADD(new UIIntVarField(GAT(0),*v,"WARP: %s",0,4,1,1)) ;
 				v=instrument->FindVariable(SIP_S_SNAP) ;
 				ADD(new UIIntVarField(GAT(1),*v,"SNAP: %s",0,1,1,1)) ;
 				}
@@ -1367,7 +1367,7 @@ void InstrumentView::fillSampleParameters() {
 			if (v->GetInt()<=0) v->SetInt(instrument->FindVariable(SIP_LOOPBARS)->GetInt()) ;
 			ADD(new UIIntVarField(GAT(2),*v,"LARGO: %dcomp",1,16,1,4)) ;
 			v=instrument->FindVariable(SIP_WARP) ;
-			ADD(new UIIntVarField(GAT(3),*v,"WARP: %s",0,2,1,1)) ;
+			ADD(new UIIntVarField(GAT(3),*v,"WARP: %s",0,3,1,1)) ;
 			if (instrument->FindVariable(SIP_WARP)->GetInt()>=1) {   // (complex y beats: el tono no lo cambia el tempo)
 				v=instrument->FindVariable(SIP_TRANSPOSE) ;
 				ADD(new UIIntVarField(GAT(4),*v,"TRANSP: %+dst",-24,24,1,12)) ;
@@ -1404,9 +1404,9 @@ void InstrumentView::fillSampleParameters() {
 		row++ ;
 
 		LABEL("WARP") ;
-		bool complex=(instrument->FindVariable(SIP_WARP)->GetInt()==1) ;
+		bool complex=(instrument->FindVariable(SIP_WARP)->GetInt()==1 || instrument->FindVariable(SIP_WARP)->GetInt()==3) ;   // (complex o tonos)
 		v=instrument->FindVariable(SIP_WARP) ;
-		ADD(new UIIntVarField(AT(L),*v,"warp: %s",0,2,1,1)) ;
+		ADD(new UIIntVarField(AT(L),*v,"warp: %s",0,3,1,1)) ;
 		v=instrument->FindVariable(SIP_LOOPBPM) ;
 		ADD(new UIIntVarField(AT(R),*v,"bpm: %3d",0,300,1,10)) ;
 		// complex: "124>120" junto al bpm; re-pitch: cuánto sube o baja la

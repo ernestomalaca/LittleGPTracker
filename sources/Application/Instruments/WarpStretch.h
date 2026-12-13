@@ -20,6 +20,12 @@ public:
 	// in/out: un puntero por canal
 	void Seek(float **in,int inSamples,double rate) ;
 	void Process(float **in,int inSamples,float **out,int outSamples) ;
+	// trk2als: 0 = complex (SoundTouch), 1 = tonos (hecho en casa). Cambiarlo
+	// deja el motor sin configurar (Channels() = 0)
+	void SetEngine(int engine) ;
+	// cuadros del sample por cuadro de salida; antes de InputLatency y cada
+	// vez que cambie
+	void SetSpeed(double speed) ;
 	static void SetComplex(bool on) ;   // trk2als: complex prendido / apagado (config.xml COMPLEX)
 	static bool Available() ;   // false si se compiló sin C++11
 	// calidad: 0 = alta (la de siempre), 1 = económica (bloques más chicos,

@@ -1,0 +1,5 @@
+SoundTouch 2.3.2 (Olli Parviainen), licencia LGPL 2.1 (ver COPYING.TXT).
+Solo los archivos del motor, sin cambios, todos en una carpeta. Se compilan
+dentro de sources/Application/Instruments/WarpStretch.cpp (al final del
+archivo). Es el motor del warp "complex" de Chancho 6.
+Fuente: soundtouch_2.3.2+ds1.orig.tar.xz (archivo de Ubuntu) / https://www.surina.net/soundtouch/

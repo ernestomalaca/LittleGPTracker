@@ -78,9 +78,9 @@ static double cpuSeconds() {
     return fineSeconds();
 #endif
 }
-extern int g_warpRealtimeBlocks, g_warpCacheBlocks;
+extern int g_warpRealtimeBlocks, g_warpCacheBlocks, g_warpWorstUs;
 // trk2als: la línea de carga del último segundo, para el registro
-static char g_audioLogLine[160];
+static char g_audioLogLine[200];
 static volatile int g_audioLogReady = 0;
 static volatile int g_lateCount = 0, g_lateMax = 0;
 void AudioLogFlush() {
@@ -207,13 +207,14 @@ void AudioOutDriver::loadStats(double before, double beforeCpu) {
                 static int lastUnder = 0;   // bloques que la salida tocó en silencio (no había mezcla)
                 int under = AudioDriver::underruns_ - lastUnder;
                 lastUnder = AudioDriver::underruns_;
-                snprintf(g_audioLogLine, sizeof(g_audioLogLine), "carga pico %d%% media %.1f%% cpu %.1f%% warp rt %d pre %d | salida %u mezcla %u candado %u ms | vacios %d", g_loadPeak,
+                snprintf(g_audioLogLine, sizeof(g_audioLogLine), "carga pico %d%% media %.1f%% cpu %.1f%% warp rt %d pre %d peor %d us | salida %u mezcla %u candado %u ms | vacios %d", g_loadPeak,
                          g_span > 0 ? g_busy / g_span * 100 : 0, g_span > 0 ? g_busyCpu / g_span * 100 : 0,
-                         g_warpRealtimeBlocks, g_warpCacheBlocks, gOut, gMix, gLock, under);
+                         g_warpRealtimeBlocks, g_warpCacheBlocks, g_warpWorstUs, gOut, gMix, gLock, under);
                 __sync_synchronize();
                 g_audioLogReady = 1;
             }
             g_warpRealtimeBlocks = g_warpCacheBlocks = 0;
+            g_warpWorstUs = 0;
             g_busy = g_busyCpu = g_span = 0;
         }
     }

@@ -1,3 +1,4 @@
+#include <time.h>
 #include "SampleInstrument.h"
 #include "Sticks.h"
 #include "Application/Model/Clip.h"
@@ -144,14 +145,11 @@ SampleInstrument::SampleInstrument() {
 		 WarpStretch::SetQuality((q && !strcasecmp(q,"default"))?0:1,
 		                         !(sp && !strcasecmp(sp,"off"))) ;
 		 const char *wc=Config::GetInstance()->GetValue("WARPCACHE") ;   // MB; 0 = sin pre-render
-		 if (wc) {
-			 int mb=atoi(wc) ;
-			 if (mb<=0) WarpCache::SetEnabled(false) ;
-			 else WarpCache::SetBudget(mb) ;
-		 }
+		 (void)wc ;   // trk2als (13 dic): ya no hay pre-render (los motores estiran en vivo)
 		 // trk2als: lo estirado también en la tarjeta (WARPDISK = MB; 0 = no)
 		 const char *wd=Config::GetInstance()->GetValue("WARPDISK") ;
-		 WarpDisk::SetDir(Path("root:warpcache").GetPath().c_str(),wd?atoi(wd):1024) ;
+		 (void)wd ;
+		 WarpDisk::SetDir(0,0) ;   // (ni copia en la tarjeta)
 		 // trk2als: WARPWARM / WARPHOT (°C): cuándo moderarse con el calor
 		 const char *ww=Config::GetInstance()->GetValue("WARPWARM") ;
 		 const char *wh=Config::GetInstance()->GetValue("WARPHOT") ;
@@ -266,8 +264,8 @@ SampleInstrument::SampleInstrument() {
 	 lockBar_=-1 ;
 	 Insert(fromBar_) ;
 
-	 static const char *warpTypes[3]={"re-pitch","complex","beats"} ;   // trk2als: (beats al final: los proyectos de antes no cambian)
-	 warp_=new Variable("warp",SIP_WARP,warpTypes,3,0) ;
+	 static const char *warpTypes[4]={"re-pitch","complex","beats","tonos"} ;   // trk2als: (beats al final: los proyectos de antes no cambian)
+	 warp_=new Variable("warp",SIP_WARP,warpTypes,4,0) ;
 	 Insert(warp_) ;
 	 transpose_=new Variable("transpose",SIP_TRANSPOSE,0) ;
 	 Insert(transpose_) ;
@@ -352,8 +350,8 @@ SampleInstrument::SampleInstrument() {
 	 Insert(new Variable("s fade in",SIP_S_FIN,0)) ;
 	 Insert(new Variable("s fade out",SIP_S_FOUT,0)) ;
 	 Insert(new Variable("s velocity",SIP_S_VEL,35)) ;
-	 static const char *simplerWarps[4]={"off","re-pitch","complex","beats"} ;
-	 Insert(new Variable("s warp",SIP_S_WARP,simplerWarps,4,SW_OFF)) ;
+	 static const char *simplerWarps[5]={"off","re-pitch","complex","beats","tonos"} ;
+	 Insert(new Variable("s warp",SIP_S_WARP,simplerWarps,5,SW_OFF)) ;
 	 Insert(new Variable("s bpm",SIP_S_BPM,0)) ;
 	 Insert(new Variable("s voices",SIP_S_VOICES,1)) ;
 	 Insert(new Variable("s cutoff",SIP_S_FHZ,22000)) ;
@@ -777,6 +775,7 @@ bool SampleInstrument::Start(int channel, unsigned char midinote, int flags) {
     // a cualquier tempo; re-pitch la acelera/frena (y no sigue las notas),
     // complex la estira y transpone por separado
     rp->sWarp_=SW_OFF ;
+    rp->warpEngine_=0 ;
     rp->warpTranspose_=1.0f ;
     if (rp->simpler_ && !zoned_ && GetSimpler(SIP_S_WARP)!=SW_OFF) {   // también en slice; las zonas no
         int bpm=GetSimpler(SIP_S_BPM) ;
@@ -784,7 +783,7 @@ bool SampleInstrument::Start(int channel, unsigned char midinote, int flags) {
         float tick=SyncMaster::GetInstance()->GetTickSampleCount() ;
         if (bpm>0 && tick>0) {
             rp->sWarp_=GetSimpler(SIP_S_WARP) ;
-            if (rp->sWarp_==SW_COMPLEX && !WarpStretch::Available()) rp->sWarp_=SW_REPITCH ;
+            if (rp->sWarp_==SW_TONES) { rp->sWarp_=SW_COMPLEX ; rp->warpEngine_=1 ; }   // tonos: el camino del complex con el otro motor
             if (rp->sWarp_==SW_BEATS && GetSimpler(SIP_S_MODE)==SM_SLICE) rp->sWarp_=SW_REPITCH ;   // (las rebanadas ya son golpes)
             float srcRate=float(source_->GetSampleRate(rp->midiNote_)) ;
             // cuadros del sample por cuadro de salida: un beat del sample
@@ -1368,7 +1367,7 @@ void SampleInstrument::InitAudioClip() {
 	int idx=GetSampleIndex() ;
 	bool drums=idx>=0 && IsDrumLoop(SamplePool::GetInstance()->SourcePath(idx).c_str()) ;
 	if (drums) warp_->SetInt(2) ;   // beats: cada golpe en su lugar, sin estirar
-	else if (lw && !strcasecmp(lw,"complex") && WarpStretch::Available()) warp_->SetInt(1) ;
+	else if (lw && !strcasecmp(lw,"complex")) warp_->SetInt(1) ;
 }
 
 // trk2als: un loop de batería (por su carpeta o su nombre: "Drum loops", "drums"...)
@@ -1722,8 +1721,8 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
         rp->warpMode_=warp_->GetInt() ;
         rp->complexPrimed_=false ;   // el time-stretch arranca desde aquí
     }
-    bool complex=(loopMode==SILM_LOOPSYNC && rp->warpMode_==1 &&
-                  WarpStretch::Available() && !rpReverse) ;
+    bool complex=(loopMode==SILM_LOOPSYNC && (rp->warpMode_==1 || rp->warpMode_==3) && !rpReverse) ;
+    if (!rp->simpler_) rp->warpEngine_=(rp->warpMode_==3)?1:0 ;
     if (rp->simpler_) complex=(rp->sWarp_==SW_COMPLEX && !rpReverse) ;
     // trk2als: un loop que ya está al tempo del proyecto (y sin transponer) no
     // tiene nada que estirar: suena tal cual, sin caché ni procesador (si
@@ -2976,13 +2975,28 @@ void SampleInstrument::renderBeats(int channel,renderParams *rp,int size) {
 	rp->beatEnded_=ended ;
 }
 
+// trk2als: lo más que tardó un bloque de estirado en vivo (µs), para la línea
+// [AUDIO] del registro
+int g_warpWorstUs=0 ;
+struct WarpClock {
+	timespec t0 ;
+	WarpClock() { clock_gettime(CLOCK_MONOTONIC,&t0) ; }
+	~WarpClock() {
+		timespec t1 ; clock_gettime(CLOCK_MONOTONIC,&t1) ;
+		int us=int((t1.tv_sec-t0.tv_sec)*1000000L+(t1.tv_nsec-t0.tv_nsec)/1000) ;
+		if (us>g_warpWorstUs) g_warpWorstUs=us ;
+	}
+} ;
+
 void SampleInstrument::renderComplex(int channel,renderParams *rp,int size) {
+	WarpClock warpClock ;
 	int ch=rp->channelCount_>1?2:1 ;
 	WarpStretch *ws=stretch_[channel] ;
 	if (!ws) {
 		ws=stretch_[channel]=new WarpStretch() ;
 	}
 	const int mixRate=44100 ;
+	ws->SetEngine(rp->warpEngine_) ;
 	if (ws->Channels()!=ch) {
 		ws->Configure(ch,mixRate) ;
 		rp->complexPrimed_=false ;
@@ -2995,6 +3009,7 @@ void SampleInstrument::renderComplex(int channel,renderParams *rp,int size) {
 	ws->SetTranspose(rate/mixRate*semisFactor) ;
 	double speed=fp2fl(rp->speed_) ;     // cuadros del sample por cuadro de salida
 	if (speed<0.01) speed=0.01 ;
+	ws->SetSpeed(speed) ;
 
 	if ((int)warpOut2_[0].size()<size) {
 		warpOut2_[0].resize(size) ;
@@ -4258,6 +4273,7 @@ int SampleInstrument::DefaultWarp(int *bpm) {
 			if (!strcasecmp(v,"off")) mode=SW_OFF ;
 			else if (!strcasecmp(v,"re-pitch") || !strcasecmp(v,"repitch")) mode=SW_REPITCH ;
 			else if (!strcasecmp(v,"complex")) mode=SW_COMPLEX ;
+			else if (!strcasecmp(v,"tonos")) mode=SW_TONES ;
 		}
 	}
 	int index=GetSampleIndex() ;
