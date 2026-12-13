@@ -1,3 +1,4 @@
+#include "Application/Mixer/InsertFx.h"
 #include "PlayerMixer.h"
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Model/Scale.h"
@@ -163,7 +164,7 @@ void PlayerMixer::Update(Observable &o,I_ObservableData *d) {
       pc->SetVolume(fl2fp(mixer->GetChannelVolume(i) / 255.0f));
       pc->SetHPFMode((unsigned char)mixer->GetChannelHPF(i));
       pc->SetLPFFreq(mixer->GetChannelLPF(i));
-      pc->SetSends(mixer->GetSend(Mixer::SEND_ECO, i) / 100.0f, mixer->GetSend(Mixer::SEND_REV, i) / 100.0f);
+      pc->SetSends(InsertFx::SendBase(i, Mixer::SEND_ECO) / 100.0f, InsertFx::SendBase(i, Mixer::SEND_REV) / 100.0f);   // (con sus curvas)
   }
   // trk2als: los efectos de envío: a tempo y con lo suyo
   SendBus::Get()->SetParams(project_->GetTempo(), mixer->GetFx(Mixer::FX_ECO_TIME), mixer->GetFx(Mixer::FX_ECO_BACK),

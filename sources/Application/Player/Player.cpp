@@ -545,6 +545,18 @@ void Player::playAudioCell(int channel) {
     if (clip == 0xFF || viewData_->currentPlayPhrase_[channel] == 0xFF) return;
     int cpos = viewData_->chainPlayPos_[channel];
     int pos = viewData_->phrasePlayPos_[channel];
+    {   // trk2als: las curvas del loop van en pasos del archivo
+        I_Instrument *ai = project_->GetInstrumentBank()->GetInstrument(clip);
+        int st = cpos * 16 + pos;
+        if (ai && ai->GetType() == IT_SAMPLE) {
+            SampleInstrument *asi = (SampleInstrument *)ai;
+            int lb = asi->LoopBarsNow();
+            if (lb < 1) lb = 1;
+            st = (asi->LoopFromBar() - 1) * 16 + st % (lb * 16);
+        }
+        autoStep_[channel] = st;
+        autoStepSlice_[channel] = sliceCount_;
+    }
     bool atStart = (cpos == 0 && pos == 0);
     if (audioStarted_[channel] && !atStart) return;
 
@@ -564,8 +576,7 @@ void Player::playAudioCell(int channel) {
     mixer_->StartInstrument(channel, instrument, note, true);
     if (!atStart) {
         // posición dentro del loop (la celda puede durar varias vueltas)
-        Variable *lb = instrument->FindVariable(SIP_LOOPBARS);
-        int loopBars = lb ? lb->GetInt() : bars;
+        int loopBars = (instrument->GetType() == IT_SAMPLE) ? ((SampleInstrument *)instrument)->LoopBarsNow() : bars;   // (el candado: 1)
         if (loopBars < 1) loopBars = 1;
         int step = (cpos * 16 + pos) % (loopBars * 16);
         int offset = (step * 256) / (loopBars * 16);
@@ -2056,12 +2067,16 @@ SampleInstrument *Player::trackSampler(int channel) {
 static void autoSet(SampleInstrument *si, int ch, unsigned int id, int v) {
     int s, p;
     if (InsertFx::IsParamId(id, s, p)) InsertFx::SetAuto(ch, s, p, v);
+    else if (id == (unsigned int)SIP_P_SEND0 || id == (unsigned int)SIP_P_SEND1)
+        InsertFx::SetSendAuto(ch, id == (unsigned int)SIP_P_SEND1 ? 1 : 0, v);   // los envíos de la pista
     else if (si) si->SetAutomated(id, v);
 }
 
 static void autoClear(SampleInstrument *si, int ch, unsigned int id) {
     int s, p;
     if (InsertFx::IsParamId(id, s, p)) InsertFx::ClearAuto(ch, s, p);
+    else if (id == (unsigned int)SIP_P_SEND0 || id == (unsigned int)SIP_P_SEND1)
+        InsertFx::ClearSendAuto(ch, id == (unsigned int)SIP_P_SEND1 ? 1 : 0);
     else if (si) si->ClearAutomated(id);
 }
 
@@ -2093,15 +2108,21 @@ void Player::ReleaseOverride(int ch, unsigned int id) {
 void Player::updateAutomation() {
     for (int ch = 0; ch < SONG_CHANNEL_COUNT; ch++) {
         int chain = viewData_->currentPlayChain_[ch];
-        bool playing = mixer_->IsChannelPlaying(ch) && !isAudio(ch) && chain != 0xFF &&
-                       viewData_->currentPlayPhrase_[ch] == CLIP_PHRASE;
+        bool audio = isAudio(ch);
+        bool playing = mixer_->IsChannelPlaying(ch) && chain != 0xFF &&
+                       viewData_->currentPlayPhrase_[ch] == (audio ? AUDIO_PHRASE : CLIP_PHRASE);
         // la pre-escucha en el clip también lleva la automatización del clip
-        SampleInstrument *si = !playing ? 0
-                             : previewInstr_[ch] ? (SampleInstrument *)previewInstr_[ch] : trackSampler(ch);
+        // (trk2als: en una pista de audio, el instrumento es el loop que suena)
+        SampleInstrument *si = 0;
+        if (playing && audio) {
+            I_Instrument *ai = project_->GetInstrumentBank()->GetInstrument(chain);
+            if (ai && ai->GetType() == IT_SAMPLE) si = (SampleInstrument *)ai;
+        } else if (playing)
+            si = previewInstr_[ch] ? (SampleInstrument *)previewInstr_[ch] : trackSampler(ch);
         if (si != autoInstr_[ch]) clearAutomation(ch);
         if (!si) continue;
         autoInstr_[ch] = si;
-        Clip &clip = viewData_->song_->clips_->Get(chain);
+        Clip &clip = audio ? viewData_->song_->audioClips_->Get(chain) : viewData_->song_->clips_->Get(chain);
         int sub = int(sliceCount_ - autoStepSlice_[ch]);
         if (sub < 0) sub = 0;
         if (sub > 5) sub = 5;
@@ -2134,9 +2155,9 @@ void Player::updateAutomation() {
 
 int Player::ClipTickPos(int channel) {
     if (!isRunning_ || channel < 0 || channel >= SONG_CHANNEL_COUNT) return -1;
-    if (!mixer_->IsChannelPlaying(channel) || isAudio(channel)) return -1;
+    if (!mixer_->IsChannelPlaying(channel)) return -1;
     if (viewData_->currentPlayChain_[channel] == 0xFF ||
-        viewData_->currentPlayPhrase_[channel] != CLIP_PHRASE) return -1;
+        viewData_->currentPlayPhrase_[channel] != (isAudio(channel) ? AUDIO_PHRASE : CLIP_PHRASE)) return -1;
     int sub = int(sliceCount_ - autoStepSlice_[channel]);
     if (sub < 0) sub = 0;
     if (sub > 5) sub = 5;

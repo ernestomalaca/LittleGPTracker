@@ -77,6 +77,10 @@ public:
   TrackType GetTrackType(int channel); // TRK: tracker (sale como audio), AUD: loops, MID: notas
   bool IsAudioChannel(int channel); // canal de audio: sus celdas son loops, no chains
   bool IsAudioInstrument(int instrument); // ¿algún loop de una pista de audio usa este instrumento?
+  // trk2als: las curvas del loop de audio 'instrument' (en compases del
+  // archivo), con su largo y su loop al día (DESDE..HASTA, o el candado).
+  // Si el loop cambió de archivo, sus curvas de antes se van. Solo desde la interfaz
+  class Clip &AudioLaneClip(int instrument);
   // trk2als: las pistas existen de la 0 a TrackCount()-1 (como en Live: se
   // agregan y se borran, no cambian de tipo)
   int TrackCount();

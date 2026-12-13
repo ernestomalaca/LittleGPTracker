@@ -31,6 +31,10 @@ public:
 
 	unsigned char *data_ ;
 	ClipBank *clips_ ;
+	// trk2als: las curvas de los loops de audio (una por instrumento de loop);
+	// LaneClip(id): id < AUDIO_LANE_BASE es un clip MIDI, si no, de audio
+	ClipBank *audioClips_ ;
+	Clip &LaneClip(int id) { return id>=AUDIO_LANE_BASE ? audioClips_->Get(id-AUDIO_LANE_BASE) : clips_->Get(id) ; }
 	// trk2als: cuántas veces suena cada escena antes de pasar a la de abajo
 	// (como las follow actions de escena de Live); 0 = se queda ahí
 	// trk2als: qué pasa después de sonar: cuántas vueltas (0 = nada: se queda

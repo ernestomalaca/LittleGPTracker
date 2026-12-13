@@ -41,7 +41,19 @@ public:
 	static void SetAuto(int chain,int slot,int p,int v) ;
 	static void ClearAuto(int chain,int slot,int p) ;
 	static bool GetAuto(int chain,int slot,int p,int &v) ;
-	static int Value(int chain,int slot,int p) ;             // lo que suena
+	static int Value(int chain,int slot,int p) ;             // lo que suena (palanca > curva > Mixer)
+	static int BaseValue(int chain,int slot,int p) ;         // sin la palanca (curva > Mixer)
+	// las palancas (el audio las pone en cada bloque; el instrumento elegido)
+	static void SetStick(int chain,int slot,int p,int v) ;
+	static void ClearStick(int chain,int slot,int p) ;
+	static bool GetStick(int chain,int slot,int p,int &v) ;
+	// trk2als: los envíos de la pista también llevan curvas (w: 0 eco, 1 reverb; 0..100)
+	static void SetSendAuto(int chain,int w,int v) ;
+	static void ClearSendAuto(int chain,int w) ;
+	static bool GetSendAuto(int chain,int w,int &v) ;
+	static int SendBase(int chain,int w) ;                   // curva > Mixer
+	// ¿es de la pista (FX o envío) y no del instrumento?
+	static bool IsTrackParam(unsigned int id) ;
 } ;
 
 #endif

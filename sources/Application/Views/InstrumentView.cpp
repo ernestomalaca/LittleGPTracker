@@ -213,6 +213,32 @@ public:
 #define FX_PAR_ID(s,p) MAKE_FOURCC('F','X',(char)('0'+(s)),(char)('0'+(p)))
 static bool fxTypeId(FourCC id,int &s) { for (s=0;s<2;s++) if (id==(FourCC)FX_TYPE_ID(s)) return true ; return false ; }
 static bool fxParId(FourCC id,int &s,int &p) { for (s=0;s<2;s++) for (p=0;p<6;p++) if (id==(FourCC)FX_PAR_ID(s,p)) return true ; return false ; }
+
+// trk2als: lo de la pista (envío o perilla de FX) como está en el Mixer
+static bool trackBase(int ch,FourCC id,int &v) {
+	if (ch<0 || ch>=SONG_CHANNEL_COUNT) return false ;
+	int fs,fp ;
+	if (InsertFx::IsParamId(id,fs,fp)) { v=Mixer::GetInstance()->GetFxPar(ch,fs,fp) ; return true ; }
+	if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1) { v=Mixer::GetInstance()->GetSend(id==(FourCC)SIP_P_SEND1?1:0,ch) ; return true ; }
+	return false ;
+}
+
+// lo que suena de la pista con las palancas (envío o perilla de FX)
+static bool trackStickNow(SampleInstrument *si,int ch,FourCC id,int &v) {
+	if (ch<0 || ch>=SONG_CHANNEL_COUNT) return false ;
+	int fs,fp ;
+	if (InsertFx::IsParamId(id,fs,fp)) { v=InsertFx::Value(ch,fs,fp) ; return true ; }
+	if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1) {
+		int w=(id==(FourCC)SIP_P_SEND1)?1:0 ;
+		float s4[4]={chanchoStickSm[0],chanchoStickSm[1],chanchoStickSm[2],chanchoStickSm[3]} ;
+		v=int(si->StickSend(w,InsertFx::SendBase(ch,w)/100.0f,s4)*100.0f+0.5f) ;
+		return true ;
+	}
+	return false ;
+}
+
+static int g_fxNameChain=0 ;   // (StickNameOf no sabe de qué pista: la última que se vio)
+
 class UIPalField : public UIIntVarField {
 public:
 	UIPalField(GUIPoint &p,Variable &v,const char *fmt,int lo,int hi,InstrumentView *iv,bool lg=false)
@@ -1585,6 +1611,12 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	FxSyncAlSalir fxs(this) ;
 	// trk2als: FX: B + Select (el gesto de mutear) apaga / prende el efecto
 	// encendido, para comparar con y sin él
+	// trk2als: el loop de audio: ↑ en la primera fila: la onda sola ↔ la onda + pads XY
+	if (audioMode_ && gridMode_ && !fxMode_ && pressed && mask==EPBM_UP && shownRow()==0 && palancasHere()) {
+		padsShown_=!padsShown_ ;
+		isDirty_=true ;
+		return ;
+	}
 	if (fxMode_ && pressed && (mask==(EPBM_R|EPBM_B) || mask==(EPBM_B|EPBM_SELECT))) {   // (B y luego Select llega como R + B, el mute de la Session)
 		selTap_=false ;
 		Mixer *mx=Mixer::GetInstance() ;
@@ -3036,6 +3068,7 @@ int InstrumentView::fxChain() {
 	int tr=ownerTrack(viewData_) ;
 	if (tr<0) tr=viewData_->songX_ ;
 	if (tr<0 || tr>=SONG_CHANNEL_COUNT) tr=0 ;
+	g_fxNameChain=tr ;
 	return tr ;
 }
 
@@ -3095,13 +3128,15 @@ void InstrumentView::fxDropLanes(int slot,int oldType,const short *oldPar) {
 	int c=fxChain() ;
 	Song *song=viewData_->song_ ;
 	std::vector<int> clips ;
+	bool audio=viewData_->project_->IsAudioChannel(c) ;
 	for (int row=0;row<SONG_ROW_COUNT;row++) {
 		int id=song->data_[c+SONG_CHANNEL_COUNT*row] ;
 		if (id>=CLIP_COUNT) continue ;
+		if (audio) id+=AUDIO_LANE_BASE ;   // (los loops de audio guardan sus curvas aparte)
 		bool seen=false ;
 		for (size_t k=0;k<clips.size() && !seen;k++) seen=(clips[k]==id) ;
 		if (seen) continue ;
-		Clip &cl=song->clips_->Get(id) ;
+		Clip &cl=song->LaneClip(id) ;
 		for (size_t l=0;l<cl.lanes.size();l++) {
 			int fs, fp ;
 			if (cl.lanes[l].pad<0 && InsertFx::IsParamId(cl.lanes[l].target,fs,fp) && fs==slot) { clips.push_back(id) ; break ; }
@@ -3124,7 +3159,7 @@ void InstrumentView::fxDropLanes(int slot,int oldType,const short *oldPar) {
 	}
 	MixerService::GetInstance()->Lock() ;   // el audio lee las lanes
 	for (size_t k=0;k<clips.size();k++) {
-		std::vector<AutoLane> &ls=song->clips_->Get(clips[k]).lanes ;
+		std::vector<AutoLane> &ls=song->LaneClip(clips[k]).lanes ;
 		for (size_t l=0;l<ls.size();) {
 			int fs, fp ;
 			if (ls[l].pad<0 && InsertFx::IsParamId(ls[l].target,fs,fp) && fs==slot) ls.erase(ls.begin()+l) ;
@@ -3287,9 +3322,12 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 // trk2als: en el primer dibujo (SINTE / SAMPLER), a la derecha: ▲ XY
 // (↑ abre / cierra los pads de las palancas)
 void InstrumentView::drawXYHint() {
-	if (!gridMode_ || !tabsFijas() || !palancasHere() || strcmp(pageName_[page_[1]],"SAMPLER")) return ;
-	bool first=isSynth()?synthEdit_:(waveEdit_ && waveRow_==0) ;
-	if (!first) return ;
+	bool aud=audioMode_ && gridMode_ && !fxMode_ && palancasHere() && shownRow()==0 ;   // (el loop de audio: en la primera fila)
+	if (!aud) {
+		if (!gridMode_ || !tabsFijas() || !palancasHere() || strcmp(pageName_[page_[1]],"SAMPLER")) return ;
+		bool first=isSynth()?synthEdit_:(waveEdit_ && waveRow_==0) ;
+		if (!first) return ;
+	}
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
 	const int X=16, Y=48, W=WF_BARS*8, H=oneRow()?282:186 ;
 	int bw=16*2+28, bh=24 ;
@@ -3316,8 +3354,8 @@ void InstrumentView::drawWaveformBody() {
 		DrawText(16,labelRow_[i]*16+4,labelText_[i],dim2,0) ;
 	}
 
-	const int X=16, Y=gridMode_?48:(kitMode_?56:34), W=WF_BARS*8,
-	          H=gridMode_?((oneRow() && !kitMode_)?282:186):(kitMode_?144:(simplerView_?80:112)) ;
+	const int X=16, Y=gridMode_?48:(kitMode_?56:34), W=WF_BARS*8 ;
+	int H=gridMode_?((oneRow() && !kitMode_)?282:186):(kitMode_?144:(simplerView_?80:112)) ;
 	if (!(kitMode_ && gridMode_)) FillRect(X-8,Y-4,W+16,H+8,Mix(bg,fg,9),8) ;
 	if (gridMode_ && drawEditing()) FrameRect(X-8,Y-4,W+16,H+8,fg,8,3) ;   // dibujando: el marco pasa aquí
 
@@ -3435,6 +3473,9 @@ void InstrumentView::drawWaveformBody() {
 		return ;
 	}
 
+	// trk2als: el loop de audio: ↑ en la primera fila abre la onda + los pads XY
+	bool audPads=audioMode_ && gridMode_ && !fxMode_ && padsShown_ && palancasHere() ;
+	if (audPads) H=86 ;
 	int st=si->FindVariable(SIP_START)->GetInt() ;
 	int ls=si->FindVariable(SIP_LOOPSTART)->GetInt() ;
 	int le=si->FindVariable(SIP_END)->GetInt() ;
@@ -3518,6 +3559,7 @@ void InstrumentView::drawWaveformBody() {
 		playheadPx_=X+int((long long)pos*W/size) ;
 		FillRect(playheadPx_-1,Y-4,3,H+8,ColorOf(CD_PLAY),1) ;
 	}
+	if (audPads) drawPads(si,X,W,Y+104,156,Y+100) ;
 }
 
 // trk2als: onda del Sampler: start/end, región del loop (classic), rebanadas
@@ -5730,18 +5772,13 @@ void InstrumentView::drawPads(SampleInstrument *si,int X,int W,int PY,int S,int 
 	for (int i=0;i<nm;i++) { int ax=mp[i].axis ; if (first[ax]<0) first[ax]=i ; count[ax]++ ; }
 	std::string nmTxt[4], valTxt[4] ;
 	float frac[4]={0.5f,0.5f,0.5f,0.5f} ;
-	int track=-1 ;
-	for (int k=0;k<SONG_CHANNEL_COUNT;k++)
-		if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_) { track=k ; break ; }
+	int track=autoChannel() ;   // (un loop de audio: su pista)
 	for (int ax=0;ax<4;ax++) {
 		if (first[ax]<0) { nmTxt[ax]="--" ; continue ; }
 		const SampleInstrument::StickMap &m=mp[first[ax]] ;
 		int v ;
-		if (m.id==(FourCC)SIP_P_SEND0 || m.id==(FourCC)SIP_P_SEND1) {
-			int w=(m.id==(FourCC)SIP_P_SEND1)?1:0 ;
-			float b=(track>=0)?Mixer::GetInstance()->GetSend(w,track)/100.0f:0.0f ;
-			float s4[4]={chanchoStickSm[0],chanchoStickSm[1],chanchoStickSm[2],chanchoStickSm[3]} ;
-			v=int(si->StickSend(w,b,s4)*100.0f+0.5f) ;
+		if (InsertFx::IsTrackParam(m.id)) {   // envíos y FX: de la pista
+			if (!trackStickNow(si,track,m.id,v)) v=0 ;
 		} else v=si->GetSimpler(m.id) ;   // (con lo que mueve la palanca)
 		nmTxt[ax]=stickParamName(si,m.id) ;
 		if (count[ax]>1) { char t[8] ; snprintf(t,sizeof(t)," +%d",count[ax]-1) ; nmTxt[ax]+=t ; }
@@ -5781,6 +5818,14 @@ std::string InstrumentView::stickParamName(SampleInstrument *si,FourCC id) {
 }
 
 std::string InstrumentView::StickNameOf(SampleInstrument *si,FourCC id) {
+	{
+		int fs,fp ;
+		if (InsertFx::IsParamId(id,fs,fp)) {   // trk2als: una perilla de FX: su nombre (según su tipo)
+			int t=Mixer::GetInstance()->GetFxType(g_fxNameChain,fs) ;
+			if (t==InsertFx::NONE || fp>=InsertFx::ParamCount(t)) return fs?"FX2 vacío":"FX1 vacío" ;
+			return InsertFx::ParamName(t,fp) ;
+		}
+	}
 	int eng=si->GetSimpler(SIP_S_SENG) ;
 	if (id==(FourCC)SIP_S_SHARM) return PlaitsVoice::MacroName(eng,0) ;
 	if (id==(FourCC)SIP_S_STIMB) return PlaitsVoice::MacroName(eng,1) ;
@@ -5800,6 +5845,15 @@ std::string InstrumentView::StickNameOf(SampleInstrument *si,FourCC id) {
 
 std::string InstrumentView::stickParamValue(SampleInstrument *si,FourCC id,int v) {
 	char b[24] ;
+	{
+		int fs,fp ;
+		if (InsertFx::IsParamId(id,fs,fp)) {
+			int t=Mixer::GetInstance()->GetFxType(fxChain(),fs) ;
+			if (t==InsertFx::NONE) return "--" ;
+			InsertFx::ParamText(t,fp,v,b,sizeof(b)) ;
+			return b ;
+		}
+	}
 	int eng=si->GetSimpler(SIP_S_SENG) ;
 	if (id==(FourCC)SIP_S_FHZ) {
 		if (v>=10000) snprintf(b,sizeof(b),"%dkHz",(v+500)/1000) ;
@@ -5982,11 +6036,9 @@ bool InstrumentView::paramUndoStep(bool redo) {
 
 // trk2als: dónde está la caja de un mapeo ahora (el centro de su órbita)
 int InstrumentView::stickBaseNow(SampleInstrument *si,const SampleInstrument::StickMap &m) {
-	if (m.id==(FourCC)SIP_P_SEND0 || m.id==(FourCC)SIP_P_SEND1) {
-		for (int k=0;k<SONG_CHANNEL_COUNT;k++)
-			if (viewData_->project_->GetTrackInstrument(k)==viewData_->currentInstrument_)
-				return Mixer::GetInstance()->GetSend(m.id==(FourCC)SIP_P_SEND1?1:0,k) ;
-		return 0 ;
+	if (InsertFx::IsTrackParam(m.id)) {   // envíos y FX: de la pista
+		int v ;
+		return trackBase(autoChannel(),m.id,v)?v:0 ;
 	}
 	Variable *v=si->FindVariable(m.id) ;
 	return v?v->GetInt():0 ;
@@ -8250,6 +8302,7 @@ bool InstrumentView::automatable(FourCC id) {
 		case SIP_S_SHARM: case SIP_S_STIMB: case SIP_S_SMORPH:   // trk2als: las macros del sinte
 		case SIP_S_SDET:
 		case SIP_S_SCOLOR:
+		case SIP_P_SEND0: case SIP_P_SEND1:   // trk2als: los envíos de la pista
 			return true ;
 		default: {
 			int fs, fp ;   // trk2als: las perillas de los efectos de la pista (no el TIPO)
@@ -8261,6 +8314,7 @@ bool InstrumentView::automatable(FourCC id) {
 bool InstrumentView::autoGet(FourCC id,int &av) {
 	int fs, fp ;
 	if (InsertFx::IsParamId(id,fs,fp)) return InsertFx::GetAuto(fxChain(),fs,fp,av) ;
+	if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1) return InsertFx::GetSendAuto(fxChain(),id==(FourCC)SIP_P_SEND1?1:0,av) ;
 	if (!current_ || current_->GetType()!=IT_SAMPLE) return false ;
 	return ((SampleInstrument *)current_)->GetAutomated(id,av) ;
 }
@@ -8279,23 +8333,50 @@ void InstrumentView::autoSetVal(FourCC id,int v) {
 		Mixer::GetInstance()->SetFxPar(fxChain(),fs,fp,v) ;
 		return ;
 	}
+	if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1) { Mixer::GetInstance()->SetSend(id==(FourCC)SIP_P_SEND1?1:0,fxChain(),v) ; return ; }
 	Variable *var=current_ ? current_->FindVariable(id) : 0 ;
 	if (var) var->SetInt(v) ;
 }
 
 int InstrumentView::autoChannel() {
+	Project *pr=viewData_->project_ ;
+	if (audioMode_) {   // trk2als: un loop de audio: su pista (la del cursor, o donde suena)
+		int x=viewData_->songX_ ;
+		if (x>=0 && x<SONG_CHANNEL_COUNT && pr->IsAudioChannel(x)) return x ;
+		for (int ch=0;ch<SONG_CHANNEL_COUNT;ch++)
+			if (pr->IsAudioChannel(ch) && viewData_->currentPlayChain_[ch]==viewData_->currentInstrument_) return ch ;
+		return -1 ;
+	}
 	for (int ch=0;ch<SONG_CHANNEL_COUNT;ch++)
-		if (viewData_->project_->GetTrackInstrument(ch)==viewData_->currentInstrument_) return ch ;
+		if (pr->GetTrackInstrument(ch)==viewData_->currentInstrument_) return ch ;
 	return -1 ;
+}
+
+// trk2als: el id de las curvas de lo que suena en la pista (Song::LaneClip):
+// en una pista de audio, el del loop
+int InstrumentView::laneIdNow(int ch) {
+	if (ch<0 || ch>=SONG_CHANNEL_COUNT) return -1 ;
+	int c=viewData_->currentPlayChain_[ch] ;
+	if (c==0xFF) return -1 ;
+	return viewData_->project_->IsAudioChannel(ch) ? c+AUDIO_LANE_BASE : c ;
 }
 
 int InstrumentView::autoClip(int ch) {
 	if (ch<0) return -1 ;
 	Player *player=Player::GetInstance() ;
-	if (player->ClipTickPos(ch)>=0) return viewData_->currentPlayChain_[ch] ;
+	bool audio=viewData_->project_->IsAudioChannel(ch) ;
+	if (player->ClipTickPos(ch)>=0) {
+		if (audio) viewData_->project_->AudioLaneClip(viewData_->currentPlayChain_[ch]) ;   // (su largo y su loop al día)
+		return laneIdNow(ch) ;
+	}
 	// sin sonar: el de la celda de la Session donde está el cursor
 	if (viewData_->songX_!=ch) return -1 ;
 	unsigned char c=*viewData_->GetCurrentSongPointer() ;
+	if (audio) {
+		if (c>=MAX_SAMPLEINSTRUMENT_COUNT) return -1 ;
+		viewData_->project_->AudioLaneClip(c) ;
+		return c+AUDIO_LANE_BASE ;
+	}
 	if (c>=CLIP_COUNT || viewData_->song_->clips_->Get(c).IsEmpty()) return -1 ;
 	return c ;
 }
@@ -8506,7 +8587,7 @@ void InstrumentView::cancelTouch() {
 	LaneSnap s=autoUndo_.back() ;
 	autoUndo_.pop_back() ;
 	MixerService::GetInstance()->Lock() ;
-	viewData_->song_->clips_->Get(s.clip).lanes=s.lanes ;
+	viewData_->song_->LaneClip(s.clip).lanes=s.lanes ;
 	MixerService::GetInstance()->Unlock() ;
 	if (s.var && s.instr==current_) autoSetVal(s.var,s.value) ;
 }
@@ -8532,7 +8613,7 @@ void InstrumentView::beginTouchID(FourCC id) {
 	touchCh_=ch ;
 	touchClip_=clip ;
 	touchLast_=-1 ;
-	Clip &c=viewData_->song_->clips_->Get(clip) ;
+	Clip &c=viewData_->song_->LaneClip(clip) ;
 	AutoLane *l=c.FindLane(id,-1) ;
 	touchHadOld_=(l!=0) ;
 	pushLaneSnap(clip) ;   // un toque grabado se deshace de una vez
@@ -8547,7 +8628,7 @@ void InstrumentView::recordTouch() {
 	if (!touching_) return ;
 	Player *player=Player::GetInstance() ;
 	int pos=player->ClipTickPos(touchCh_) ;
-	if (pos<0 || viewData_->currentPlayChain_[touchCh_]!=touchClip_ || !player->IsAutoRec()) {
+	if (pos<0 || laneIdNow(touchCh_)!=touchClip_ || !player->IsAutoRec()) {
 		endTouch() ;
 		return ;
 	}
@@ -8555,7 +8636,7 @@ void InstrumentView::recordTouch() {
 	if (!tv) { endTouch() ; return ; }
 	int value=tv->GetInt() ;
 	MixerService::GetInstance()->Lock() ;   // el audio lee las lanes
-	Clip &c=viewData_->song_->clips_->Get(touchClip_) ;
+	Clip &c=viewData_->song_->LaneClip(touchClip_) ;
 	AutoLane &lane=c.GetLane(touchID_,-1) ;
 	std::vector<AutoPoint> &p=lane.points ;
 	int from=touchLast_<0?pos:touchLast_+1 ;
@@ -8580,7 +8661,7 @@ void InstrumentView::endTouch() {
 	if (!touching_) return ;
 	touching_=false ;
 	MixerService::GetInstance()->Lock() ;
-	Clip &c=viewData_->song_->clips_->Get(touchClip_) ;
+	Clip &c=viewData_->song_->LaneClip(touchClip_) ;
 	AutoLane *lane=c.FindLane(touchID_,-1) ;
 	if (lane) {
 		int v ;
@@ -8613,9 +8694,26 @@ void InstrumentView::endTouch() {
 // página; si no, la del rango de la palanca
 bool InstrumentView::stickMetaFor(SampleInstrument *si,const SampleInstrument::StickMap &m,CurveMeta &cm) {
 	if (metaFor(m.id,cm)) return true ;
+	GUIPoint pt(0,0) ;
+	{
+		int fs,fp ;
+		if (InsertFx::IsParamId(m.id,fs,fp)) {   // trk2als: una perilla de FX (su rango, según el tipo)
+			int t=Mixer::GetInstance()->GetFxType(fxChain(),fs) ;
+			if (t==InsertFx::NONE || fp>=InsertFx::ParamCount(t)) return false ;
+			std::string f=std::string(InsertFx::ParamName(t,fp))+": %d" ;
+			UIIntVarField tmp(pt,*fxParVar_[fs][fp],f.c_str(),InsertFx::ParamMin(t,fp),InsertFx::ParamMax(t,fp),InsertFx::ParamStep(t,fp),InsertFx::ParamBigStep(t,fp)) ;
+			curveMeta(&tmp,cm) ;
+			return true ;
+		}
+		if (m.id==(FourCC)SIP_P_SEND0 || m.id==(FourCC)SIP_P_SEND1) {
+			Variable tv(m.id==(FourCC)SIP_P_SEND1?"envio 2":"envio 1",m.id,0) ;
+			UIIntVarField tmp(pt,tv,m.id==(FourCC)SIP_P_SEND1?"ENVIO 2: %d":"ENVIO 1: %d",0,100,1,10) ;
+			curveMeta(&tmp,cm) ;
+			return true ;
+		}
+	}
 	Variable *v=si->FindVariable(m.id) ;
 	if (!v) return false ;
-	GUIPoint pt(0,0) ;
 	if (m.id==(FourCC)SIP_S_FHZ) {
 		UIFreqVarField tmp(pt,*v) ;
 		curveMeta(&tmp,cm) ;
@@ -8634,13 +8732,14 @@ bool InstrumentView::stickMetaFor(SampleInstrument *si,const SampleInstrument::S
 void InstrumentView::stickRecEnd(size_t i,int pos) {
 	StickTake &t=stickRec_[i] ;
 	MixerService::GetInstance()->Lock() ;
-	Clip &c=viewData_->song_->clips_->Get(t.clip) ;
+	Clip &c=viewData_->song_->LaneClip(t.clip) ;
 	AutoLane *lane=c.FindLane(t.id,-1) ;
 	if (lane && t.last>=0) {
 		int at=t.last+1 ;
 		int v=0 ;
 		bool put=false ;
 		if (t.hadOld && t.old.ValueAt(at,v)) put=true ;
+		else if (chanchoStickMode!=1 && trackBase(t.ch,t.id,v)) put=true ;   // (de la pista: lo del Mixer)
 		else if (chanchoStickMode!=1 && trackInstr(t.ch)) {   // sin curva de antes: la caja (del instrumento de esa pista)
 			Variable *var=trackInstr(t.ch)->FindVariable(t.id) ;
 			if (var) { v=var->GetInt() ; put=true ; }
@@ -8730,7 +8829,9 @@ void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
 			for (size_t k=0;k<ids.size();k++) if (ids[k]==mp[i].id) dup=true ;
 			if (dup) continue ;
 			int v ;
-			if (!si->StickMoving(mp[i].id,v)) {
+			if (InsertFx::IsTrackParam(mp[i].id)) {   // envíos y FX: de la pista
+				if (!trackStickNow(si,ch,mp[i].id,v)) continue ;
+			} else if (!si->StickMoving(mp[i].id,v)) {
 				Variable *var=si->FindVariable(mp[i].id) ;
 				if (!var) continue ;
 				v=var->GetInt() ;
@@ -8747,7 +8848,7 @@ void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
 		const StickTake &t=stickRec_[i] ;
 		bool still=false ;
 		for (size_t k=0;k<ids.size();k++) if (ids[k]==t.id) still=true ;
-		bool alive=rec && t.ch==ch && t.clip==clip && pos>=0 && viewData_->currentPlayChain_[t.ch]==t.clip ;
+		bool alive=rec && t.ch==ch && t.clip==clip && pos>=0 && laneIdNow(t.ch)==t.clip ;
 		if (!still || !alive) stickRecEnd(i,pos) ;
 	}
 	if (rec) while (!stickCap_.empty()) stickCapEnd(stickCap_.size()-1) ;   // (grabando, no se anota aparte)
@@ -8756,7 +8857,7 @@ void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
 			int at=-1 ;
 			for (size_t i=0;i<stickRec_.size();i++) if (stickRec_[i].id==ids[k]) at=int(i) ;
 			if (at<0) {
-				Clip &c=viewData_->song_->clips_->Get(clip) ;
+				Clip &c=viewData_->song_->LaneClip(clip) ;
 				if (stickRec_.empty()) pushLaneSnap(clip) ;   // un empujón grabado se deshace de una vez
 				StickTake t ;
 				t.id=ids[k] ; t.ch=ch ; t.clip=clip ; t.last=-1 ;
@@ -8770,7 +8871,7 @@ void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
 			// lo de recordTouch: desde la última vez hasta donde va el clip se
 			// sobrescribe (y al dar la vuelta, desde el inicio del loop)
 			MixerService::GetInstance()->Lock() ;
-			Clip &c=viewData_->song_->clips_->Get(t.clip) ;
+			Clip &c=viewData_->song_->LaneClip(t.clip) ;
 			AutoLane &lane=c.GetLane(t.id,-1) ;
 			std::vector<AutoPoint> &p=lane.points ;
 			int from=t.last<0?pos:t.last+1 ;
@@ -8794,7 +8895,7 @@ void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
 	for (size_t i=stickCap_.size();i-->0;) {
 		bool still=false ;
 		for (size_t k=0;k<ids.size();k++) if (ids[k]==stickCap_[i].id) still=true ;
-		bool alive=!rec && stickCap_[i].ch==ch && stickCap_[i].clip==clip && pos>=0 && viewData_->currentPlayChain_[ch]==clip ;
+		bool alive=!rec && stickCap_[i].ch==ch && stickCap_[i].clip==clip && pos>=0 && laneIdNow(ch)==clip ;
 		if (!still || !alive) stickCapEnd(i) ;
 	}
 	if (rec || pos<0) return ;
@@ -8807,6 +8908,7 @@ void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
 			s.id=ids[k] ; s.ch=ch ; s.clip=clip ;
 			Variable *var=si->FindVariable(ids[k]) ;
 			s.base=var?var->GetInt():vals[k] ;   // (sin curva: después de soltar, la caja)
+			trackBase(ch,ids[k],s.base) ;        // (de la pista: lo del Mixer)
 			s.tEnd=0 ;
 			stickCap_.push_back(s) ;
 			stickCapLast_.push_back(-1) ;
@@ -8814,7 +8916,7 @@ void InstrumentView::stickTickFor(SampleInstrument *si,int ch,bool rec) {
 		}
 		int &last=stickCapLast_[at] ;
 		if (last>=0 && pos<last) {   // el clip dio la vuelta: este tramo cierra al final del loop y otro empieza
-			Clip &c=viewData_->song_->clips_->Get(clip) ;
+			Clip &c=viewData_->song_->LaneClip(clip) ;
 			int loopFrom=(c.loopStart>=0?c.loopStart:0)*CLIP_STEPS_PER_PAGE*CLIP_TICKS ;
 			int loopTo=((c.loopStart>=0 && c.loopEnd>=c.loopStart)?(c.loopEnd+1)*CLIP_STEPS_PER_PAGE:c.Steps())*CLIP_TICKS-1 ;
 			if (loopTo>last) last=loopTo ;
@@ -8899,7 +9001,7 @@ void InstrumentView::capTick() {
 	if (!capping_) return ;
 	Player *player=Player::GetInstance() ;
 	int pos=player->ClipTickPos(capCur_.ch) ;
-	if (pos<0 || viewData_->currentPlayChain_[capCur_.ch]!=capCur_.clip || player->IsAutoRec() ||
+	if (pos<0 || laneIdNow(capCur_.ch)!=capCur_.clip || player->IsAutoRec() ||
 	    !current_ || current_->GetType()!=IT_SAMPLE) {
 		capEnd() ;
 		return ;
@@ -8909,7 +9011,7 @@ void InstrumentView::capTick() {
 	if (capLast_>=0 && pos<capLast_) {   // el clip dio la vuelta: otro tramo
 		// el de antes cubre hasta el final del loop y el nuevo empieza en su
 		// inicio (sin huecos que vuelvan a lo de antes)
-		Clip &c=viewData_->song_->clips_->Get(capCur_.clip) ;
+		Clip &c=viewData_->song_->LaneClip(capCur_.clip) ;
 		int loopFrom=(c.loopStart>=0?c.loopStart:0)*CLIP_STEPS_PER_PAGE*CLIP_TICKS ;
 		int loopTo=((c.loopStart>=0 && c.loopEnd>=c.loopStart)?(c.loopEnd+1)*CLIP_STEPS_PER_PAGE:c.Steps())*CLIP_TICKS-1 ;
 		if (loopTo>capLast_) capLast_=loopTo ;
@@ -8944,7 +9046,7 @@ void InstrumentView::capEnd() {
 // un tramo en su lugar: antes y después la curva sigue como estaba (o, si no
 // había, con el valor de antes de tocar)
 void InstrumentView::capWrite(const CapSeg &s) {
-	Clip &c=viewData_->song_->clips_->Get(s.clip) ;
+	Clip &c=viewData_->song_->LaneClip(s.clip) ;
 	if (c.IsEmpty() || s.pts.empty()) return ;
 	int total=c.Steps()*CLIP_TICKS ;
 	int from=s.pts.front().pos, to=s.pts.back().pos ;
@@ -9016,7 +9118,7 @@ const char *InstrumentView::CaptureAutomation(int track) {
 	std::vector<bool> keep(capSegs_.size(),true) ;
 	for (size_t i=0;i<capSegs_.size();i++) {
 		const CapSeg &s=capSegs_[i] ;
-		Clip &c=viewData_->song_->clips_->Get(s.clip) ;
+		Clip &c=viewData_->song_->LaneClip(s.clip) ;
 		int steps=(c.loopStart>=0 && c.loopEnd>=c.loopStart) ? (c.loopEnd-c.loopStart+1)*CLIP_STEPS_PER_PAGE : c.Steps() ;
 		unsigned long loopMs=(unsigned long)(steps*15000L/tempo) ;
 		unsigned long last=s.tEnd ;
@@ -9064,7 +9166,7 @@ void InstrumentView::deleteStickLanes(int p) {
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	int clip=autoClip(autoChannel()) ;
 	if (clip<0) { View::SetNotification("no hay clip") ; isDirty_=true ; return ; }
-	Clip &c=viewData_->song_->clips_->Get(clip) ;
+	Clip &c=viewData_->song_->LaneClip(clip) ;
 	const SampleInstrument::StickMap *mp=0 ;
 	int n=si->StickMaps(mp) ;
 	std::vector<FourCC> ids ;
@@ -9109,7 +9211,7 @@ bool InstrumentView::deleteLaneID(FourCC id) {
 	if (!automatable(id)) return false ;
 	int clip=autoClip(autoChannel()) ;
 	if (clip<0) return false ;
-	Clip &c=viewData_->song_->clips_->Get(clip) ;
+	Clip &c=viewData_->song_->LaneClip(clip) ;
 	AutoLane *l=c.FindLane(id,-1) ;
 	if (!l) return false ;
 	if (touching_) endTouch() ;
@@ -9130,7 +9232,7 @@ void InstrumentView::pushLaneSnap(int clip) {
 	if (clip<0) return ;
 	LaneSnap s ;
 	s.clip=clip ;
-	s.lanes=viewData_->song_->clips_->Get(clip).lanes ;
+	s.lanes=viewData_->song_->LaneClip(clip).lanes ;
 	s.var=0 ;
 	s.value=0 ;
 	s.instr=current_ ;
@@ -9219,7 +9321,7 @@ bool InstrumentView::Undo(bool redo) {
 	do {
 	LaneSnap s=from.back() ;
 	from.pop_back() ;
-	Clip &c=viewData_->song_->clips_->Get(s.clip) ;
+	Clip &c=viewData_->song_->LaneClip(s.clip) ;
 	LaneSnap now ;
 	now.clip=s.clip ;
 	now.lanes=c.lanes ;
@@ -9259,7 +9361,7 @@ bool InstrumentView::undoLane() {
 	if (!laneUndo_) return false ;
 	laneUndo_=false ;
 	if (System::GetInstance()->GetClock()-laneUndoTime_>5000) return false ;
-	Clip &c=viewData_->song_->clips_->Get(laneUndoClip_) ;
+	Clip &c=viewData_->song_->LaneClip(laneUndoClip_) ;
 	if (c.IsEmpty()) return false ;
 	MixerService::GetInstance()->Lock() ;
 	c.RemoveLane(laneUndoLane_.target,laneUndoLane_.pad) ;
@@ -9301,7 +9403,7 @@ void InstrumentView::drawAutoMarks() {
 	}
 	int clip=autoClip(autoChannel()) ;
 	if (clip<0) return ;
-	Clip &c=viewData_->song_->clips_->Get(clip) ;
+	Clip &c=viewData_->song_->LaneClip(clip) ;
 	if (c.lanes.empty()) return ;
 	IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
 	for (it->Begin();!it->IsDone();it->Next()) {

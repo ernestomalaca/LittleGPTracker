@@ -8,7 +8,7 @@
 
 // trk2als: ver Clip.h
 
-ClipBank::ClipBank() {
+ClipBank::ClipBank(const char *tag,int maxPages):tag_(tag),maxPages_(maxPages) {
 }
 
 unsigned short ClipBank::GetNext(const unsigned char *songData,int songSize) {
@@ -133,10 +133,11 @@ void Clip::DeletePageLanes(int page) {
 // cada nota son 7 bytes en hex: inicio, nudge, largo-1, nota, velocity,
 // subdivisiones-1 y rampa (con signo)
 void ClipBank::Save(TiXmlNode *node) {
-	TiXmlElement clips("CLIPS") ;
+	TiXmlElement clips(tag_) ;
 	for (int i=0;i<CLIP_COUNT;i++) {
 		Clip &c=clip_[i] ;
 		if (c.IsEmpty()) continue ;
+		if (maxPages_!=CLIP_MAX_PAGES && c.lanes.empty()) continue ;   // (audio: solo si tiene curvas)
 		TiXmlElement e("CLIP") ;
 		char id[4] ;
 		sprintf(id,"%02X",i) ;
@@ -213,7 +214,7 @@ void ClipBank::Restore(TiXmlElement *element) {
 		int pages=0 ;
 		e->Attribute("PAGES",&pages) ;
 		if (pages<1) pages=1 ;
-		if (pages>CLIP_MAX_PAGES) pages=CLIP_MAX_PAGES ;
+		if (pages>maxPages_) pages=maxPages_ ;
 		clip.pages=pages ;
 		if (const char *nm=e->Attribute("NAME")) clip.name=nm ;
 		if (const char *fo=e->Attribute("FOLLOW")) clip.follow=(unsigned char)atoi(fo) ;

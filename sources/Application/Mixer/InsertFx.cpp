@@ -321,10 +321,64 @@ bool InsertFx::GetAuto(int chain,int slot,int p,int &v) {
 	return true ;
 }
 
-int InsertFx::Value(int chain,int slot,int p) {
+static volatile int g_stickVal[InsertFx::CHAINS][InsertFx::SLOTS][InsertFx::PARAMS] ;
+static volatile bool g_stickOn[InsertFx::CHAINS][InsertFx::SLOTS][InsertFx::PARAMS] ;
+static volatile int g_sendAuto[InsertFx::CHAINS][2] ;
+static volatile bool g_sendAutoOn[InsertFx::CHAINS][2] ;
+
+int InsertFx::BaseValue(int chain,int slot,int p) {
 	int v ;
 	if (GetAuto(chain,slot,p,v)) return v ;
 	return Mixer::GetInstance()->GetFxPar(chain,slot,p) ;
+}
+
+int InsertFx::Value(int chain,int slot,int p) {
+	int v ;
+	if (GetStick(chain,slot,p,v)) return v ;
+	return BaseValue(chain,slot,p) ;
+}
+
+void InsertFx::SetStick(int chain,int slot,int p,int v) {
+	if (!okIdx(chain,slot,p)) return ;
+	g_stickVal[chain][slot][p]=v ;
+	g_stickOn[chain][slot][p]=true ;
+}
+
+void InsertFx::ClearStick(int chain,int slot,int p) {
+	if (okIdx(chain,slot,p)) g_stickOn[chain][slot][p]=false ;
+}
+
+bool InsertFx::GetStick(int chain,int slot,int p,int &v) {
+	if (!okIdx(chain,slot,p) || !g_stickOn[chain][slot][p]) return false ;
+	v=g_stickVal[chain][slot][p] ;
+	return true ;
+}
+
+void InsertFx::SetSendAuto(int chain,int w,int v) {
+	if (chain<0 || chain>=CHAINS || w<0 || w>1) return ;
+	g_sendAuto[chain][w]=v ;
+	g_sendAutoOn[chain][w]=true ;
+}
+
+void InsertFx::ClearSendAuto(int chain,int w) {
+	if (chain>=0 && chain<CHAINS && w>=0 && w<2) g_sendAutoOn[chain][w]=false ;
+}
+
+bool InsertFx::GetSendAuto(int chain,int w,int &v) {
+	if (chain<0 || chain>=CHAINS || w<0 || w>1 || !g_sendAutoOn[chain][w]) return false ;
+	v=g_sendAuto[chain][w] ;
+	return true ;
+}
+
+int InsertFx::SendBase(int chain,int w) {
+	int v ;
+	if (GetSendAuto(chain,w,v)) return v ;
+	return Mixer::GetInstance()->GetSend(w,chain) ;
+}
+
+bool InsertFx::IsTrackParam(unsigned int id) {
+	int s,p ;
+	return IsParamId(id,s,p) || id==MAKE_FOURCC('P','S','E','0') || id==MAKE_FOURCC('P','S','E','1') ;
 }
 
 void InsertFx::Process(int chain,fixed *buffer,int frames) {

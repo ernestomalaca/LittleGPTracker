@@ -397,6 +397,7 @@ private:
 	void autoSetVal(FourCC id,int v) ;
 	void fxDropLanes(int slot,int oldType,const short *oldPar) ;
 	int autoChannel() ;            // la pista dueña de este instrumento
+	int laneIdNow(int ch) ;
 	int autoClip(int ch) ;         // el clip que suena en ella (o el de la celda)
 	void toggleAutoRec() ;
 public:

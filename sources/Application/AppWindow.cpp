@@ -333,10 +333,20 @@ void AppWindow::stickTick() {
             instr = project->GetInstrumentBank()->GetInstrument(d->currentInstrument_);
             for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
                 if (project->GetTrackInstrument(k) == d->currentInstrument_) { ch = k; break; }
+            // trk2als: un loop de audio: su pista (la del cursor, o donde suena)
+            if (ch < 0 && d->songX_ >= 0 && d->songX_ < SONG_CHANNEL_COUNT && project->IsAudioChannel(d->songX_))
+                ch = d->songX_;
+            for (int k = 0; ch < 0 && k < SONG_CHANNEL_COUNT; k++)
+                if (project->IsAudioChannel(k) && d->currentPlayChain_[k] == d->currentInstrument_) ch = k;
         } else {
             ch = (_currentView == (View *)_mixerView) ? d->mixerCol_ : d->songX_;   // (en la mixer, la pista donde estás)
             if (ch >= 0 && ch < SONG_CHANNEL_COUNT && project->TrackExists(ch)) {
                 int owner = project->GetTrackInstrument(ch);
+                if (project->IsAudioChannel(ch)) {   // trk2als: audio: el loop que suena (o el de la celda del cursor)
+                    owner = d->currentPlayChain_[ch];
+                    if (owner == 0xFF && ch == d->songX_) owner = d->song_->data_[ch + SONG_CHANNEL_COUNT * (d->songY_ + d->songOffset_)];
+                    if (owner == 0xFF) owner = -1;
+                }
                 if (owner >= 0) instr = project->GetInstrumentBank()->GetInstrument(owner);
             } else ch = -1;
         }

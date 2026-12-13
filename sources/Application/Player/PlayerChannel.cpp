@@ -144,6 +144,15 @@ bool PlayerChannel::Render(fixed *buffer,int samplecount) {
          }
 
          // trk2als: los efectos de la pista (FX 1 -> FX 2), antes del volumen
+         // (las palancas del instrumento elegido también mueven sus perillas)
+         if (instr_ && chanchoStickTarget && instr_->GetType() == IT_SAMPLE &&
+             (void *)(SampleInstrument *)instr_ == chanchoStickTarget) {
+             float s4[4] = {chanchoStickSm[0], chanchoStickSm[1], chanchoStickSm[2], chanchoStickSm[3]} ;
+             ((SampleInstrument *)instr_)->StickTrackApply(fxChain_, s4) ;
+         } else {
+             for (int a = 0; a < InsertFx::SLOTS; a++)
+                 for (int b = 0; b < InsertFx::PARAMS; b++) InsertFx::ClearStick(fxChain_, a, b) ;
+         }
          InsertFx::Process(fxChain_, buffer, samplecount);
 
          // Apply per-channel volume

@@ -3,6 +3,7 @@
 #include "Application/Model/Clip.h"
 #include "Application/Mixer/MixerService.h"
 #include "Application/Model/Mixer.h"
+#include "Application/Mixer/InsertFx.h"
 #include <algorithm>
 #include <ctype.h>
 #include <strings.h>
@@ -262,6 +263,7 @@ SampleInstrument::SampleInstrument() {
 	 loopBpm_->AddObserver(*this) ;
 
 	 fromBar_=new Variable("from bar",SIP_FROMBAR,1) ;
+	 lockBar_=-1 ;
 	 Insert(fromBar_) ;
 
 	 static const char *warpTypes[3]={"re-pitch","complex","beats"} ;   // trk2als: (beats al final: los proyectos de antes no cambian)
@@ -2287,6 +2289,30 @@ int SampleInstrument::StickValue(const StickMap &m,int base,float sv) {
 	return int(e<0?e-0.5f:e+0.5f) ;
 }
 
+// trk2als: lo que es de la pista (los envíos y las perillas de sus FX), no del
+// instrumento: se lee y se escribe en el Mixer
+static bool trackParamGet(FourCC id,int track,int &v) {
+	if (track<0 || track>=SONG_CHANNEL_COUNT) return false ;
+	Mixer *mx=Mixer::GetInstance() ;
+	int fs,fp ;
+	if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1) { v=mx->GetSend(id==(FourCC)SIP_P_SEND1?1:0,track) ; return true ; }
+	if (InsertFx::IsParamId(id,fs,fp)) { v=mx->GetFxPar(track,fs,fp) ; return true ; }
+	return false ;
+}
+
+static void trackParamSet(FourCC id,int track,int v) {
+	if (track<0 || track>=SONG_CHANNEL_COUNT) return ;
+	Mixer *mx=Mixer::GetInstance() ;
+	int fs,fp ;
+	if (id==(FourCC)SIP_P_SEND0 || id==(FourCC)SIP_P_SEND1) { mx->SetSend(id==(FourCC)SIP_P_SEND1?1:0,track,v) ; return ; }
+	if (InsertFx::IsParamId(id,fs,fp)) {
+		int t=mx->GetFxType(track,fs) ;
+		if (t==InsertFx::NONE || fp>=InsertFx::ParamCount(t)) return ;
+		int lo=InsertFx::ParamMin(t,fp), hi=InsertFx::ParamMax(t,fp) ;
+		mx->SetFxPar(track,fs,fp,v<lo?lo:v>hi?hi:v) ;
+	}
+}
+
 int SampleInstrument::StickBase(FourCC id) {
 	unsigned h=simplerSlot(id) ;
 	if (!varCache_[h]) return 0 ;
@@ -2299,6 +2325,20 @@ static void stickFactory(SampleInstrument *si,std::vector<SampleInstrument::Stic
 	SampleInstrument::StickMap m ;
 	m.inv=false ;
 	m.min=0 ; m.max=100 ;
+	{
+		Variable *cv=si->FindVariable(SIP_CLIP) ;
+		if (cv && cv->GetInt()) {
+			// trk2als: un loop de audio: izq = las dos primeras perillas de FX 1,
+			// der ↔ el envío 1, der ↕ el envío 2
+			m.min=-1000 ; m.max=1000 ;   // (el rango lo pone el tipo de efecto)
+			m.axis=0 ; m.id=InsertFx::ParamId(0,0) ; m.lo=-100 ; m.hi=100 ; v.push_back(m) ;
+			m.axis=1 ; m.id=InsertFx::ParamId(0,1) ; m.lo=-100 ; m.hi=100 ; v.push_back(m) ;
+			m.min=0 ; m.max=100 ;
+			m.axis=2 ; m.id=SIP_P_SEND0 ; m.lo=-100 ; m.hi=70 ; v.push_back(m) ;
+			m.axis=3 ; m.id=SIP_P_SEND1 ; m.lo=-100 ; m.hi=70 ; v.push_back(m) ;
+			return ;
+		}
+	}
 	if (!si->IsSynthMode()) {
 		// trk2als: el Sampler: izq ↔ el corte del filtro, izq ↕ su resonancia;
 		// der ↔ el envío 1, der ↕ el envío 2
@@ -2329,7 +2369,10 @@ void SampleInstrument::StickSync() {
 	if (!src) src="" ;
 	// (los de fábrica dependen de si es sinte: se rehacen siempre que estén vacíos)
 	std::string key(src) ;
-	if (!*src) key=IsAcid()?"*acid":(IsSynthMode()?"*sinte":"*sampler") ;
+	if (!*src) {
+		Variable *cv=FindVariable(SIP_CLIP) ;
+		key=(cv && cv->GetInt())?"*audio":IsAcid()?"*acid":(IsSynthMode()?"*sinte":"*sampler") ;
+	}
 	if (stickSynced_ && key==stickSrc_) return ;
 	stickSrc_=key ;
 	stickSynced_=true ;
@@ -2349,7 +2392,7 @@ void SampleInstrument::StickSync() {
 				if (got<7 || mn>=mx) { mn=lo<hi?lo:hi ; mx=lo<hi?hi:lo ; }
 				m.min=mn ; m.max=mx ;
 				if (got<8 || !rel) {   // (de antes: extremos fijos; ahora, cuánto alrededor de la caja)
-					bool send=(fid==(FourCC)SIP_P_SEND0 || fid==(FourCC)SIP_P_SEND1) ;
+					bool send=InsertFx::IsTrackParam(fid) ;
 					Variable *bv=send?0:FindVariable(fid) ;
 					int base=bv?bv->GetInt():0 ;
 					m.lo=StickOffset(m,base,lo) ;
@@ -2402,7 +2445,7 @@ void SampleInstrument::StickApply(const float *s) {
 	int val[256] ;
 	memset(on,0,sizeof(on)) ;
 	for (int i=0;i<n;i++) {
-		if (m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) continue ;
+		if (InsertFx::IsTrackParam(m[i].id)) continue ;   // (los de la pista: StickTrackApply)
 		float sv=s[m[i].axis] ;
 		if (m[i].inv) sv=-sv ;
 		if (sv==0) { stickLatch_[i]=false ; continue ; }
@@ -2422,6 +2465,34 @@ void SampleInstrument::StickApply(const float *s) {
 	for (int i=0;i<256;i++) {
 		if (on[i]) stickVal_[i]=val[i] ;
 		stickOn_[i]=on[i] ;
+	}
+}
+
+// trk2als: (audio) las perillas de los FX de su pista que mueven las palancas
+void SampleInstrument::StickTrackApply(int chain,const float *s) {
+	const StickMap *m ;
+	int n=StickMaps(m) ;
+	bool on[InsertFx::SLOTS][InsertFx::PARAMS] ;
+	int val[InsertFx::SLOTS][InsertFx::PARAMS] ;
+	memset(on,0,sizeof(on)) ;
+	Mixer *mx=Mixer::GetInstance() ;
+	for (int i=0;i<n;i++) {
+		int fs,fp ;
+		if (!InsertFx::IsParamId(m[i].id,fs,fp)) continue ;
+		float sv=s[m[i].axis] ;
+		if (m[i].inv) sv=-sv ;
+		if (sv==0) continue ;
+		int t=mx->GetFxType(chain,fs) ;
+		if (t==InsertFx::NONE || fp>=InsertFx::ParamCount(t)) continue ;
+		int base=on[fs][fp]?val[fs][fp]:InsertFx::BaseValue(chain,fs,fp) ;
+		int v=StickValue(m[i],base,sv) ;
+		int lo=InsertFx::ParamMin(t,fp), hi=InsertFx::ParamMax(t,fp) ;
+		val[fs][fp]=v<lo?lo:v>hi?hi:v ;
+		on[fs][fp]=true ;
+	}
+	for (int a=0;a<InsertFx::SLOTS;a++) for (int b=0;b<InsertFx::PARAMS;b++) {
+		if (on[a][b]) InsertFx::SetStick(chain,a,b,val[a][b]) ;
+		else InsertFx::ClearStick(chain,a,b) ;
 	}
 }
 
@@ -2452,9 +2523,9 @@ void SampleInstrument::StickFix(int p,int track) {
 		float sv=chanchoStick[ax] ;
 		if (m[i].inv) sv=-sv ;
 		if (sv==0) continue ;
-		if (m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) {
-			int w=(m[i].id==(FourCC)SIP_P_SEND1)?1:0 ;
-			if (track>=0 && track<SONG_CHANNEL_COUNT) mx->SetSend(w,track,StickValue(m[i],mx->GetSend(w,track),sv)) ;
+		int tv ;
+		if (InsertFx::IsTrackParam(m[i].id)) {
+			if (trackParamGet(m[i].id,track,tv)) trackParamSet(m[i].id,track,StickValue(m[i],tv,sv)) ;
 			continue ;
 		}
 		Variable *v=FindVariable(m[i].id) ;
@@ -2478,12 +2549,12 @@ void SampleInstrument::StickStay(int track,float dt) {
 		float sv=chanchoStick[m[i].axis] ;
 		if (m[i].inv) sv=-sv ;
 		if (sv==0) { stickAcc_[i]=0 ; stayOn_[i]=false ; continue ; }
-		bool send=(m[i].id==(FourCC)SIP_P_SEND0 || m[i].id==(FourCC)SIP_P_SEND1) ;
-		int w=(m[i].id==(FourCC)SIP_P_SEND1)?1:0 ;
-		if (send && (track<0 || track>=SONG_CHANNEL_COUNT)) continue ;
+		bool send=InsertFx::IsTrackParam(m[i].id) ;   // (de la pista: envíos y FX)
+		int was=0 ;
+		if (send && !trackParamGet(m[i].id,track,was)) continue ;
 		Variable *v=send?0:FindVariable(m[i].id) ;
 		if (!send && !v) continue ;
-		int was=send?mx->GetSend(w,track):v->GetInt() ;
+		if (!send) was=v->GetInt() ;
 		// el recorrido, alrededor de donde estaba la caja al empezar a empujar
 		if (!stayOn_[i]) { stayOn_[i]=true ; stayBase_[i]=was ; }
 		int lo,hi ;
@@ -2509,7 +2580,7 @@ void SampleInstrument::StickStay(int track,float dt) {
 		// sin pasarse del extremo hacia el que va
 		if ((to>=was && now>to) || (to<was && now<to)) now=to ;
 		if (now==was) continue ;
-		if (send) mx->SetSend(w,track,now) ;
+		if (send) trackParamSet(m[i].id,track,now) ;
 		else v->SetInt(now) ;
 	}
 }
@@ -4077,6 +4148,28 @@ float SampleInstrument::GetSampleBars() {
 }
 
 // El usuario movió "from bar" o "bars": la región salta a esos compases
+int SampleInstrument::FileBars() {
+	float bar=GetBarSamples() ;
+	if (bar<=0 || GetSampleIndex()<0) return 1 ;
+	SoundSource *src=SamplePool::GetInstance()->GetSource(GetSampleIndex()) ;
+	if (!src) return 1 ;
+	int total=int(src->GetSize(-1)/bar+0.5f) ;   // compases completos (con tolerancia)
+	return total<1?1:total ;
+}
+
+void SampleInstrument::SetLockBar(int b) {
+	lockBar_=b ;
+	ApplyBarRegion() ;
+}
+
+int SampleInstrument::LoopFromBar() {
+	return lockBar_>=0 ? lockBar_+1 : fromBar_->GetInt() ;
+}
+
+int SampleInstrument::LoopBarsNow() {
+	return lockBar_>=0 ? 1 : loopBars_->GetInt() ;
+}
+
 void SampleInstrument::ApplyBarRegion() {
 	float bar=GetBarSamples() ;
 	if (bar<=0) return ;
@@ -4084,6 +4177,16 @@ void SampleInstrument::ApplyBarRegion() {
 	int size=src->GetSize(-1) ;
 	int total=int(size/bar+0.5f) ;          // compases completos (con tolerancia)
 	if (total<1) total=1 ;
+	if (lockBar_>=total) lockBar_=-1 ;
+	if (lockBar_>=0) {   // trk2als: el candado: solo ese compás, DESDE / LOOP quedan
+		int a=int(lockBar_*bar+0.5f), b=int((lockBar_+1)*bar+0.5f) ;
+		if (b>size) b=size ;
+		if (a>=b) return ;
+		start_->SetInt(a) ;
+		loopEnd_->SetInt(b) ;
+		loopStart_->SetInt(a) ;
+		return ;
+	}
 	int from=fromBar_->GetInt() ;
 	if (from>total) from=total ;
 	if (from<1) from=1 ;

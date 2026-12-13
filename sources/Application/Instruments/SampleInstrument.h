@@ -280,6 +280,7 @@ public:
        }
        bool StickAnyOn() { for (int i=0;i<256;i++) if (stickOn_[i]) return true ; return false ; }
        float StickSend(int which,float base,const float *s) ;   // (audio) el envío 0..1 de su pista
+       void StickTrackApply(int chain,const float *s) ;          // (audio) trk2als: las perillas de los FX de su pista
        int StickBase(FourCC id) ;                  // el valor sin palancas
        static int StickValue(const StickMap &m,int base,float sv) ;
        static void StickRange(const StickMap &m,int base,int &lo,int &hi) ;   // los extremos, alrededor de base
@@ -381,6 +382,13 @@ public:
 	   float GetBarSamples() ;    // muestras por compás de 4/4; 0 si no hay bpm
 	   float GetSampleBars() ;    // cuántos compases dura el sample completo
 	   void ApplyBarRegion() ;    // start/loop start/loop end según from bar y bars
+	   // trk2als: loops de audio. Los compases completos del archivo; el
+	   // candado (un compás solo, sin tocar DESDE / LOOP); lo que suena ahora
+	   int FileBars() ;
+	   void SetLockBar(int bar) ;   // 0.. o -1 sin candado (vuelve a DESDE / LOOP)
+	   int LockBar() { return lockBar_ ; }
+	   int LoopFromBar() ;          // 1.. (con candado: el del candado)
+	   int LoopBarsNow() ;          // con candado: 1
 	   int GetPlayPosition() ;    // dónde va la voz que suena (muestras); -1 si no suena
 	   // El Player avisa si el canal es pista de audio: entonces la voz toca en
 	   // looper sync sin cambiar el loop mode del instrumento (que puede usarse en MIDI)
@@ -566,6 +574,7 @@ private:
 	   Variable *loopBars_ ;
 	   WatchedVariable *loopBpm_ ;
 	   Variable *fromBar_ ;
+	   int lockBar_ ;
 	   Variable *warp_ ;
 	   Variable *transpose_ ;
 	   Variable *clipBars_ ;

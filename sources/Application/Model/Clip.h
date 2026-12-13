@@ -100,7 +100,9 @@ public:
 
 class ClipBank {
 public:
-	ClipBank() ;
+	// trk2als: tag = el nombre al guardar; maxPages = cuántos compases caben
+	// (los clips de audio solo guardan curvas, en compases del archivo)
+	ClipBank(const char *tag="CLIPS",int maxPages=CLIP_MAX_PAGES) ;
 	Clip &Get(int i) { return clip_[i] ; }
 	// el primero sin usar (ni en la Session ni con notas)
 	unsigned short GetNext(const unsigned char *songData,int songSize) ;
@@ -111,6 +113,11 @@ public:
 	void Restore(TiXmlElement *element) ;
 private:
 	Clip clip_[CLIP_COUNT] ;
+	const char *tag_ ;
+	int maxPages_ ;
 } ;
+
+#define AUDIO_CLIP_MAX_PAGES 64
+#define AUDIO_LANE_BASE 0x100   // trk2als: un id de curvas >= esto es de un clip de audio
 
 #endif

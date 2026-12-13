@@ -470,6 +470,27 @@ bool Project::IsAudioInstrument(int instrument) {
 	return false ;
 }
 
+Clip &Project::AudioLaneClip(int instrument) {
+	Clip &c=song_->audioClips_->Get(instrument&0xFF) ;
+	I_Instrument *in=instrumentBank_->GetInstrument(instrument&0xFF) ;
+	if (!in || in->GetType()!=IT_SAMPLE) return c ;
+	SampleInstrument *si=(SampleInstrument *)in ;
+	int idx=si->GetSampleIndex() ;
+	std::string nm=(idx>=0 && idx<SamplePool::GetInstance()->GetNameListSize())?SamplePool::GetInstance()->GetNameList()[idx]:"" ;
+	if (c.name!=nm) { c.Clear() ; c.name=nm ; }
+	int total=si->FileBars() ;
+	if (total>AUDIO_CLIP_MAX_PAGES) total=AUDIO_CLIP_MAX_PAGES ;
+	c.pages=total ;
+	int from=si->LoopFromBar()-1, bars=si->LoopBarsNow() ;
+	if (from<0) from=0 ;
+	if (from>total-1) from=total-1 ;
+	int to=from+bars-1 ;
+	if (to>total-1) to=total-1 ;
+	c.loopStart=from ;
+	c.loopEnd=to ;
+	return c ;
+}
+
 bool Project::Wrap() {
 	Variable *v=FindVariable(VAR_WRAP) ;
 	NAssert(v) ;
