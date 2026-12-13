@@ -2440,6 +2440,7 @@ void InstrumentView::gridBox(int k,int &x,int &y,int &w,int &h) {
 // MOD · XY · MÁS). Siempre las mismas y del mismo tamaño: no se recorren
 bool InstrumentView::tabsFijas() {
 	if (g_chanchoHost) return false ;   // (el plugin: después, como lo decida la consola)
+	if (fxMode_) return false ;   // trk2als: en FX las pestañas son FX 1 · FX 2 (con las del Sampler, R no pasaba a FX 2)
 	return gridMode_ && !kitMode_ && !audioMode_ && current_ && current_->GetType()==IT_SAMPLE ;
 }
 
@@ -2478,7 +2479,7 @@ int InstrumentView::fixedTabNow(const int *pg,const int *row,int n) {
 }
 
 void InstrumentView::turnPage(int dir) {
-	int kind=audioMode_?0:1 ;
+	int kind=(audioMode_ && !fxMode_)?0:1 ;   // (FX 1 · FX 2 siempre van en page_[1])
 	int slot=(GetFocus() && GetFocus()->GetPosition()._y>=20)?gridSlot(*GetFocus()):0 ;
 	if (tabsFijas()) {   // de pestaña en pestaña (AMP y FLTR ENV son filas de su página)
 		int tp[10], tr[10] ;
@@ -2558,7 +2559,7 @@ void InstrumentView::drawGrid() {
 	}
 
 	// las pestañas
-	int kind=audioMode_?0:1 ;
+	int kind=(audioMode_ && !fxMode_)?0:1 ;   // (FX 1 · FX 2 siempre van en page_[1])
 	int tx=10 ;
 	// trk2als: dibujando, en vez de las pestañas (que brincaban de lado al
 	// bajar): el dibujo de ahora en su globo, y a los lados a dónde llevan ↑ y ↓
