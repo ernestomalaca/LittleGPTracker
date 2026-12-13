@@ -3316,7 +3316,7 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 		return ;
 	}
 	// la curva y, a la derecha, el medidor de lo que sale
-	int cx=X+8, cw=W-44, cy=Y+86, ch=H-196 ;
+	int cx=X+20, cw=W-44, cy=Y+86, ch=H-196 ;   // (entre los dos medidores)
 	float pk=0, red=0 ;
 	InsertFx::Meter(c,s,pk,red) ;
 	float pin=InsertFx::PeakIn(c,s) ;
@@ -3370,14 +3370,21 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 		int dx=cx+8+int(f*(cw-16)), dy=cy+ch/2-int(y*(ch/2-4)) ;
 		FillRect(dx-5,dy-5,12,12,top?GUIColor(0xFF,0x8A,0x1F):GUIColor(0x2E,0xE0,0xE0),6) ;
 	}
-	// a la derecha: lo que entra (gris) y lo que sale
-	int mx0=X+W-30, mh=ch ;
-	FillRect(mx0,cy,7,mh,Mix(bg,fg,18),2) ;
-	FillRect(mx0+10,cy,7,mh,Mix(bg,fg,18),2) ;
+	if (t==InsertFx::EQ) {
+		// trk2als: una flechita donde está FREQ (el centro de MEDIOS)
+		float fm=log10f(120.0f*powf(7500.0f/120.0f,p[2]/100.0f)/20.0f)/3.0f ;
+		int ax=cx+8+int(fm*(cw-16)) ;
+		for (int r=0;r<7;r++) FillRect(ax-r,cy+ch-2+r,2*r+1,1,hot) ;
+	}
+	// a los lados de la gráfica: a la izquierda lo que entra, a la derecha lo que sale
+	int mh=ch ;
+	int mi=X+6, mo=X+W-18 ;
+	FillRect(mi,cy,9,mh,Mix(bg,fg,18),2) ;
+	FillRect(mo,cy,9,mh,Mix(bg,fg,18),2) ;
 	int li=int((holdIn>1.0f?1.0f:holdIn)*mh) ;
-	if (li>0) FillRect(mx0,cy+mh-li,7,li,dim,2) ;
+	if (li>0) FillRect(mi,cy+mh-li,9,li,holdIn>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),2) ;
 	int lv=int((hold>1.0f?1.0f:hold)*mh) ;
-	if (lv>0) FillRect(mx0+10,cy+mh-lv,7,lv,hold>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),2) ;
+	if (lv>0) FillRect(mo,cy+mh-lv,9,lv,hold>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),2) ;
 	// lo que está haciendo ahora
 	b[0]=0 ;
 	if (t==InsertFx::DUCK || t==InsertFx::SATURA) {
@@ -4215,7 +4222,14 @@ void InstrumentView::AnimationUpdate() {
 			px=-2 ;
 		}
 	}
+	if (fxMode_) return ;   // trk2als: en FX no hay cabezal (sus tarjetas llevan su propio paso; esto repintaba a cada cuadro)
 	if (px!=playheadPx_) {
+		// trk2als: el cabezal, unas 12 veces por segundo: cada repintada es la
+		// pantalla entera, y a 25 se llevaba un cuarto de núcleo (calor)
+		static unsigned long headAt=0 ;
+		unsigned long tn=System::GetInstance()->GetClock() ;
+		if (tn-headAt<80) return ;
+		headAt=tn ;
 		if (gridMode_) DrawView() ;   // la rejilla también es de figuras
 		else { ClearShapes() ; drawWaveform() ; }
 	}

@@ -5,11 +5,13 @@
 #include "InsertFx.h"
 #include "Application/Model/Mixer.h"
 #include "Foundation/Types/Types.h"
+#include "System/System/System.h"
 #include "stmlib/dsp/filter.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
 #include <vector>
+#include <algorithm>
 
 static const float SR=44100.0f ;
 static const float K=1.0f/1073741824.0f ;   // fixed (2^30 a tope) -> float (1 a tope)
@@ -74,11 +76,18 @@ void InsertFx::ParamText(int t,int p,int v,char *b,int size) {
 
 struct Biquad {
 	float b0,b1,b2,a1,a2 ;
+	float t[5] ;      // trk2als: a dónde van (se llega deslizando: un salto de golpe truena)
+	bool first ;
 	float z1[2],z2[2] ;
-	void clear() { z1[0]=z1[1]=z2[0]=z2[1]=0.0f ; }
-	void flat() { b0=1.0f ; b1=b2=a1=a2=0.0f ; }
+	void clear() { z1[0]=z1[1]=z2[0]=z2[1]=0.0f ; first=true ; }
+	void flat() { t[0]=1.0f ; t[1]=t[2]=t[3]=t[4]=0.0f ; if (first) snap() ; }
+	void snap() { b0=t[0] ; b1=t[1] ; b2=t[2] ; a1=t[3] ; a2=t[4] ; first=false ; }
+	void glide() {
+		if (first) { snap() ; return ; }
+		b0+=(t[0]-b0)*0.3f ; b1+=(t[1]-b1)*0.3f ; b2+=(t[2]-b2)*0.3f ; a1+=(t[3]-a1)*0.3f ; a2+=(t[4]-a2)*0.3f ;
+	}
 	void set(float B0,float B1,float B2,float A0,float A1,float A2) {
-		float i=1.0f/A0 ; b0=B0*i ; b1=B1*i ; b2=B2*i ; a1=A1*i ; a2=A2*i ;
+		float i=1.0f/A0 ; t[0]=B0*i ; t[1]=B1*i ; t[2]=B2*i ; t[3]=A1*i ; t[4]=A2*i ;
 	}
 	inline float run(float x,int c) {
 		float y=b0*x+z1[c] ;
@@ -112,6 +121,7 @@ struct Slot {
 	float cut ;                     // el CORTE ya suavizado
 	// EQ
 	Biquad bq[4] ;
+	float fade ;                    // trk2als: recién puesto / despertado: entra en ~6 ms (sin click)
 	// SATURA
 	float lp[2], peakEnv ;
 	// DUCK
@@ -121,12 +131,23 @@ struct Slot {
 	// CHORUS
 	std::vector<float> dl[2] ;
 	int dw ; float lfo ;
+	// la pista volvió a sonar después de un silencio: los filtros, desde limpio
+	// (las perillas y el corte se quedan donde estaban)
+	void wake() {
+		svf[0].Init() ; svf[1].Init() ;
+		for (int i=0;i<4;i++) { z(bq[i]) ; }
+		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ;
+		hold[0]=hold[1]=0.0f ; phase=1.0f ;
+		if (type==InsertFx::CHORUS) for (int c=0;c<2;c++) std::fill(dl[c].begin(),dl[c].end(),0.0f) ;
+	}
+	static void z(Biquad &b) { b.z1[0]=b.z1[1]=b.z2[0]=b.z2[1]=0.0f ; }
 	void reset(int t) {
 		type=t ;
 		for (int i=0;i<InsertFx::PARAMS;i++) key[i]=-32768 ;
 		svf[0].Init() ; svf[1].Init() ;
 		cut=0.0f ;
-		for (int i=0;i<4;i++) { bq[i].flat() ; bq[i].clear() ; }
+		for (int i=0;i<4;i++) { bq[i].clear() ; bq[i].flat() ; bq[i].snap() ; bq[i].first=true ; }
+		fade=0.0f ;
 		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ;
 		attacking=false ; env=target=0.0f ;
 		hold[0]=hold[1]=0.0f ; phase=1.0f ;
@@ -245,10 +266,10 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 			if (p[4]) s.bq[3].highPass(80.0f) ; else s.bq[3].flat() ;
 		}
 		float out=powf(10.0f,p[5]/20.0f) ;
-		int nb=p[4]?4:3 ;
 		for (int i=0;i<n;i++) {
+			if ((i&31)==0) for (int b=0;b<4;b++) s.bq[b].glide() ;   // (los coeficientes llegan deslizando)
 			float l=L[i], r=R[i] ;
-			for (int b=0;b<nb;b++) { l=s.bq[b].run(l,0) ; r=s.bq[b].run(r,1) ; }
+			for (int b=0;b<4;b++) { l=s.bq[b].run(l,0) ; r=s.bq[b].run(r,1) ; }
 			L[i]=l*out ; R[i]=r*out ;
 		}
 		break ;
@@ -433,7 +454,12 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		if (g_slot[chain][1].type!=NONE) g_slot[chain][1].reset(NONE) ;
 		return ;
 	}
-	static std::vector<float> L, R ;
+	static std::vector<float> L, R, DL, DR ;
+	// trk2als: ¿la cadena llevaba un rato sin pasar sonido? (cuadros de audio, no reloj)
+	static unsigned long g_last[CHAINS] ;
+	unsigned long nowMs=System::GetInstance()->GetClock() ;
+	bool gap=(nowMs-g_last[chain]>60) ;
+	g_last[chain]=nowMs ;
 	if ((int)L.size()<frames) { L.resize(frames) ; R.resize(frames) ; }
 	for (int i=0;i<frames;i++) { L[i]=buffer[2*i]*K ; R[i]=buffer[2*i+1]*K ; }
 	for (int s=0;s<SLOTS;s++) {
@@ -444,6 +470,10 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 			p[k]=(short)(v<lo?lo:v>hi?hi:v) ;
 		}
 		if (t==NONE) { if (g_slot[chain][s].type!=NONE) g_slot[chain][s].reset(NONE) ; continue ; }
+		Slot &sl0=g_slot[chain][s] ;
+		if (sl0.type==t && gap) sl0.wake() ;   // (la pista calló un rato: lo que quedó en los filtros ya no sirve y tronaba al volver)
+		bool fading=(sl0.type!=t || sl0.fade<1.0f) ;
+		if (fading) { if ((int)DL.size()<frames) { DL.resize(frames) ; DR.resize(frames) ; } memcpy(&DL[0],&L[0],frames*sizeof(float)) ; memcpy(&DR[0],&R[0],frames*sizeof(float)) ; }
 		bool watched=(chain==g_watch) ;
 		if (watched) {   // (lo que entra, para la pantalla)
 			float pi=0 ;
@@ -451,6 +481,14 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 			if (pi>g_peakIn[chain][s]) g_peakIn[chain][s]=pi ;
 		}
 		runSlot(g_slot[chain][s],t,p,&L[0],&R[0],frames) ;
+		if (fading) {   // recién puesto / despertado: de lo limpio a lo procesado en ~6 ms
+			float f=sl0.fade ;
+			for (int i=0;i<frames;i++) {
+				if (f<1.0f) { f+=1.0f/264.0f ; if (f>1.0f) f=1.0f ; }
+				L[i]=DL[i]+(L[i]-DL[i])*f ; R[i]=DR[i]+(R[i]-DR[i])*f ;
+			}
+			sl0.fade=f ;
+		}
 		if (watched) {   // (lo que sale: un pedacito, para sus barras)
 			int w=g_capW[s] ;
 			for (int i=0;i<frames;i++) { g_cap[s][w]=(L[i]+R[i])*0.5f ; w=(w+1)%CAP ; }
