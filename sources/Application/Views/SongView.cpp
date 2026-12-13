@@ -1,3 +1,4 @@
+#include "Application/Instruments/WarpStretch.h"
 #include "SongView.h"
 #include "MixerView.h"
 #include "Application/Utils/ProjectName.h"
@@ -514,6 +515,7 @@ void SongView::WarpPending(Project *project) {
         bool otherTempo = si->FindVariable(SIP_LOOPBPM)->GetInt() != tempo;
         bool transposed = si->FindVariable(SIP_TRANSPOSE)->GetInt() != 0 || si->FindVariable(SIP_A_DET)->GetInt() != 0;
         if (!otherTempo && !transposed) { k++; continue; }
+        if (!WarpStretch::Available()) { warpPending_.erase(warpPending_.begin() + k); continue; }   // (complex apagado: se queda en re-pitch)
         MixerService::GetInstance()->Lock();
         si->FindVariable(SIP_WARP)->SetInt(1);
         MixerService::GetInstance()->Unlock();

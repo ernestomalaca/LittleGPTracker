@@ -20,6 +20,7 @@ public:
 	// in/out: un puntero por canal
 	void Seek(float **in,int inSamples,double rate) ;
 	void Process(float **in,int inSamples,float **out,int outSamples) ;
+	static void SetComplex(bool on) ;   // trk2als: complex prendido / apagado (config.xml COMPLEX)
 	static bool Available() ;   // false si se compiló sin C++11
 	// calidad: 0 = alta (la de siempre), 1 = económica (bloques más chicos,
 	// menos cómputo). 'split' reparte el cómputo entre buffers para que no

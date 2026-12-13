@@ -1,3 +1,4 @@
+#include "Application/Instruments/WarpStretch.h"
 #include "Application/Player/AudioIO.h"
 #include "InstrumentView.h"
 #include "MidiCapture.h"
@@ -2037,6 +2038,17 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
 			len->SetInt(current_->FindVariable(SIP_LOOPBARS)->GetInt()) ;
 		}
 		isDirty_=true ;
+	}
+	// trk2als: complex apagado: la caja WARP se lo salta (re-pitch <-> beats)
+	if (!WarpStretch::Available() && current_ && current_->GetType()==IT_SAMPLE) {
+		if (editedID==SIP_WARP) {
+			Variable *wv=current_->FindVariable(SIP_WARP) ;
+			if (wv->GetInt()==1 && editedBefore!=1) wv->SetInt(editedBefore<1?2:0) ;
+		}
+		if (editedID==SIP_S_WARP) {
+			Variable *wv=current_->FindVariable(SIP_S_WARP) ;
+			if (wv->GetInt()==SW_COMPLEX && editedBefore!=SW_COMPLEX) wv->SetInt(editedBefore<SW_COMPLEX?SW_BEATS:SW_REPITCH) ;
+		}
 	}
 	// cambiar el warp muestra u oculta 'transpose'
 	// ... y el loop mode (en pistas de tracker) muestra u oculta bars y bpm

@@ -9,7 +9,12 @@ typedef signalsmith::stretch::SignalsmithStretch<float> Stretch ;
 
 WarpStretch::WarpStretch():impl_(new Stretch()),channels_(0) {}
 WarpStretch::~WarpStretch() { delete IMPL ; }
-bool WarpStretch::Available() { return true ; }
+// trk2als: experimento: complex apagado (era lo más pesado del sistema: 25-45 %
+// de procesador, calor y esperas). Lo que estaba en complex suena en re-pitch.
+// Vuelve con <COMPLEX value="SI"/> en config.xml
+static bool complexOn_=false ;
+void WarpStretch::SetComplex(bool on) { complexOn_=on ; }
+bool WarpStretch::Available() { return complexOn_ ; }
 
 static int quality_=0 ;
 static bool split_=true ;
@@ -1016,6 +1021,7 @@ int WarpDisk::Generation() { return diskGen.load() ; }
 WarpStretch::WarpStretch():impl_(NULL),channels_(0) {}
 WarpStretch::~WarpStretch() {}
 bool WarpStretch::Available() { return false ; }
+void WarpStretch::SetComplex(bool) {}
 void WarpStretch::SetQuality(int,bool) {}
 void *WarpCache::Acquire(const WarpCacheKey &) { return 0 ; }
 bool WarpCache::Building(const WarpCacheKey &) { return false ; }
