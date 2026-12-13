@@ -129,7 +129,8 @@ struct Slot {
 	// CRUSH
 	float hold[2], phase ;
 	// CHORUS
-	std::vector<float> dl[2] ;
+	float *dl[2] ;                  // trk2als: su memoria ya está apartada (nada se pide a media música)
+	bool dlOn ;
 	int dw ; float lfo ;
 	// la pista volvió a sonar después de un silencio: los filtros, desde limpio
 	// (las perillas y el corte se quedan donde estaban)
@@ -138,7 +139,7 @@ struct Slot {
 		for (int i=0;i<4;i++) { z(bq[i]) ; }
 		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ;
 		hold[0]=hold[1]=0.0f ; phase=1.0f ;
-		if (type==InsertFx::CHORUS) for (int c=0;c<2;c++) std::fill(dl[c].begin(),dl[c].end(),0.0f) ;
+		if (type==InsertFx::CHORUS && dl[0]) for (int c=0;c<2;c++) memset(dl[c],0,4096*sizeof(float)) ;
 	}
 	static void z(Biquad &b) { b.z1[0]=b.z1[1]=b.z2[0]=b.z2[1]=0.0f ; }
 	void reset(int t) {
@@ -152,13 +153,15 @@ struct Slot {
 		attacking=false ; env=target=0.0f ;
 		hold[0]=hold[1]=0.0f ; phase=1.0f ;
 		if (t==InsertFx::CHORUS) {
-			for (int c=0;c<2;c++) { dl[c].assign(4096,0.0f) ; }
-		} else { dl[0].clear() ; dl[1].clear() ; }
+			if (dl[0]) for (int c=0;c<2;c++) memset(dl[c],0,4096*sizeof(float)) ;
+			dlOn=true ;
+		} else dlOn=false ;
 		dw=0 ; lfo=0.0f ;
 	}
 } ;
 
 static Slot g_slot[InsertFx::CHAINS][InsertFx::SLOTS] ;
+static float g_dlPool[InsertFx::CHAINS][InsertFx::SLOTS][2][4096] ;   // los retardos del chorus, apartados de una vez
 static bool g_init=false ;
 static volatile int g_duckSeq=0 ;
 static volatile float g_peak[InsertFx::CHAINS][InsertFx::SLOTS] ;
@@ -326,7 +329,7 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 		break ;
 	}
 	case InsertFx::CHORUS: {
-		if (s.dl[0].empty()) s.reset(type) ;
+		if (!s.dlOn || !s.dl[0]) break ;
 		float depth=(0.3f+p[0]/100.0f*7.0f)*SR/1000.0f ;   // CANTIDAD: 0.3..7.3 ms de vaivén
 		float hz=0.08f+p[1]/100.0f*4.0f ;                   // VELOCIDAD: 0.08..4 Hz
 		float base=12.0f*SR/1000.0f ;
@@ -446,7 +449,7 @@ bool InsertFx::IsTrackParam(unsigned int id) {
 
 void InsertFx::Process(int chain,fixed *buffer,int frames) {
 	if (chain<0 || chain>=CHAINS || frames<=0) return ;
-	if (!g_init) { for (int c=0;c<CHAINS;c++) for (int s=0;s<SLOTS;s++) g_slot[c][s].reset(NONE) ; g_init=true ; }
+	if (!g_init) { for (int c=0;c<CHAINS;c++) for (int s=0;s<SLOTS;s++) { g_slot[c][s].dl[0]=g_dlPool[c][s][0] ; g_slot[c][s].dl[1]=g_dlPool[c][s][1] ; g_slot[c][s].reset(NONE) ; } g_init=true ; }
 	Mixer *mx=Mixer::GetInstance() ;
 	int t0=mx->GetFxOff(chain,0)?NONE:mx->GetFxType(chain,0), t1=mx->GetFxOff(chain,1)?NONE:mx->GetFxType(chain,1) ;   // (apagado: como si no estuviera)
 	if (t0==NONE && t1==NONE) {   // nada: ni se convierte
@@ -454,13 +457,16 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		if (g_slot[chain][1].type!=NONE) g_slot[chain][1].reset(NONE) ;
 		return ;
 	}
-	static std::vector<float> L, R, DL, DR ;
+	// trk2als: memoria fija (pedirla a media música podía trabar el audio: los
+	// huecos al cambiar de efecto). Bloques más largos se hacen por partes
+	enum { MAXF=1024 } ;
+	if (frames>MAXF) { Process(chain,buffer,MAXF) ; Process(chain,buffer+2*MAXF,frames-MAXF) ; return ; }
+	static float L[MAXF], R[MAXF], DL[MAXF], DR[MAXF] ;
 	// trk2als: ¿la cadena llevaba un rato sin pasar sonido? (cuadros de audio, no reloj)
 	static unsigned long g_last[CHAINS] ;
 	unsigned long nowMs=System::GetInstance()->GetClock() ;
 	bool gap=(nowMs-g_last[chain]>60) ;
 	g_last[chain]=nowMs ;
-	if ((int)L.size()<frames) { L.resize(frames) ; R.resize(frames) ; }
 	for (int i=0;i<frames;i++) { L[i]=buffer[2*i]*K ; R[i]=buffer[2*i+1]*K ; }
 	for (int s=0;s<SLOTS;s++) {
 		int t=mx->GetFxOff(chain,s)?NONE:mx->GetFxType(chain,s) ;
@@ -473,7 +479,7 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		Slot &sl0=g_slot[chain][s] ;
 		if (sl0.type==t && gap) sl0.wake() ;   // (la pista calló un rato: lo que quedó en los filtros ya no sirve y tronaba al volver)
 		bool fading=(sl0.type!=t || sl0.fade<1.0f) ;
-		if (fading) { if ((int)DL.size()<frames) { DL.resize(frames) ; DR.resize(frames) ; } memcpy(&DL[0],&L[0],frames*sizeof(float)) ; memcpy(&DR[0],&R[0],frames*sizeof(float)) ; }
+		if (fading) { memcpy(DL,L,frames*sizeof(float)) ; memcpy(DR,R,frames*sizeof(float)) ; }
 		bool watched=(chain==g_watch) ;
 		if (watched) {   // (lo que entra, para la pantalla)
 			float pi=0 ;

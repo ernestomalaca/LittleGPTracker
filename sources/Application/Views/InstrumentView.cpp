@@ -3111,6 +3111,10 @@ void InstrumentView::buildFxFields(int slot) {
 	int n=InsertFx::ParamCount(type) ;
 	for (int k=0;k<n;k++) {
 		int g=k+1 ;
+		if (type==InsertFx::EQ) {   // trk2als: arriba GRAVES · MEDIOS · AGUDOS; abajo, FREQ justo bajo MEDIOS
+			static const int EQG[6]={1,2,6,3,5,7} ;
+			g=EQG[k] ;
+		}
 		fxParVar_[slot][k]->SetInt(mx->GetFxPar(c,slot,k),false) ;
 		char fmt[32] ;
 		snprintf(fmt,sizeof(fmt),"%s: %%d",InsertFx::ParamName(type,k)) ;
@@ -3381,9 +3385,11 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	int mi=X+6, mo=X+W-18 ;
 	FillRect(mi,cy,9,mh,Mix(bg,fg,18),2) ;
 	FillRect(mo,cy,9,mh,Mix(bg,fg,18),2) ;
-	int li=int((holdIn>1.0f?1.0f:holdIn)*mh) ;
+	// (en dB, de -48 a 0: en lineal un sonido normal apenas levantaba la barra)
+	float dIn=holdIn>0.004f?(20.0f*log10f(holdIn)+48.0f)/48.0f:0.0f, dOut=hold>0.004f?(20.0f*log10f(hold)+48.0f)/48.0f:0.0f ;
+	int li=int((dIn>1.0f?1.0f:dIn)*mh) ;
 	if (li>0) FillRect(mi,cy+mh-li,9,li,holdIn>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),2) ;
-	int lv=int((hold>1.0f?1.0f:hold)*mh) ;
+	int lv=int((dOut>1.0f?1.0f:dOut)*mh) ;
 	if (lv>0) FillRect(mo,cy+mh-lv,9,lv,hold>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),2) ;
 	// lo que está haciendo ahora
 	b[0]=0 ;
@@ -3418,7 +3424,8 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	std::string line ;
 	for (int k=0;k<n;k++) {
 		char v[16] ;
-		InsertFx::ParamText(t,k,p[k],v,sizeof(v)) ;
+		int kk=(t==InsertFx::EQ && k==2)?3:k ;   // (el EQ: graves, medios, agudos)
+		InsertFx::ParamText(t,kk,p[kk],v,sizeof(v)) ;
 		if (k) line+="  " ;
 		line+=v ;
 	}
@@ -4086,7 +4093,7 @@ void InstrumentView::AnimationUpdate() {
 	if (fxMode_) {   // las tarjetas de FX se repintan unas 12 veces por segundo
 		static unsigned long fxDrawAt=0 ;
 		unsigned long nowFx=System::GetInstance()->GetClock() ;
-		if (nowFx-fxDrawAt>=80) { fxDrawAt=nowFx ; isDirty_=true ; }
+		if (nowFx-fxDrawAt>=80) { fxDrawAt=nowFx ; DrawView() ; return ; }
 	}
 	// la nota de la escucha de la envolvente: se suelta al segundo
 	if (envOffAt_ && System::GetInstance()->GetClock()>=envOffAt_) envNoteOff() ;
