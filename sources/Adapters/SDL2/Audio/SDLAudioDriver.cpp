@@ -75,6 +75,7 @@ void sdl_callback(void *userdata, Uint8 *stream, int len) {
     AudioWatchOut();
     SDLAudioDriver *sound = (SDLAudioDriver *)userdata;
     sound->OnChunkDone(stream, len);
+    AudioWatchOutEnd();
 };
 
 SDLAudioDriverThread::SDLAudioDriverThread(SDLAudioDriver *driver) {

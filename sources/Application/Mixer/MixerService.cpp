@@ -306,11 +306,98 @@ void AudioWatchSecond(unsigned &outGap, unsigned &mixGap, unsigned &lockWait) {
 	secOutGap = secMixGap = secLockWait = 0 ;
 }
 
+#ifdef __linux__
+#include <sys/resource.h>
+#include <sched.h>
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+static bool awSlurp(const char *path, char *buf, int size) {
+	int fd = ::open(path, O_RDONLY) ;
+	if (fd < 0) return false ;
+	int n = (int)::read(fd, buf, size - 1) ;
+	::close(fd) ;
+	if (n <= 0) return false ;
+	buf[n] = 0 ;
+	return true ;
+}
+#endif
+struct AwEv {
+	Uint32 at ; unsigned gap, inside, mixAgo, stageMs ; int mixState, cpu ;
+	long kicked, yielded, majflt, minflt ; const char *stage ;
+} ;
+static AwEv awEv[32] ;
+static volatile int awEvW = 0, awEvR = 0 ;
+static volatile const char *awStage = "arranque" ;
+static volatile Uint32 awStageAt = 0, awOutInside = 0, awOutEntry = 0 ;
+static volatile int awMixing = 0 ;
+
+void AudioWatchStage(const char *stage) { awStage = stage ; awStageAt = SDL_GetTicks() ; }
+
 void AudioWatchOut() {
 	Uint32 now = SDL_GetTicks() ;
-	if (awLastOut && now - awLastOut > secOutGap) secOutGap = now - awLastOut ;
-	if (awLastOut && now - awLastOut > awOutGap) awOutGap = now - awLastOut ;
+	Uint32 gap = awLastOut ? now - awLastOut : 0 ;
+	if (gap > secOutGap) secOutGap = gap ;
+	if (gap > awOutGap) awOutGap = gap ;
 	awLastOut = now ;
+	awOutEntry = now ;
+#if defined(__linux__) && defined(RUSAGE_THREAD)
+	// (lo que le pasó a este hilo desde el pedido anterior)
+	static long lk = 0, ly = 0, lmj = 0, lmn = 0 ;
+	struct rusage ru ;
+	if (getrusage(RUSAGE_THREAD, &ru) == 0) {
+		if (gap >= 12 && ((awEvW + 1) & 31) != awEvR) {
+			AwEv &e = awEv[awEvW] ;
+			e.at = now ; e.gap = gap ; e.inside = awOutInside ;
+			e.mixAgo = awLastMix ? now - awLastMix : 0 ;
+			e.mixState = awWaitSince ? 1 : (awMixing ? 2 : 0) ;
+			e.cpu = sched_getcpu() ;
+			e.kicked = ru.ru_nivcsw - lk ; e.yielded = ru.ru_nvcsw - ly ;
+			e.majflt = ru.ru_majflt - lmj ; e.minflt = ru.ru_minflt - lmn ;
+			e.stage = (const char *)awStage ; e.stageMs = now - awStageAt ;
+			__sync_synchronize() ;
+			awEvW = (awEvW + 1) & 31 ;
+		}
+		lk = ru.ru_nivcsw ; ly = ru.ru_nvcsw ; lmj = ru.ru_majflt ; lmn = ru.ru_minflt ;
+	}
+#endif
+}
+void AudioWatchOutEnd() { awOutInside = SDL_GetTicks() - awOutEntry ; }
+
+// la pantalla: lo anotado, más cómo andaba el sistema entero en ese rato
+void AudioWatchEvents() {
+#ifdef __linux__
+	static Uint32 lastStat = 0 ;
+	static unsigned long long st[8], stPrev[8] ;
+	static long pmj = 0 ;
+	Uint32 now = SDL_GetTicks() ;
+	bool pending = awEvR != awEvW ;
+	if (!pending && now - lastStat < 1000) return ;
+	unsigned long long cur[8] = {0,0,0,0,0,0,0,0} ;
+	char sb[256] ;
+	if (awSlurp("/proc/stat", sb, sizeof(sb))) sscanf(sb, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", cur, cur+1, cur+2, cur+3, cur+4, cur+5, cur+6, cur+7) ;
+	if (!pending || !lastStat) { for (int i = 0 ; i < 8 ; i++) { stPrev[i] = lastStat ? st[i] : cur[i] ; st[i] = cur[i] ; } lastStat = now ? now : 1 ; if (!pending) return ; }
+	struct rusage ru ; long mj = 0 ;
+	if (getrusage(RUSAGE_SELF, &ru) == 0) { mj = ru.ru_majflt - pmj ; pmj = ru.ru_majflt ; }
+	char fr[64] = "" ; int fl = 0 ;
+	for (int c = 0 ; c < 4 ; c++) {
+		char path[80] ; snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", c) ;
+		long khz = 0 ;
+		if (awSlurp(path, sb, sizeof(sb))) khz = atol(sb) ;
+		fl += snprintf(fr + fl, sizeof(fr) - fl, "%s%ld", c ? "/" : "", khz / 1000) ;
+	}
+	while (awEvR != awEvW) {
+		AwEv &e = awEv[awEvR] ;
+		static const char *ms[3] = {"libre", "esperando candado", "mezclando"} ;
+		fprintf(stderr, "[CORTE] %lu hueco %u ms (dentro %u) | salida: nucleo %d, expulsada %ld, cedio %ld, fallas disco %ld mem %ld | mezclador %s, ultimo bloque hace %u ms | pantalla: %s desde %u ms\n",
+		        (unsigned long)e.at, e.gap, e.inside, e.cpu, e.kicked, e.yielded, e.majflt, e.minflt, ms[e.mixState], e.mixAgo, e.stage, e.stageMs) ;
+		awEvR = (awEvR + 1) & 31 ;
+	}
+	// centésimas de segundo de los 4 núcleos desde hace 1-2 s: usuario, sistema, esperando disco, interrupciones
+	fprintf(stderr, "[CORTE] sistema (desde hace %u ms): usuario %llu sistema %llu libre %llu espera-disco %llu irq %llu | fallas disco del proceso %ld | MHz %s\n",
+	        (unsigned)(now - lastStat) + 1000, cur[0] + cur[1] - stPrev[0] - stPrev[1], cur[2] - stPrev[2], cur[3] - stPrev[3], cur[4] - stPrev[4],
+	        cur[5] + cur[6] - stPrev[5] - stPrev[6], mj, fr) ;
+#endif
 }
 void AudioWatchWaitBegin() { awWaitSince = SDL_GetTicks() ; }
 void AudioWatchWaitEnd() {
@@ -318,9 +405,11 @@ void AudioWatchWaitEnd() {
 	if (w > awLockWait) awLockWait = w ;
 	if (w > secLockWait) secLockWait = w ;
 	awWaitSince = 0 ;
+	awMixing = 1 ;
 }
 void AudioWatchMixDone() {
 	Uint32 now = SDL_GetTicks() ;
+	awMixing = 0 ;
 	if (awLastMix && now - awLastMix > awMixGap) awMixGap = now - awLastMix ;
 	if (awLastMix && now - awLastMix > secMixGap) secMixGap = now - awLastMix ;
 	awLastMix = now ;

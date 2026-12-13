@@ -15,4 +15,10 @@ void AudioWatchReset() ;
 void AudioWatchTake(unsigned &outGap, unsigned &mixGap, unsigned &lockWait) ;
 // lo mismo pero desde la última vez que se pidió (para la línea [AUDIO] de cada segundo)
 void AudioWatchSecond(unsigned &outGap, unsigned &mixGap, unsigned &lockWait) ;
+// trk2als: el detective de cortes. Cada vez que la salida tarda 12 ms o más en
+// volver a pedir (con latencia baja hay ~11 de reserva) se anota qué pasaba:
+// lo escribe la pantalla como [CORTE] (AudioWatchEvents)
+void AudioWatchOutEnd() ;                 // la salida terminó su pedido
+void AudioWatchStage(const char *stage) ; // la pantalla: en qué anda
+void AudioWatchEvents() ;                 // la pantalla: escribe lo anotado
 #endif

@@ -1,3 +1,4 @@
+#include "Application/Mixer/AudioWatch.h"
 #include <unistd.h>
 #include "AppWindow.h"
 #include "Application/Instruments/WarpStretch.h"
@@ -650,6 +651,7 @@ void AppWindow::Redraw() {
 //
 
 void AppWindow::Flush() {
+    struct StageF { StageF() { AudioWatchStage("pintar"); } ~StageF() { AudioWatchStage("libre"); } } stageF;
 
     SysMutexLocker locker(drawMutex_);
 
@@ -1114,6 +1116,7 @@ static bool s_redrawPending = false;
 void AppWindow::SetDirty() { _isDirty = true; };
 
 bool AppWindow::onEvent(GUIEvent &event) {
+    AudioWatchStage("boton");
 
     // We need to tell the app to quit once we're out of the
     // mixer lock, otherwise the windows driver will never return
@@ -1331,8 +1334,12 @@ void AppWindow::HostDraw(View *v) {
 
 void AppWindow::onUpdate() {
     if (g_chanchoHostTick) g_chanchoHostTick();
+    AudioWatchStage("registro");
     AudioLogFlush();   // trk2als: las líneas del audio se escriben desde aquí, no desde su hilo
-    WarpCache::Service();   // trk2als: el pre-render pedido por el audio se copia aquí
+    AudioWatchEvents();
+    AudioWatchStage("warp");
+    WarpCache::Service();
+    AudioWatchStage("actualizar");   // trk2als: el pre-render pedido por el audio se copia aquí
     if (s_redrawPending && System::GetInstance()->GetClock() - s_lastEventRedraw >= 50) {
         s_redrawPending = false;
         s_lastEventRedraw = System::GetInstance()->GetClock();
