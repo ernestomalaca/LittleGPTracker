@@ -2381,8 +2381,8 @@ void SongView::processNormalButtonMask(unsigned int mask) {
                 if (mask & EPBM_RIGHT) {
                     unsigned char *data = viewData_->GetCurrentSongPointer();
                     if (*data != 0xFF && isAudioColumn(viewData_->songX_)) {
-                        // trk2als: un loop se edita en su instrumento
-                        ViewType vt = VT_INSTRUMENT;
+                        // trk2als: un loop: primero a detalle (como el clip MIDI); de ahí, su instrumento
+                        ViewType vt = VT_CLIP;
                         ViewEvent ve(VET_SWITCH_VIEW, &vt);
                         viewData_->currentInstrument_ = *data;
                         viewData_->instrumentFromSong_ = true;
@@ -2976,8 +2976,8 @@ void SongView::processSelectionButtonMask(unsigned int mask) {
                 if (mask & EPBM_RIGHT) {
                     unsigned char *data = viewData_->GetCurrentSongPointer();
                     if (*data != 0xFF && isAudioColumn(viewData_->songX_)) {
-                        // trk2als: un loop se edita en su instrumento
-                        ViewType vt = VT_INSTRUMENT;
+                        // trk2als: un loop: primero a detalle (como el clip MIDI); de ahí, su instrumento
+                        ViewType vt = VT_CLIP;
                         ViewEvent ve(VET_SWITCH_VIEW, &vt);
                         viewData_->currentInstrument_ = *data;
                         viewData_->instrumentFromSong_ = true;

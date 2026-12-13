@@ -7,6 +7,9 @@
 #include "Application/Model/Scale.h"
 #include "Application/Instruments/SampleInstrument.h"
 #include "Application/Instruments/InstrumentBank.h"
+#include "Application/Instruments/SamplePool.h"
+#include "Application/Mixer/InsertFx.h"
+#include "Application/Model/Mixer.h"
 #include "Application/Views/ModalDialogs/MessageBox.h"
 #include "System/System/System.h"
 #include <algorithm>
@@ -68,6 +71,7 @@ ClipView::ClipView(GUIWindow &w, ViewData *viewData) : View(w, viewData) {
     curveNoFollow_ = false;
     msgTime_ = 0;
     chainShown_ = -1;
+    audioLoopL_ = 0; audioPrevS_ = audioPrevE_ = -1;
     pasting_ = false;
     stolen_ = false;
     lastLoopL_ = 0;
@@ -98,7 +102,28 @@ ClipView::~ClipView() {}
  ************************************************************/
 
 Clip &ClipView::clip() {
+    if (audio()) return viewData_->project_->AudioLaneClip(viewData_->currentInstrument_);   // trk2als: sus curvas
     return viewData_->song_->clips_->Get(viewData_->currentChain_);
+}
+
+// trk2als: ¿es un loop de audio? (la pista del cursor es de audio)
+bool ClipView::audio() {
+    int ch = viewData_->songX_;
+    return ch >= 0 && ch < SONG_CHANNEL_COUNT && viewData_->project_->IsAudioChannel(ch);
+}
+
+SampleInstrument *ClipView::audioInstr() {
+    I_Instrument *in = viewData_->project_->GetInstrumentBank()->GetInstrument(viewData_->currentInstrument_ & 0xFF);
+    return (in && in->GetType() == IT_SAMPLE) ? (SampleInstrument *)in : 0;
+}
+
+bool ClipView::loopOf(int &s, int &e) {
+    if (audio()) {
+        Clip &c = clip();
+        s = c.loopStart; e = c.loopEnd;
+        return s >= 0;
+    }
+    return viewData_->song_->GetClipLoop(viewData_->currentChain_, s, e);
 }
 
 int ClipView::pages() {
@@ -337,6 +362,7 @@ void ClipView::pasteNote() {
  ************************************************************/
 
 void ClipView::loopButton(bool left) {
+    if (audio()) { audioLoop(left); return; }
     Song *song = viewData_->song_;
     int chain = viewData_->currentChain_;
     int n = pages();
@@ -428,6 +454,7 @@ static void DeletePageCallback(View &v, ModalView &dialog) {
 }
 
 void ClipView::askDeletePage() {
+    if (audio()) { message("En un loop de audio no se borran compases"); return; }
     if (pages() <= 1) { message("El clip necesita al menos un compás"); return; }
     char buf[64];
     snprintf(buf, sizeof(buf), "¿Borrar el compás %d?\nLo de después se recorre", cursorStep_ / 16 + 1);
@@ -505,6 +532,7 @@ static void CropCallback(View &v, ModalView &dialog) {
 }
 
 void ClipView::askCrop() {
+    if (audio()) { message("En un loop de audio no se recorta aqui"); return; }
     int k0, k1;
     cropRange(k0, k1);
     if (k0 == 0 && k1 >= pages() - 1) { message("Nada que recortar"); return; }
@@ -541,12 +569,12 @@ void ClipView::cropAnswer(bool yes) {
  ************************************************************/
 
 void ClipView::takeSnap(Snap &s) {
-    s.chain = viewData_->currentChain_;
+    s.chain = audio() ? (viewData_->currentInstrument_ & 0xFF) + AUDIO_LANE_BASE : viewData_->currentChain_;
     s.clip = clip();
 }
 
 void ClipView::restoreSnap(const Snap &s) {
-    viewData_->song_->clips_->Get(s.chain) = s.clip;
+    viewData_->song_->LaneClip(s.chain) = s.clip;
     if (cursorStep_ >= total() && total() > 0) cursorStep_ = total() - 1;
 }
 
@@ -1132,6 +1160,15 @@ void ClipView::stopAudition() {
 // trk2als: el candado: B + abajo deja el clip dando vueltas solo en el compás
 // del cursor (para editarlo a gusto); B + arriba lo quita y vuelve a sonar todo
 void ClipView::lockPage(bool on) {
+    if (audio()) {   // trk2als: el loop de audio: el candado no cambia DESDE / HASTA
+        SampleInstrument *si = audioInstr();
+        if (!si) return;
+        int page = cursorStep_ / 16;
+        si->SetLockBar(on ? page : -1);
+        if (on) message("Candado: solo el compás %d", page + 1);
+        else message("Sin candado: suena tu loop");
+        return;
+    }
     Song *song = viewData_->song_;
     int chain = viewData_->currentChain_;
     if (pages() == 0) return;
@@ -1169,6 +1206,20 @@ std::string ClipView::noteName(int pitch) {
 void ClipView::OnFocus() {
     curveNoFollow_ = false;
     checkScaleChange();   // trk2als
+    if (audio()) {   // trk2als: el loop de audio: en el primer compás de su loop
+        int key = (viewData_->currentInstrument_ & 0xFF) + AUDIO_LANE_BASE;
+        if (chainShown_ != key) {
+            chainShown_ = key;
+            undo_.clear();
+            redo_.clear();
+            marking_ = false;
+            Clip &c = clip();
+            cursorStep_ = (c.loopStart > 0 ? c.loopStart : 0) * 16;
+        }
+        if (cursorStep_ >= total() && total() > 0) cursorStep_ = total() - 1;
+        playStep_ = -1;
+        return;
+    }
     if (chainShown_ != viewData_->currentChain_) {
         chainShown_ = viewData_->currentChain_;
         undo_.clear();   // el historial es de cada clip
@@ -1297,6 +1348,11 @@ void ClipView::handleButton(unsigned short mask, bool pressed) {
         bool nav = (mask & EPBM_SELECT) && (v == EPBM_LEFT || v == EPBM_RIGHT || v == EPBM_UP || v == EPBM_DOWN);
         if (v != EPBM_START && !nav) return;
     }
+    if (audio()) {   // trk2als: el loop de audio (sin notas)
+        if (pressed) audioButton(mask, v);
+        isDirty_ = true;
+        return;
+    }
     if (!pressed) {
         if (baPending_ && !(mask & EPBM_A)) {   // B + A sola: corta la nota
             baPending_ = false;
@@ -1382,7 +1438,7 @@ void ClipView::handleButton(unsigned short mask, bool pressed) {
         } else if (v == EPBM_RIGHT) {
             marking_ = false;
             int owner = viewData_->project_->GetTrackInstrument(viewData_->songX_);
-            if (owner >= 0) viewData_->currentInstrument_ = owner;
+            if (owner >= 0 && !audio()) viewData_->currentInstrument_ = owner;   // (audio: el loop, ya está)
             viewData_->instrumentFromSong_ = false;
             switchView(VT_INSTRUMENT);
         }
@@ -1524,6 +1580,7 @@ void ClipView::DrawView() {
         drawCurves();
         return;
     }
+    if (audio()) { drawAudio(); return; }   // trk2als: el loop de audio
 
     std::vector<Note> notes;
     readNotes(notes);
@@ -1815,7 +1872,12 @@ void ClipView::OnPlayerUpdate(PlayerEventType, unsigned int) {
     Player *player = Player::GetInstance();
     int ch = viewData_->songX_;
     int step = -1;
-    if (player->IsRunning() && viewData_->playMode_ != PM_AUDITION &&
+    if (audio()) {   // trk2als: el loop de audio: el paso del archivo
+        if (player->IsRunning() && viewData_->currentPlayChain_[ch] == (viewData_->currentInstrument_ & 0xFF)) {
+            int tp = player->ClipTickPos(ch);
+            if (tp >= 0) step = tp / CLIP_TICKS;
+        }
+    } else if (player->IsRunning() && viewData_->playMode_ != PM_AUDITION &&
         viewData_->currentPlayChain_[ch] == viewData_->currentChain_) {
         step = viewData_->chainPlayPos_[ch] * 16 + viewData_->phrasePlayPos_[ch];
     }
@@ -1860,7 +1922,10 @@ void ClipView::drawPages(int page, int npages) {
     GUIColor hi = Mix(ColorOf(CD_BACKGROUND), hi2, 85);
     GUIColor play = ColorOf(CD_PLAY);
     int loopS = 0, loopE = 0;
-    bool hasLoop = viewData_->song_->GetClipLoop(viewData_->currentChain_, loopS, loopE);
+    bool hasLoop = loopOf(loopS, loopE);
+    bool locked = hasLoop;   // (el candadito: en MIDI, cualquier loop; en audio, solo el candado)
+    if (audio()) { SampleInstrument *ai = audioInstr(); locked = ai && ai->LockBar() >= 0; }
+    int first = (page >= 16) ? page - 15 : 0;   // (más de 16 compases: los que rodean al que se ve)
     // trk2als: más grandes (14 x 11): el que se ve, claro; el que suena,
     // con marco; la llave del loop debajo
     const int CW = 17;
@@ -1874,14 +1939,15 @@ void ClipView::drawPages(int page, int npages) {
         ma = std::max(0, s0 / 16);
         mb = std::min(npages - 1, s1 / 16);
     }
-    if (hasLoop && npages > 0) {   // trk2als: el candadito: el clip no suena entero
+    if (locked && npages > 0) {   // trk2als: el candadito: el clip no suena entero
         int lx = bx - 20;
         FrameRect(lx + 2, 32, 8, 10, hi2, 2, 3);   // el arco
         FillRect(lx, 38, 12, 9, hi2, 2);           // el cuerpo
         FillRect(lx + 5, 41, 2, 3, bg);            // el ojo
     }
-    for (int i = 0; i < 16; i++) {
-        int x = bx + i * CW;
+    for (int k = 0; k < 16; k++) {
+        int x = bx + k * CW;
+        int i = first + k;
         if (i < npages) {
             bool playing = playStep_ >= 0 && playStep_ / 16 == i;
             bool inLoop = !hasLoop || (i >= loopS && i <= loopE);
@@ -1907,6 +1973,14 @@ bool ClipView::curveOn() {
 
 // el valor del parámetro en el instrumento (lo que suena sin curva)
 int ClipView::curveInstrValue() {
+    {   // trk2als: lo de la pista (FX y envíos): lo que tiene el Mixer
+        int fs, fp, ch = viewData_->songX_;
+        unsigned int id = viewData_->curveID_;
+        if (ch >= 0 && ch < SONG_CHANNEL_COUNT) {
+            if (InsertFx::IsParamId(id, fs, fp)) return Mixer::GetInstance()->GetFxPar(ch, fs, fp);
+            if (id == (unsigned int)SIP_P_SEND0 || id == (unsigned int)SIP_P_SEND1) return Mixer::GetInstance()->GetSend(id == (unsigned int)SIP_P_SEND1 ? 1 : 0, ch);
+        }
+    }
     I_Instrument *in = viewData_->project_->GetInstrumentBank()->GetInstrument(viewData_->curveInstr_);
     Variable *v = in ? in->FindVariable(viewData_->curveID_) : 0;
     return v ? v->GetInt() : viewData_->curveMin_;
@@ -1927,6 +2001,13 @@ double ClipView::curveNorm(int v) {
 
 void ClipView::curveText(int v, char *buf, int size, bool shortForm) {
     ViewData *d = viewData_;
+    {   // trk2als: una perilla de FX: como en su caja ("LP 35%", "1.2kHz"...)
+        int fs, fp, ch = d->songX_;
+        if (ch >= 0 && ch < SONG_CHANNEL_COUNT && InsertFx::IsParamId(d->curveID_, fs, fp)) {
+            int t = Mixer::GetInstance()->GetFxType(ch, fs);
+            if (t != InsertFx::NONE) { InsertFx::ParamText(t, fp, v, buf, size); return; }
+        }
+    }
     if (d->curveLog_) {   // Hz
         if (v >= 10000) snprintf(buf, size, shortForm ? "%dk" : "%dkHz", (v + 500) / 1000);
         else if (v >= 1000) snprintf(buf, size, shortForm ? "%d.%dk" : "%d.%dkHz", v / 1000, ((v % 1000) + 50) / 100 > 9 ? 9 : ((v % 1000) + 50) / 100);
@@ -2398,12 +2479,12 @@ void ClipView::curveToggle() {
     if (d->curveID_) {
         d->curveLastID_ = d->curveID_;
         d->curveID_ = 0;
-        message("Notas");
+        message(audio() ? "Onda" : "Notas");
         return;
     }
     // solo si este clip tiene esa curva; si no, Select no hace nada (ni avisa)
     if (!d->curveLastID_ || d->curveInstr_ < 0) return;
-    int owner = d->project_->GetTrackInstrument(d->songX_);
+    int owner = audio() ? (d->currentInstrument_ & 0xFF) : d->project_->GetTrackInstrument(d->songX_);
     if (owner != d->curveInstr_) return;
     AutoLane *l = clip().FindLane(d->curveLastID_, -1);
     if (!l || l->points.empty()) return;
@@ -2631,7 +2712,7 @@ void ClipView::drawCurves() {
     int p0 = page * 16;
     int npages = pages();
 
-    const std::string &cn = d->song_->GetClipName(d->currentChain_);
+    const std::string &cn = audio() ? c.name : d->song_->GetClipName(d->currentChain_);
     char cname[16];
     sprintf(cname, "Clip %2.2X", d->currentChain_);
     std::string ctx = std::string(d->project_->GetTrackName(d->songX_)) + " > " +
@@ -2683,7 +2764,8 @@ void ClipView::drawCurves() {
         int cx = GRID_X + (cursorStep_ - p0) * STEP_W;
         FillRect(cx, GRID_Y, 1, gh, Mix(bg, fg, 35));
     }
-    {
+    if (audio()) drawAudioWave(page, GRID_X, GRID_Y, gw, gh, Mix(bg, hi2, 30));   // trk2als: la onda de fondo
+    else {
         std::vector<Note> notes;
         readNotes(notes);
         buildRows();
@@ -3228,4 +3310,207 @@ const char *ClipView::StickBA(int p) {
     if (!n) snprintf(m, sizeof(m), "palanca %s: no hay curvas que borrar", p ? "derecha" : "izquierda");
     else snprintf(m, sizeof(m), "palanca %s: %d curva%s borrada%s", p ? "derecha" : "izquierda", n, n == 1 ? "" : "s", n == 1 ? "" : "s");
     return m;
+}
+
+/************************************************************
+ trk2als: el loop de audio a detalle. Un compás del archivo por
+ página (la onda en grande, con la rejilla de 16 pasos), el loop
+ (DESDE..HASTA) con B + L / B + R, el candado con B + ↓ / B + ↑,
+ de compás en compás con B + ← →. Sus curvas: Select, como en el
+ clip MIDI. Abajo, el archivo entero chiquito.
+ ************************************************************/
+
+// la onda de un compás del archivo en un rectángulo (picos por columna)
+void ClipView::drawAudioWave(int page, int x, int y, int w, int h, GUIColor c) {
+    SampleInstrument *si = audioInstr();
+    if (!si || w <= 0 || h <= 0) return;
+    int index = si->GetSampleIndex();
+    if (index < 0) return;
+    SoundSource *src = SamplePool::GetInstance()->GetSource(index);
+    if (!src) return;
+    int size = src->GetSize(-1);
+    short *data = (short *)src->GetSampleBuffer(-1);
+    int chans = src->GetChannelCount(-1);
+    float bar = si->GetBarSamples();
+    if (bar <= 0) bar = float(size);   // (sin tempo: el archivo es un compás)
+    if (size <= 0 || !data || chans < 1) return;
+    int a = int(page * bar), b = int((page + 1) * bar);
+    if (a >= size) return;
+    if (b > size) b = size;
+    int mid = y + h / 2;
+    const int COL = 2;   // (una columna cada 2 px)
+    for (int px = 0; px < w; px += COL) {
+        int from = a + int((long long)(b - a) * px / w);
+        int to = a + int((long long)(b - a) * (px + COL) / w);
+        if (to <= from) to = from + 1;
+        int step = (to - from) / 64 + 1;
+        int peak = 0;
+        for (int i = from; i < to && i < size; i += step) {
+            int v = data[i * chans];
+            if (v < 0) v = -v;
+            if (v > peak) peak = v;
+        }
+        int hh = int((long long)peak * (h / 2 - 2) / 32768);
+        if (hh < 1) hh = 1;
+        FillRect(x + px, mid - hh, COL - 1 > 0 ? COL - 1 : 1, hh * 2, c);
+    }
+}
+
+void ClipView::drawAudio() {
+    GUIColor bg = ColorOf(CD_BACKGROUND);
+    GUIColor fg = ColorOf(CD_NORMAL);
+    GUIColor hi2 = TrackColor(viewData_->songX_);
+    GUIColor dim = Mix(bg, fg, 55);
+    GUIColor play = ColorOf(CD_PLAY);
+    SampleInstrument *si = audioInstr();
+    Clip &c = clip();
+    int npages = pages();
+    int page = cursorStep_ / 16;
+    int p0 = page * 16;
+    int ls = 0, le = 0;
+    loopOf(ls, le);
+    bool locked = si && si->LockBar() >= 0;
+    bool inLoop = page >= ls && page <= le;
+
+    std::string ctx = std::string(viewData_->project_->GetTrackName(viewData_->songX_)) + " > " + c.name;
+    drawTopBar(TAB_CLIP, ctx.c_str());
+    {   // encabezado: dónde está el cursor y en qué compás vas
+        char info[64];
+        sprintf(info, "%d.%d.%d", page + 1, (cursorStep_ % 16) / 4 + 1, cursorStep_ % 4 + 1);
+        DrawText(12, 35, info, fg, 1);
+        if (!msg_.empty()) snprintf(info, sizeof(info), "%s", msg_.c_str());
+        else sprintf(info, "compas %d de %d", page + 1, npages > 0 ? npages : 1);
+        DrawText(12 + 16 * 7, 35, info, dim, 1);
+    }
+    drawPages(page, npages);
+
+    const int gw = 16 * STEP_W, gh = ROWS * ROW_H;
+    // la barra del loop (como en Live): si este compás está adentro
+    GUIColor lc = locked ? play : hi2;
+    FillRect(GRID_X, GRID_Y, gw, 6, inLoop ? lc : Mix(bg, fg, 12));
+    if (inLoop && page == ls) for (int r = 0; r < 6; r++) FillRect(GRID_X, GRID_Y + r, 10 - (r < 3 ? r : 5 - r) * 3, 1, fg);
+    if (inLoop && page == le) for (int r = 0; r < 6; r++) { int w2 = 10 - (r < 3 ? r : 5 - r) * 3; FillRect(GRID_X + gw - w2, GRID_Y + r, w2, 1, fg); }
+    int wy = GRID_Y + 26, wh = gh - 30;
+    FillRect(GRID_X, wy - 18, gw, wh + 18, Mix(bg, fg, GridPct(4)));
+    for (int st = 0; st < 16; st++) {   // la rejilla: 16 pasos (los tiempos, más marcados)
+        GUIColor gc = Mix(bg, fg, (st % 4 == 0) ? 16 : 8);
+        FillRect(GRID_X + st * STEP_W, wy - 18, 1, wh + 18, gc);
+        if (st % 4 == 0) {
+            char t[16];
+            sprintf(t, "%d.%d", page + 1, st / 4 + 1);
+            DrawText(GRID_X + st * STEP_W + 4, wy - 16, t, dim, 0);
+        }
+    }
+    drawAudioWave(page, GRID_X, wy, gw, wh, inLoop ? hi2 : Mix(bg, hi2, 35));
+    {   // el cursor: una raya fina
+        int cx = GRID_X + (cursorStep_ - p0) * STEP_W;
+        FillRect(cx, wy - 18, 1, wh + 18, Mix(bg, fg, 45));
+    }
+    if (playStep_ >= 0 && playStep_ / 16 == page && si) {   // lo que suena
+        int ppos = si->GetPlayPosition();
+        float bar = si->GetBarSamples();
+        int px = (ppos >= 0 && bar > 0) ? int((ppos - page * bar) * gw / bar) : (playStep_ - p0) * STEP_W;
+        if (px >= 0 && px < gw) FillRect(GRID_X + px - 1, wy - 18, 3, wh + 18, play);
+    }
+    // abajo, donde va la velocity: el archivo entero chiquito, con el loop y el compás que ves
+    FillRect(GRID_X, VEL_Y, gw, VEL_H, Mix(bg, fg, GridPct(5)), 4);
+    DrawText(8, VEL_Y + VEL_H / 2 - 6, "clip", dim, 0);
+    if (npages > 0) {
+        int first = (page >= 16) ? page - 15 : 0;
+        int shown = std::min(16, npages - first);
+        int pw = gw / (shown > 0 ? shown : 1);
+        for (int k = 0; k < shown; k++) {
+            int pg = first + k;
+            bool il = pg >= ls && pg <= le;
+            if (il) FillRect(GRID_X + k * pw, VEL_Y, pw, VEL_H, Mix(bg, lc, 22));
+            drawAudioWave(pg, GRID_X + k * pw + 1, VEL_Y + 3, pw - 2, VEL_H - 6, pg == page ? hi2 : (il ? dim : Mix(bg, fg, 25)));
+            if (pg == page) FrameRect(GRID_X + k * pw, VEL_Y, pw, VEL_H, fg, 2, 2);
+        }
+    }
+}
+
+// los botones del loop de audio (fuera de la curva)
+bool ClipView::audioButton(unsigned short mask, unsigned short v) {
+    Player *player = Player::GetInstance();
+    int dt = (v == EPBM_LEFT) ? -1 : (v == EPBM_RIGHT) ? 1 : 0;
+    if (mask & EPBM_SELECT) {
+        if (v == EPBM_LEFT) { switchView(VT_SONG); return true; }
+        if (v == EPBM_RIGHT) { viewData_->instrumentFromSong_ = false; switchView(VT_INSTRUMENT); return true; }
+        if (v == EPBM_START) {   // todo: la Song
+            if (player->IsRunning()) player->Stop();
+            else player->OnSongStartButton(0, SONG_CHANNEL_COUNT - 1, false, false);
+            return true;
+        }
+        return true;
+    }
+    if (v == EPBM_START) {   // como en el clip MIDI: lanza este (o lo detiene)
+        player->ClipStart(viewData_->songX_, viewData_->songY_ + viewData_->songOffset_);
+        return true;
+    }
+    if (mask & EPBM_B) {
+        if (v == EPBM_L) { loopButton(true); return true; }     // B + L: el loop empieza aquí
+        if (v == EPBM_R) { loopButton(false); return true; }    // B + R: termina aquí
+        if (v == EPBM_DOWN) { lockPage(true); return true; }    // el candado en este compás
+        if (v == EPBM_UP) { lockPage(false); return true; }     // ... y fuera
+        if (dt) {   // de compás en compás
+            int t = total();
+            int s = cursorStep_ + dt * 16;
+            if (s >= 0 && s < t) cursorStep_ = s;
+            return true;
+        }
+        return true;
+    }
+    if (dt) {   // el cursor, de paso en paso (ahí caen los puntos de las curvas)
+        int s = cursorStep_ + dt;
+        if (s >= 0 && s < total()) cursorStep_ = s;
+        return true;
+    }
+    return false;
+}
+
+// B + L / B + R en el loop de audio: DESDE / HASTA (los mismos del instrumento)
+void ClipView::audioLoop(bool left) {
+    SampleInstrument *si = audioInstr();
+    if (!si) return;
+    int page = cursorStep_ / 16;
+    int n = pages();
+    Variable *fb = si->FindVariable(SIP_FROMBAR), *lb = si->FindVariable(SIP_LOOPBARS);
+    if (!fb || !lb || n <= 0) return;
+    int s = fb->GetInt() - 1, e = s + lb->GetInt() - 1;
+    unsigned long now = System::GetInstance()->GetClock();
+    if (left && now - audioLoopL_ < 400) {   // L dos veces: este compás solo, o todo
+        audioLoopL_ = 0;
+        if (audioPrevS_ == page && audioPrevE_ == page) audioSetLoop(0, std::min(n, 16) - 1);
+        else audioSetLoop(page, page);
+        return;
+    }
+    if (left) {
+        audioLoopL_ = now;
+        audioPrevS_ = s; audioPrevE_ = e;
+        s = page;
+        if (e < s) e = s;
+        if (e - s > 15) e = s + 15;
+    } else {
+        e = page;
+        if (s > e) s = e;
+        if (e - s > 15) s = e - 15;
+    }
+    audioSetLoop(s, e);
+}
+
+void ClipView::audioSetLoop(int s, int e) {
+    SampleInstrument *si = audioInstr();
+    if (!si) return;
+    Variable *fb = si->FindVariable(SIP_FROMBAR), *lb = si->FindVariable(SIP_LOOPBARS), *cb = si->FindVariable(SIP_CLIPBARS);
+    int oldBars = lb->GetInt();
+    fb->SetInt(s + 1);
+    lb->SetInt(e - s + 1);
+    if (cb && cb->GetInt() == oldBars) cb->SetInt(e - s + 1);   // la celda duraba lo mismo que el loop: sigue igual
+    if (si->LockBar() >= 0) si->SetLockBar(-1);   // (el loop nuevo manda)
+    si->ApplyBarRegion();
+    clip();   // (sus compases y su loop, al día)
+    char buf[48];
+    if (s == e) sprintf(buf, "Loop: compas %d", s + 1);
+    else sprintf(buf, "Loop: compases %d a %d", s + 1, e + 1);
+    message(buf);
 }

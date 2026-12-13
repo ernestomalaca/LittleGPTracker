@@ -186,6 +186,18 @@ class ClipView : public View {
     int audNote_, audCh_;
     void auditionOff();
     void lockPage(bool on);    // el candado: que el clip dé vueltas solo en este compás
+    // trk2als: el loop de audio a detalle (un compás por página; la onda en
+    // lugar de las notas; sus curvas de FX y envíos)
+    bool audio();
+    class SampleInstrument *audioInstr();
+    void drawAudio();
+    void drawAudioWave(int page, int x, int y, int w, int h, GUIColor c);
+    bool audioButton(unsigned short mask, unsigned short v);
+    void audioLoop(bool left);
+    void audioSetLoop(int s, int e);
+    bool loopOf(int &s, int &e);   // el loop que se ve (audio: DESDE..HASTA o el candado)
+    unsigned long audioLoopL_;
+    int audioPrevS_, audioPrevE_;
     int playStep_;
     bool playDrawPending_;            // trk2als: el cabezal avanzó y todavía no se dibuja
     unsigned long playDrawnAt_;

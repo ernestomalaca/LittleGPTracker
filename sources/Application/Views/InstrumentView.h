@@ -139,6 +139,7 @@ private:
 	const char *labelText_[8] ;
 	// trk2als: presets (campos "cargar"/"guardar" al final del Sampler)
 	Variable presetLoadVar_, presetSaveVar_ ;
+	Variable hastaVar_ ;   // trk2als: el loop de audio: HASTA (DESDE + LOOP - 1), como en Live
 	std::string presetFolder_ ;   // trk2als: categoría donde se guarda el preset
 	Variable markVar_ ;      // trk2als: cursor de las marcas (slice manual)
 	bool markTap_ ;

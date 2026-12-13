@@ -524,6 +524,7 @@ static void PresetSaveCallback(View &v, ModalView &dialog) {
 InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	presetLoadVar_("preset load",IV_PRESET_LOAD,(int)0,0),
 	presetSaveVar_("preset save",IV_PRESET_SAVE,(int)0,0),
+	hastaVar_("hasta",MAKE_FOURCC('H','S','T','A'),(int)1,0),
 	markVar_("mark",IV_MARK,(int)0,0),
 	padSelVar_("pad",IV_PADSEL,(int)0,0),
 	padSmpVar_("pad sample",IV_PADSMP,(int)-1,0),
@@ -1354,10 +1355,12 @@ void InstrumentView::fillSampleParameters() {
 		#define GAT(k) (pt=GUIPoint(GX[(k)%4],GY[(k)/4]))
 		T_SimpleList<UIField>::Remove(*f1,true) ;   // el sample: se cambia desde la Session
 		if (page_[0]==0) {
+			// trk2als: DESDE · HASTA como en Live (el loop del 3.1.1 al 6.4.4);
+			// mover DESDE corre el loop entero, HASTA cambia su largo
 			v=instrument->FindVariable(SIP_FROMBAR) ;
-			ADD(new UIIntVarField(GAT(0),*v,"DESDE: %d",1,64,1,4)) ;
-			v=instrument->FindVariable(SIP_LOOPBARS) ;
-			ADD(new UIIntVarField(GAT(1),*v,"LOOP: %dcomp",1,16,1,4)) ;
+			ADD(new UIIntVarField(GAT(0),*v,"DESDE: %d.1.1",1,64,1,4)) ;
+			hastaVar_.SetInt(v->GetInt()+instrument->FindVariable(SIP_LOOPBARS)->GetInt()-1,false) ;
+			ADD(new UIIntVarField(GAT(1),hastaVar_,"HASTA: %d.4.4",1,64,1,4)) ;
 			v=instrument->FindVariable(SIP_CLIPBARS) ;
 			if (v->GetInt()<=0) v->SetInt(instrument->FindVariable(SIP_LOOPBARS)->GetInt()) ;
 			ADD(new UIIntVarField(GAT(2),*v,"LARGO: %dcomp",1,16,1,4)) ;
@@ -2006,6 +2009,23 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
 	}
 	FieldView::ProcessButtonMask(mask) ;
 	if (fxAcc) fxAcc->SetSteps(fxX,fxY) ;
+	if (audioMode_ && editedID==hastaVar_.GetID() && hastaVar_.GetInt()!=editedBefore) {
+		// trk2als: HASTA: el largo del loop (si pasa a DESDE, DESDE baja con él)
+		SampleInstrument *si=(SampleInstrument *)current_ ;
+		Variable *fb=si->FindVariable(SIP_FROMBAR), *lb=si->FindVariable(SIP_LOOPBARS), *len=si->FindVariable(SIP_CLIPBARS) ;
+		int to=hastaVar_.GetInt(), from=fb->GetInt() ;
+		int total=si->FileBars() ;
+		if (to>total) to=total ;
+		if (to<from) from=to ;
+		if (to-from+1>16) from=to-15 ;
+		int oldBars=lb->GetInt() ;
+		fb->SetInt(from) ;
+		lb->SetInt(to-from+1) ;
+		if (len->GetInt()==oldBars) len->SetInt(to-from+1) ;   // la celda duraba lo mismo que el loop: sigue igual
+		si->ApplyBarRegion() ;
+		hastaVar_.SetInt(fb->GetInt()+lb->GetInt()-1,false) ;
+		isDirty_=true ;
+	}
 	if (audioMode_ && (editedID==SIP_FROMBAR || editedID==SIP_LOOPBARS) &&
 	    current_->FindVariable(editedID)->GetInt()!=editedBefore) {
 		Variable *len=current_->FindVariable(SIP_CLIPBARS) ;
@@ -2105,7 +2125,8 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
                 if ((mask & EPBM_RIGHT) && !fxMode_ && (simplerView_ || audioMode_)) { setFxMode(true) ; return ; }   // trk2als: a FX
                 if (mask & EPBM_LEFT) {
                     // trk2als: si vino de un loop de la song, regresa a la song
-                    ViewType vt = viewData_->instrumentFromSong_ ? VT_SONG : VT_CLIP;
+                    // (un loop de audio: a su vista de detalle, como el clip MIDI)
+                    ViewType vt = (viewData_->instrumentFromSong_ && !audioMode_) ? VT_SONG : VT_CLIP;
                     viewData_->instrumentFromSong_ = false;
                     ViewEvent ve(VET_SWITCH_VIEW, &vt);
                     SetChanged();
@@ -2186,6 +2207,10 @@ void InstrumentView::resetFocusedField() {
 }
 
 void InstrumentView::DrawView() {
+	if (audioMode_ && current_ && current_->GetType()==IT_SAMPLE) {   // trk2als: HASTA, al día (la vista de detalle también lo mueve)
+		SampleInstrument *si=(SampleInstrument *)current_ ;
+		hastaVar_.SetInt(si->FindVariable(SIP_FROMBAR)->GetInt()+si->FindVariable(SIP_LOOPBARS)->GetInt()-1,false) ;
+	}
 	// trk2als: las palancas mueven el sinte que se ve aquí (y lo siguen
 	// moviendo al salir, hasta que se vea otro instrumento)
 
@@ -8562,7 +8587,7 @@ bool InstrumentView::openCurve() {
 	applyCurveMeta(m) ;
 	vd->curveID_=id ;
 	vd->curveLastID_=id ;
-	vd->currentChain_=clip ;
+	if (clip<AUDIO_LANE_BASE) vd->currentChain_=clip ;   // (un loop de audio: su vista usa el instrumento)
 	vd->songX_=ch ;
 	lastFocusID_=id ;
 	curveFromDraw_=fromDraw ;
