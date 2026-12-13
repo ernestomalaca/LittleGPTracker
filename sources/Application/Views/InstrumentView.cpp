@@ -579,7 +579,8 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
 	undoSeq_=0 ; fxRep_=0 ; fxRepMask_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ;
-	fxMode_=false ; fxInstrPage_=0 ; fxMeter_[0]=fxMeter_[1]=0 ;
+	fxMode_=false ; fxInstrPage_=0 ; fxMeter_[0]=fxMeter_[1]=0 ; fxMeterIn_[0]=fxMeterIn_[1]=0 ; memset(fxSpec_,0,sizeof(fxSpec_)) ; fxSpecAt_=fxHistAt_=0 ;
+	for (int a=0;a<2;a++) for (int b=0;b<64;b++) { fxHist_[a][b]=0 ; fxHistSeq_[a][b]=0 ; }
 	for (int s=0;s<2;s++) {
 		fxTypeVar_[s]=new Variable("fx tipo",FX_TYPE_ID(s),0,0) ;
 		for (int k=0;k<6;k++) fxParVar_[s][k]=new Variable("fx perilla",FX_PAR_ID(s,k),0,0) ;
@@ -3198,6 +3199,7 @@ void InstrumentView::fxDropLanes(int slot,int oldType,const short *oldPar) {
 // entrar / salir de FX (Select + → / Select + ←)
 void InstrumentView::setFxMode(bool on) {
 	if (on==fxMode_) return ;
+	if (!on) InsertFx::Watch(-1) ;   // (las gráficas: el audio ya no guarda nada)
 	if (on) { fxInstrPage_=page_[1] ; page_[1]=0 ; }
 	else page_[1]=fxInstrPage_ ;
 	fxMode_=on ;
@@ -3213,6 +3215,25 @@ void InstrumentView::setFxMode(bool on) {
 // es el de las cajas de abajo
 void InstrumentView::drawFxBody(int X,int Y,int W,int H) {
 	int w=(W-12)/2 ;
+	// trk2als: las gráficas: el audio solo guarda lo de esta cadena, y mientras se ve
+	int c=fxChain() ;
+	InsertFx::Watch(c) ;
+	unsigned long now=System::GetInstance()->GetClock() ;
+	if (now-fxSpecAt_>=80) {   // las barras: unas 12 veces por segundo
+		fxSpecAt_=now ;
+		Mixer *mx=Mixer::GetInstance() ;
+		for (int s=0;s<2;s++) {
+			int t=mx->GetFxOff(c,s)?InsertFx::NONE:mx->GetFxType(c,s) ;
+			float b[InsertFx::BANDS] ;
+			if (t==InsertFx::EQ || t==InsertFx::FILTRO) InsertFx::Spectrum(s,b) ;
+			else memset(b,0,sizeof(b)) ;
+			bool playing=Player::GetInstance()->IsRunning() || fxMeter_[s]>0.01f ;
+			for (int k=0;k<InsertFx::BANDS;k++) {
+				float v=playing?b[k]:0.0f ;
+				fxSpec_[s][k]=v>fxSpec_[s][k]?v:fxSpec_[s][k]*0.8f ;   // sube rápido, cae suave
+			}
+		}
+	}
 	drawFxCard(0,X-4,Y,w,H) ;
 	drawFxCard(1,X-4+w+12,Y,w,H) ;
 	if (fxMode_) isDirty_=true ;   // (se mueve con lo que suena)
@@ -3295,15 +3316,67 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	}
 	// la curva y, a la derecha, el medidor de lo que sale
 	int cx=X+8, cw=W-44, cy=Y+86, ch=H-196 ;
-	drawFxCurve(t,p,cx,cy,cw,ch) ;
 	float pk=0, red=0 ;
 	InsertFx::Meter(c,s,pk,red) ;
+	float pin=InsertFx::PeakIn(c,s) ;
 	float &hold=fxMeter_[s] ;
 	hold=pk>hold?pk:hold*0.82f ;
-	int mx0=X+W-26, mh=ch ;
-	FillRect(mx0,cy,12,mh,Mix(bg,fg,18),3) ;
+	float &holdIn=fxMeterIn_[s] ;
+	holdIn=pin>holdIn?pin:holdIn*0.82f ;
+	GUIColor hot=ColorOf(CD_HILITE1) ;
+	if (t==InsertFx::EQ || t==InsertFx::FILTRO) {
+		// trk2als: doce barras anchas detrás de la curva: lo que sale, de graves a agudos
+		static const float FC[InsertFx::BANDS]={40,70,120,200,350,600,1000,1800,3000,5000,9000,16000} ;
+		int bw=(cw-16)/InsertFx::BANDS ;
+		for (int k=0;k<InsertFx::BANDS;k++) {
+			float f=log10f(FC[k]/20.0f)/3.0f ;   // (la misma escala de la curva: 20 Hz .. 20 kHz)
+			int bx=cx+8+int(f*(cw-16))-bw/2 ;
+			int bh=int(fxSpec_[s][k]*(ch-4)) ;
+			if (bh>0) FillRect(bx+1,cy+ch-bh,bw-2,bh,Mix(bg,hot,38),2) ;
+		}
+	}
+	if (t==InsertFx::DUCK) {
+		// trk2als: su historia: la línea avanza y dibuja cada agachada (abajo, los golpes)
+		unsigned long now=System::GetInstance()->GetClock() ;
+		static unsigned long histAt[2]={0,0} ;
+		if (now-histAt[s]>=40) {
+			histAt[s]=now ;
+			for (int k=0;k<63;k++) { fxHist_[s][k]=fxHist_[s][k+1] ; fxHistSeq_[s][k]=fxHistSeq_[s][k+1] ; }
+			fxHist_[s][63]=red ;
+			fxHistSeq_[s][63]=InsertFx::DuckSeq() ;
+		}
+		float flDb=-float(p[0]) ; if (flDb<1) flDb=1 ;   // (hasta dónde puede bajar)
+		int ty=cy+6+int(float(ch-22)) ;
+		for (int x0=cx+8;x0<cx+cw-8;x0+=12) FillRect(x0,ty,6,2,hot) ;   // el TECHO
+		int py=-1 ;
+		for (int k=0;k<64;k++) {
+			float d=fxHist_[s][k]/flDb ; if (d>1) d=1 ; if (d<0) d=0 ;
+			int x=cx+8+k*(cw-16)/63, yy=cy+6+int(d*(ch-22)) ;
+			if (py<0) py=yy ;
+			int a=py<yy?py:yy, b2=py<yy?yy:py ;
+			FillRect(x,a-1,3,b2-a+3,fg) ;
+			py=yy ;
+			if (k>0 && fxHistSeq_[s][k]!=fxHistSeq_[s][k-1]) FillRect(x-1,cy+ch-10,4,10,dim) ;   // un golpe
+		}
+	} else drawFxCurve(t,p,cx,cy,cw,ch) ;
+	if (t==InsertFx::SATURA) {
+		// trk2als: un punto en la curva: por dónde va el sonido que entra (naranja: pegó en el techo)
+		float g=powf(10.0f,p[0]*0.3f/20.0f), xin=holdIn>2.0f?2.0f:holdIn ;
+		float y=tanhf(xin*g)/sqrtf(g)*1.6f, ce=powf(10.0f,p[2]/20.0f)*0.9f ;
+		bool top=y>=ce || red>0.5f ;
+		if (y>ce) y=ce ;
+		float f=(xin/2.0f+1.0f)/2.0f ;
+		int dx=cx+8+int(f*(cw-16)), dy=cy+ch/2-int(y*(ch/2-4)) ;
+		FillRect(dx-5,dy-5,12,12,top?GUIColor(0xFF,0x8A,0x1F):GUIColor(0x2E,0xE0,0xE0),6) ;
+	}
+	// a la derecha: lo que entra (gris) y lo que sale
+	int mx0=X+W-30, mh=ch ;
+	FillRect(mx0,cy,7,mh,Mix(bg,fg,18),2) ;
+	FillRect(mx0+10,cy,7,mh,Mix(bg,fg,18),2) ;
+	int li=int((holdIn>1.0f?1.0f:holdIn)*mh) ;
+	if (li>0) FillRect(mx0,cy+mh-li,7,li,dim,2) ;
 	int lv=int((hold>1.0f?1.0f:hold)*mh) ;
-	if (lv>0) FillRect(mx0,cy+mh-lv,12,lv,hold>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),3) ;
+	if (lv>0) FillRect(mx0+10,cy+mh-lv,7,lv,hold>0.95f?GUIColor(0xFF,0x5A,0x3A):GUIColor(0x2E,0xE0,0x84),2) ;
 	// lo que está haciendo ahora
 	b[0]=0 ;
 	if (t==InsertFx::DUCK || t==InsertFx::SATURA) {
@@ -4558,6 +4631,7 @@ void InstrumentView::OnFocus() {
 	fadeEdit_=false ;
 	padsShown_=false ;   // trk2als: al llegar, solo la onda (↑ en el dibujo: con los pads)
 	if (fxMode_) { fxMode_=false ; page_[1]=fxInstrPage_ ; }   // (y en el instrumento, no en sus FX)
+	InsertFx::Watch(-1) ;
 	envNoteOff() ;
 	envEdit_=false ; filtEdit_=false ; zoneEdit_=false ; synthEdit_=false ; outEdit_=false ; modEdit_=false ; palEdit_=false ;
 	bool fromCurve=(viewData_->curveFocus_!=0) ;

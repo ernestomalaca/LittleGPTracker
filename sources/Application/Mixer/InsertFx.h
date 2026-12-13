@@ -34,6 +34,14 @@ public:
 	// desde la última vez (0..1) y cuánto agacha / limita (dB, positivo)
 	static void Meter(int chain,int slot,float &peak,float &reduceDb) ;
 
+	// trk2als: para las gráficas de la pantalla FX (solo de la cadena que se
+	// está viendo: Watch(-1) al salir y el audio ya no guarda nada)
+	enum { BANDS=12 } ;
+	static void Watch(int chain) ;
+	static float PeakIn(int chain,int slot) ;                // el pico que entró desde la última vez
+	static void Spectrum(int slot,float *bands) ;            // 12 barras (0..1) de lo que sale de ese lugar
+	static int DuckSeq() ;                                   // cuenta los golpes del sidechain
+
 	// automatización: las curvas de los clips mueven una perilla mientras
 	// suenan (sin tocar lo guardado en el Mixer; al quitarla vuelve a eso)
 	static unsigned int ParamId(int slot,int p) ;            // la FourCC de la perilla

@@ -151,6 +151,48 @@ void InsertFx::Meter(int chain,int slot,float &peak,float &reduceDb) {
 }
 static volatile float g_duckAmt=0.0f ;
 
+// trk2als: lo que la pantalla FX necesita ver (solo de la cadena vigilada)
+enum { CAP=2048 } ;
+static volatile int g_watch=-1 ;
+static float g_cap[InsertFx::SLOTS][CAP] ;
+static volatile int g_capW[InsertFx::SLOTS] ;
+static volatile float g_peakIn[InsertFx::CHAINS][InsertFx::SLOTS] ;
+
+void InsertFx::Watch(int chain) { g_watch=chain ; }
+int InsertFx::DuckSeq() { return g_duckSeq ; }
+
+float InsertFx::PeakIn(int chain,int slot) {
+	if (chain<0 || chain>=CHAINS || slot<0 || slot>=SLOTS) return 0 ;
+	float v=g_peakIn[chain][slot] ; g_peakIn[chain][slot]=0 ;
+	return v ;
+}
+
+// doce filtros de banda sobre el último pedacito de sonido (lo hace la
+// pantalla, no el audio): nada fino, solo dónde hay sonido y cuánto
+void InsertFx::Spectrum(int slot,float *bands) {
+	static const float FC[BANDS]={40,70,120,200,350,600,1000,1800,3000,5000,9000,16000} ;
+	for (int b=0;b<BANDS;b++) bands[b]=0 ;
+	if (slot<0 || slot>=SLOTS) return ;
+	static float buf[CAP] ;
+	int w=g_capW[slot] ;
+	for (int i=0;i<CAP;i++) buf[i]=g_cap[slot][(w+i)%CAP] ;
+	for (int b=0;b<BANDS;b++) {
+		float w0=2.0f*float(M_PI)*FC[b]/SR, al=sinf(w0)/(2.0f*1.6f), cs=cosf(w0) ;   // (banda de RBJ, Q 1.6)
+		float a0=1.0f+al, b0=al/a0, b2=-al/a0, a1=-2.0f*cs/a0, a2=(1.0f-al)/a0 ;
+		float x1=0,x2=0,y1=0,y2=0, sum=0 ;
+		int from=(FC[b]>=1000)?CAP-512:0 ;   // (arriba basta con menos)
+		for (int i=from;i<CAP;i++) {
+			float x=buf[i], y=b0*x+b2*x2-a1*y1-a2*y2 ;
+			x2=x1 ; x1=x ; y2=y1 ; y1=y ;
+			sum+=y*y ;
+		}
+		float rms=sqrtf(sum/float(CAP-from)) ;
+		float db=rms>0.00001f?20.0f*log10f(rms):-100.0f ;
+		float v=(db+60.0f)/42.0f ;   // -60..-18 dB -> 0..1
+		bands[b]=v<0?0:v>1?1:v ;
+	}
+}
+
 void InsertFx::DuckHit(float amount) {
 	if (amount<=0.0f) return ;
 	g_duckAmt=amount>1.0f?1.0f:amount ;
@@ -402,7 +444,18 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 			p[k]=(short)(v<lo?lo:v>hi?hi:v) ;
 		}
 		if (t==NONE) { if (g_slot[chain][s].type!=NONE) g_slot[chain][s].reset(NONE) ; continue ; }
+		bool watched=(chain==g_watch) ;
+		if (watched) {   // (lo que entra, para la pantalla)
+			float pi=0 ;
+			for (int i=0;i<frames;i++) { float a=fabsf(L[i]), b=fabsf(R[i]) ; if (a>pi) pi=a ; if (b>pi) pi=b ; }
+			if (pi>g_peakIn[chain][s]) g_peakIn[chain][s]=pi ;
+		}
 		runSlot(g_slot[chain][s],t,p,&L[0],&R[0],frames) ;
+		if (watched) {   // (lo que sale: un pedacito, para sus barras)
+			int w=g_capW[s] ;
+			for (int i=0;i<frames;i++) { g_cap[s][w]=(L[i]+R[i])*0.5f ; w=(w+1)%CAP ; }
+			g_capW[s]=w ;
+		}
 		// (para la pantalla: el pico que sale y lo que agacha / limita)
 		float pk=0 ;
 		for (int i=0;i<frames;i++) { float a=fabsf(L[i]), b=fabsf(R[i]) ; if (a>pk) pk=a ; if (b>pk) pk=b ; }

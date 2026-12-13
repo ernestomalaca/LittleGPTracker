@@ -471,7 +471,7 @@ public:
 private:
 	void drawFxCard(int slot,int X,int Y,int W,int H) ;
 	void drawFxCurve(int type,const short *p,int X,int Y,int W,int H) ;
-	float fxMeter_[2] ;
+	float fxMeterIn_[2], fxSpec_[2][12], fxHist_[2][64] ; int fxHistSeq_[2][64] ; unsigned long fxSpecAt_, fxHistAt_ ; float fxMeter_[2] ;
 	bool showPads() ;
 	void drawXYHint() ;
 	bool padsShown_ ;
