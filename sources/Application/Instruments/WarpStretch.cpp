@@ -9,14 +9,14 @@ typedef signalsmith::stretch::SignalsmithStretch<float> Stretch ;
 
 WarpStretch::WarpStretch():impl_(new Stretch()),channels_(0) {}
 WarpStretch::~WarpStretch() { delete IMPL ; }
-// trk2als: experimento: complex apagado (era lo más pesado del sistema: 25-45 %
-// de procesador, calor y esperas). Lo que estaba en complex suena en re-pitch.
-// Vuelve con <COMPLEX value="SI"/> en config.xml
-static bool complexOn_=false ;
+// trk2als: complex en su versión económica (un tercio menos de procesador que
+// la de antes). <COMPLEX value="NO"/> lo apaga; <WARPQUALITY value="default"/>
+// vuelve a la cara
+static bool complexOn_=true ;
 void WarpStretch::SetComplex(bool on) { complexOn_=on ; }
 bool WarpStretch::Available() { return complexOn_ ; }
 
-static int quality_=0 ;
+static int quality_=1 ;
 static bool split_=true ;
 void WarpStretch::SetQuality(int quality,bool split) { quality_=quality ; split_=split ; }
 

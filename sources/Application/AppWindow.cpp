@@ -320,7 +320,7 @@ void AppWindow::stickTick() {
     static int cfgTick = 0;
     if ((cfgTick++ % 25) == 0) {   // el menú los cambia; aquí, por si vienen del config.xml
         const char *cx = Config::GetInstance()->GetValue("COMPLEX");
-        WarpStretch::SetComplex(cx && !strcasecmp(cx, "SI"));
+        WarpStretch::SetComplex(!(cx && !strcasecmp(cx, "NO")));   // complex vuelve (en económico); NO lo apaga
         const char *pv = Config::GetInstance()->GetValue("PALANCAS");
         chanchoStickMode = (pv && !strcasecmp(pv, "QUEDAN")) ? 1 : 0;
         chanchoStickSens = chanchoStickSensPct() / 100.0f;

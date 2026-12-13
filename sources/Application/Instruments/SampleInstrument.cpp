@@ -141,7 +141,7 @@ SampleInstrument::SampleInstrument() {
 		 warpCfg=true ;
 		 const char *q=Config::GetInstance()->GetValue("WARPQUALITY") ;
 		 const char *sp=Config::GetInstance()->GetValue("WARPSPLIT") ;
-		 WarpStretch::SetQuality((q && !strcasecmp(q,"cheaper"))?1:0,
+		 WarpStretch::SetQuality((q && !strcasecmp(q,"default"))?0:1,
 		                         !(sp && !strcasecmp(sp,"off"))) ;
 		 const char *wc=Config::GetInstance()->GetValue("WARPCACHE") ;   // MB; 0 = sin pre-render
 		 if (wc) {
