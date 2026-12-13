@@ -4,6 +4,7 @@
 // un saturador con limitador, el ducking por golpes, el crush y un chorus).
 #include "InsertFx.h"
 #include "Application/Model/Mixer.h"
+#include "Foundation/Types/Types.h"
 #include "stmlib/dsp/filter.h"
 #include <math.h>
 #include <string.h>
@@ -288,6 +289,44 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 	}
 }
 
+static volatile int g_autoVal[InsertFx::CHAINS][InsertFx::SLOTS][InsertFx::PARAMS] ;
+static volatile bool g_autoOn[InsertFx::CHAINS][InsertFx::SLOTS][InsertFx::PARAMS] ;
+
+unsigned int InsertFx::ParamId(int slot,int p) {
+	return MAKE_FOURCC('F','X',(char)('0'+slot),(char)('0'+p)) ;
+}
+
+bool InsertFx::IsParamId(unsigned int id,int &slot,int &p) {
+	for (slot=0;slot<SLOTS;slot++) for (p=0;p<PARAMS;p++) if (id==ParamId(slot,p)) return true ;
+	return false ;
+}
+
+static bool okIdx(int c,int s,int p) {
+	return c>=0 && c<InsertFx::CHAINS && s>=0 && s<InsertFx::SLOTS && p>=0 && p<InsertFx::PARAMS ;
+}
+
+void InsertFx::SetAuto(int chain,int slot,int p,int v) {
+	if (!okIdx(chain,slot,p)) return ;
+	g_autoVal[chain][slot][p]=v ;
+	g_autoOn[chain][slot][p]=true ;
+}
+
+void InsertFx::ClearAuto(int chain,int slot,int p) {
+	if (okIdx(chain,slot,p)) g_autoOn[chain][slot][p]=false ;
+}
+
+bool InsertFx::GetAuto(int chain,int slot,int p,int &v) {
+	if (!okIdx(chain,slot,p) || !g_autoOn[chain][slot][p]) return false ;
+	v=g_autoVal[chain][slot][p] ;
+	return true ;
+}
+
+int InsertFx::Value(int chain,int slot,int p) {
+	int v ;
+	if (GetAuto(chain,slot,p,v)) return v ;
+	return Mixer::GetInstance()->GetFxPar(chain,slot,p) ;
+}
+
 void InsertFx::Process(int chain,fixed *buffer,int frames) {
 	if (chain<0 || chain>=CHAINS || frames<=0) return ;
 	if (!g_init) { for (int c=0;c<CHAINS;c++) for (int s=0;s<SLOTS;s++) g_slot[c][s].reset(NONE) ; g_init=true ; }
@@ -305,7 +344,7 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		int t=mx->GetFxOff(chain,s)?NONE:mx->GetFxType(chain,s) ;
 		short p[PARAMS] ;
 		for (int k=0;k<PARAMS;k++) {   // (siempre en su rango: al cambiar de tipo, un bloque puede leer las de antes)
-			int v=mx->GetFxPar(chain,s,k), lo=ParamMin(t,k), hi=ParamMax(t,k) ;
+			int v=Value(chain,s,k), lo=ParamMin(t,k), hi=ParamMax(t,k) ;
 			p[k]=(short)(v<lo?lo:v>hi?hi:v) ;
 		}
 		if (t==NONE) { if (g_slot[chain][s].type!=NONE) g_slot[chain][s].reset(NONE) ; continue ; }

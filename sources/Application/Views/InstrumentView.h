@@ -391,6 +391,11 @@ private:
 	// parámetro escribe en la lane del clip que suena (como "touch" en Live);
 	// un puntito marca lo automatizado y el valor se mueve mientras suena
 	static bool automatable(FourCC id) ;
+	// trk2als: lo automatizable puede ser del instrumento o de un efecto de la pista
+	bool autoGet(FourCC id,int &av) ;
+	Variable *autoVar(FourCC id) ;
+	void autoSetVal(FourCC id,int v) ;
+	void fxDropLanes(int slot,int oldType,const short *oldPar) ;
 	int autoChannel() ;            // la pista dueña de este instrumento
 	int autoClip(int ch) ;         // el clip que suena en ella (o el de la celda)
 	void toggleAutoRec() ;
@@ -428,7 +433,7 @@ private:
 	// deshacer / rehacer la automatización (Select + L / R): una foto de las
 	// lanes del clip antes de cada toque grabado o lane borrada
 	// (y el valor de la perilla que se movió, para que vuelva a donde estaba)
-	struct LaneSnap { int clip ; std::vector<AutoLane> lanes ; FourCC var ; int value ; I_Instrument *instr ; int seq ; } ;
+	struct LaneSnap { int clip ; std::vector<AutoLane> lanes ; FourCC var ; int value ; I_Instrument *instr ; int seq ; int fxSlot ; short fxPar[6] ; } ;
 	// trk2als: deshacer los parámetros del instrumento (cajas, dibujos,
 	// palancas): una foto de todo antes de cada gesto. Las dos pilas (esta y
 	// la de la automatización) van numeradas: Select + L deshace lo último

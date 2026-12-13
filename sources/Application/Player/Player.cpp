@@ -1,3 +1,4 @@
+#include "Application/Mixer/InsertFx.h"
 #include "Player.h"
 #include "MidiOut.h"
 #include "Application/Views/UIController.h"
@@ -2051,11 +2052,22 @@ SampleInstrument *Player::trackSampler(int channel) {
     return (SampleInstrument *)in;
 }
 
+// trk2als: una curva mueve una perilla del instrumento o de un efecto de la pista
+static void autoSet(SampleInstrument *si, int ch, unsigned int id, int v) {
+    int s, p;
+    if (InsertFx::IsParamId(id, s, p)) InsertFx::SetAuto(ch, s, p, v);
+    else if (si) si->SetAutomated(id, v);
+}
+
+static void autoClear(SampleInstrument *si, int ch, unsigned int id) {
+    int s, p;
+    if (InsertFx::IsParamId(id, s, p)) InsertFx::ClearAuto(ch, s, p);
+    else if (si) si->ClearAutomated(id);
+}
+
 void Player::clearAutomation(int channel) {
-    if (autoInstr_[channel]) {
-        for (size_t k = 0; k < autoApplied_[channel].size(); k++)
-            autoInstr_[channel]->ClearAutomated(autoApplied_[channel][k]);
-    }
+    for (size_t k = 0; k < autoApplied_[channel].size(); k++)
+        autoClear(autoInstr_[channel], channel, autoApplied_[channel][k]);
     autoApplied_[channel].clear();
     autoInstr_[channel] = 0;
     autoOverride_[channel].clear();
@@ -2068,7 +2080,7 @@ void Player::OverrideAutomation(int ch, unsigned int id) {
     for (size_t k = 0; k < o.size(); k++)
         if (o[k] == id) return;
     o.push_back(id);
-    if (autoInstr_[ch]) autoInstr_[ch]->ClearAutomated(id);   // ya suena lo de la mano
+    autoClear(autoInstr_[ch], ch, id);   // ya suena lo de la mano
 }
 
 void Player::ReleaseOverride(int ch, unsigned int id) {
@@ -2107,14 +2119,14 @@ void Player::updateAutomation() {
             if (manual) continue;
             int v;
             if (!lane.ValueAt(pos, v)) continue;
-            si->SetAutomated(lane.target, v);
+            autoSet(si, ch, lane.target, v);
             now.push_back(lane.target);
         }
         // lo que se aplicaba y este clip ya no automatiza vuelve a su valor
         for (size_t k = 0; k < autoApplied_[ch].size(); k++) {
             bool still = false;
             for (size_t j = 0; j < now.size() && !still; j++) still = (now[j] == autoApplied_[ch][k]);
-            if (!still) si->ClearAutomated(autoApplied_[ch][k]);
+            if (!still) autoClear(si, ch, autoApplied_[ch][k]);
         }
         autoApplied_[ch] = now;
     }

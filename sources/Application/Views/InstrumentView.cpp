@@ -1786,7 +1786,7 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	// A + flechas en un parámetro automatizado: se toma desde lo que suena
 	if (pressed && (mask&EPBM_A) && !(mask&EPBM_B) && !touching_) {   // para deshacer: cómo estaba la perilla
 		FourCC id=focusID(*this) ;
-		Variable *v=(current_ && id) ? current_->FindVariable(id) : 0 ;
+		Variable *v=(current_ && id) ? autoVar(id) : 0 ;
 		preTouchVal_=v ? v->GetInt() : 0 ;
 	}
 	if (pressed && (mask&EPBM_A) && (mask&(EPBM_LEFT|EPBM_RIGHT|EPBM_UP|EPBM_DOWN)) && !(mask&EPBM_B))
@@ -2209,14 +2209,13 @@ void InstrumentView::DrawView() {
     std::vector<int> tmpOld ;
     autoShown_.clear() ;
     if (current_ && current_->GetType()==IT_SAMPLE && Player::GetInstance()->IsRunning()) {
-        SampleInstrument *si=(SampleInstrument *)current_ ;
         IteratorPtr<UIField> it(T_SimpleList<UIField>::GetIterator()) ;
         for (it->Begin();!it->IsDone();it->Next()) {
             UIField &f=it->CurrentItem() ;
             if (f.IsStatic()) continue ;
             Variable &v=((UIIntVarField &)f).GetVariable() ;
             int av ;
-            if (!automatable(v.GetID()) || !si->GetAutomated(v.GetID(),av)) continue ;
+            if (!automatable(v.GetID()) || !autoGet(v.GetID(),av)) continue ;
             if (touching_ && v.GetID()==touchID_) continue ;   // lo que se está moviendo
             tmpVar.push_back(&v) ;
             tmpOld.push_back(v.GetInt()) ;
@@ -3053,7 +3052,11 @@ void InstrumentView::fxSync() {
 	if (s<0 || s>1) return ;
 	int t=fxTypeVar_[s]->GetInt() ;
 	if (t!=mx->GetFxType(c,s)) {
+		short old[6] ;
+		for (int k=0;k<6;k++) old[k]=(short)mx->GetFxPar(c,s,k) ;
+		int oldT=mx->GetFxType(c,s) ;
 		mx->SetFxType(c,s,t) ;
+		fxDropLanes(s,oldT,old) ;   // sus curvas eran de otras perillas
 		lastFocusID_=FX_TYPE_ID(s) ;
 		onInstrumentChange() ;
 		isDirty_=true ;   // (el nombre ya sale grande en su tarjeta)
@@ -3064,6 +3067,52 @@ void InstrumentView::fxSync() {
 		int v=fxParVar_[s][k]->GetInt() ;
 		if (v!=mx->GetFxPar(c,s,k)) { mx->SetFxPar(c,s,k,v) ; isDirty_=true ; }
 	}
+}
+
+// otro TIPO: las curvas de ese lugar (en los clips de la pista) ya no
+// significan nada; se borran de una vez y Select + L las regresa con el tipo
+void InstrumentView::fxDropLanes(int slot,int oldType,const short *oldPar) {
+	int c=fxChain() ;
+	Song *song=viewData_->song_ ;
+	std::vector<int> clips ;
+	for (int row=0;row<SONG_ROW_COUNT;row++) {
+		int id=song->data_[c+SONG_CHANNEL_COUNT*row] ;
+		if (id>=CLIP_COUNT) continue ;
+		bool seen=false ;
+		for (size_t k=0;k<clips.size() && !seen;k++) seen=(clips[k]==id) ;
+		if (seen) continue ;
+		Clip &cl=song->clips_->Get(id) ;
+		for (size_t l=0;l<cl.lanes.size();l++) {
+			int fs, fp ;
+			if (cl.lanes[l].pad<0 && InsertFx::IsParamId(cl.lanes[l].target,fs,fp) && fs==slot) { clips.push_back(id) ; break ; }
+		}
+	}
+	if (clips.empty()) return ;
+	if (touching_) endTouch() ;
+	if (capping_) capEnd() ;
+	int seq=0 ;
+	for (size_t k=0;k<clips.size();k++) {
+		pushLaneSnap(clips[k]) ;
+		LaneSnap &sn=autoUndo_.back() ;
+		if (k==0) {
+			seq=sn.seq ;
+			sn.fxSlot=slot ;
+			sn.value=oldType ;
+			for (int j=0;j<6;j++) sn.fxPar[j]=oldPar[j] ;
+		}
+		sn.seq=seq ;
+	}
+	MixerService::GetInstance()->Lock() ;   // el audio lee las lanes
+	for (size_t k=0;k<clips.size();k++) {
+		std::vector<AutoLane> &ls=song->clips_->Get(clips[k]).lanes ;
+		for (size_t l=0;l<ls.size();) {
+			int fs, fp ;
+			if (ls[l].pad<0 && InsertFx::IsParamId(ls[l].target,fs,fp) && fs==slot) ls.erase(ls.begin()+l) ;
+			else l++ ;
+		}
+	}
+	MixerService::GetInstance()->Unlock() ;
+	View::SetNotification("curvas del FX borradas · Select+L") ;
 }
 
 // entrar / salir de FX (Select + → / Select + ←)
@@ -3145,7 +3194,7 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	bool on=(page_[1]==s) ;
 	int t=mx->GetFxType(c,s) ;
 	short p[6] ;
-	for (int k=0;k<6;k++) p[k]=(short)mx->GetFxPar(c,s,k) ;
+	for (int k=0;k<6;k++) p[k]=(short)InsertFx::Value(c,s,k) ;   // (con lo que mueven las curvas)
 	FillRect(X,Y,W,H,card,8) ;
 	if (on) FrameRect(X,Y,W,H,fg,8,3) ;
 	char b[40] ;
@@ -3190,8 +3239,8 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 			if (p[0]==0) snprintf(b,sizeof(b),"no corta") ;
 			else {
 				float hz=(p[0]<0)?22000.0f*powf(60.0f/22000.0f,-p[0]/100.0f):20.0f*powf(8000.0f/20.0f,p[0]/100.0f) ;
-				if (hz>=1000) snprintf(b,sizeof(b),"%s %.1fkHz",p[0]<0?"corta arriba de":"corta abajo de",hz/1000.0f) ;
-				else snprintf(b,sizeof(b),"%s %dHz",p[0]<0?"corta arriba de":"corta abajo de",int(hz)) ;
+				if (hz>=1000) snprintf(b,sizeof(b),"%s %.1fk",p[0]<0?"corta arriba":"corta abajo",hz/1000.0f) ;
+				else snprintf(b,sizeof(b),"%s %dHz",p[0]<0?"corta arriba":"corta abajo",int(hz)) ;
 			}
 		} else if (t==InsertFx::EQ) {
 			char f[16] ;
@@ -3204,11 +3253,15 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	// sus valores (los tres primeros)
 	int n=InsertFx::ParamCount(t) ;
 	if (n>3) n=3 ;
+	// (uno tras otro, con espacio: "LP 28%" ya no cabía en su tercio)
+	std::string line ;
 	for (int k=0;k<n;k++) {
 		char v[16] ;
 		InsertFx::ParamText(t,k,p[k],v,sizeof(v)) ;
-		DrawText(X+12+k*((W-24)/3),Y+H-40,v,on?fg:dim,1) ;
+		if (k) line+="  " ;
+		line+=v ;
 	}
+	DrawText(X+12,Y+H-40,line.c_str(),on?fg:dim,1) ;
 }
 
 // trk2als: en el primer dibujo (SINTE / SAMPLER), a la derecha: ▲ XY
@@ -3913,7 +3966,7 @@ void InstrumentView::AnimationUpdate() {
 				if (f.IsStatic()) continue ;
 				FourCC id=((UIIntVarField &)f).GetVariableID() ;
 				int av ;
-				if (automatable(id) && si->GetAutomated(id,av) && !(touching_ && id==touchID_)) now.push_back(av) ;
+				if (automatable(id) && autoGet(id,av) && !(touching_ && id==touchID_)) now.push_back(av) ;
 			}
 		}
 		int rs=Player::GetInstance()->AutoRecState() ;
@@ -8178,9 +8231,36 @@ bool InstrumentView::automatable(FourCC id) {
 		case SIP_S_SDET:
 		case SIP_S_SCOLOR:
 			return true ;
-		default:
-			return false ;
+		default: {
+			int fs, fp ;   // trk2als: las perillas de los efectos de la pista (no el TIPO)
+			return InsertFx::IsParamId(id,fs,fp) ;
+		}
 	}
+}
+
+bool InstrumentView::autoGet(FourCC id,int &av) {
+	int fs, fp ;
+	if (InsertFx::IsParamId(id,fs,fp)) return InsertFx::GetAuto(fxChain(),fs,fp,av) ;
+	if (!current_ || current_->GetType()!=IT_SAMPLE) return false ;
+	return ((SampleInstrument *)current_)->GetAutomated(id,av) ;
+}
+
+Variable *InstrumentView::autoVar(FourCC id) {
+	int fs, fp ;
+	if (InsertFx::IsParamId(id,fs,fp)) return fxParVar_[fs][fp] ;
+	return current_ ? current_->FindVariable(id) : 0 ;
+}
+
+// (deshacer: una perilla de efecto va directo al Mixer, se vea o no su página)
+void InstrumentView::autoSetVal(FourCC id,int v) {
+	int fs, fp ;
+	if (InsertFx::IsParamId(id,fs,fp)) {
+		fxParVar_[fs][fp]->SetInt(v,false) ;
+		Mixer::GetInstance()->SetFxPar(fxChain(),fs,fp,v) ;
+		return ;
+	}
+	Variable *var=current_ ? current_->FindVariable(id) : 0 ;
+	if (var) var->SetInt(v) ;
 }
 
 int InstrumentView::autoChannel() {
@@ -8243,10 +8323,9 @@ void InstrumentView::toggleAutoRec() {
 void InstrumentView::takeOver() {
 	FourCC id=focusID(*this) ;
 	if (!automatable(id) || !current_ || current_->GetType()!=IT_SAMPLE) return ;
-	SampleInstrument *si=(SampleInstrument *)current_ ;
 	int av ;
-	if (!si->GetAutomated(id,av)) return ;   // no está sonando automatizado
-	Variable *v=si->FindVariable(id) ;
+	if (!autoGet(id,av)) return ;   // no está sonando automatizado
+	Variable *v=autoVar(id) ;
 	if (v) v->SetInt(av) ;
 	Player *player=Player::GetInstance() ;
 	if (!player->IsAutoRec()) player->OverrideAutomation(autoChannel(),id) ;
@@ -8409,8 +8488,7 @@ void InstrumentView::cancelTouch() {
 	MixerService::GetInstance()->Lock() ;
 	viewData_->song_->clips_->Get(s.clip).lanes=s.lanes ;
 	MixerService::GetInstance()->Unlock() ;
-	Variable *v=(s.var && s.instr==current_) ? current_->FindVariable(s.var) : 0 ;
-	if (v) v->SetInt(s.value) ;
+	if (s.var && s.instr==current_) autoSetVal(s.var,s.value) ;
 }
 
 void InstrumentView::beginTouch() {
@@ -8453,7 +8531,9 @@ void InstrumentView::recordTouch() {
 		endTouch() ;
 		return ;
 	}
-	int value=current_->FindVariable(touchID_)->GetInt() ;
+	Variable *tv=autoVar(touchID_) ;
+	if (!tv) { endTouch() ; return ; }
+	int value=tv->GetInt() ;
 	MixerService::GetInstance()->Lock() ;   // el audio lee las lanes
 	Clip &c=viewData_->song_->clips_->Get(touchClip_) ;
 	AutoLane &lane=c.GetLane(touchID_,-1) ;
@@ -8756,7 +8836,7 @@ void InstrumentView::drawCapture(FourCC id,int before) {
 	// si el parámetro ya traía curva sonando: lo último que se mueve se lo queda
 	{
 		int av ;
-		if (((SampleInstrument *)current_)->GetAutomated(id,av)) player->OverrideAutomation(autoChannel(),id) ;
+		if (autoGet(id,av)) player->OverrideAutomation(autoChannel(),id) ;
 	}
 	if (capping_ && capCur_.id!=id) capEnd() ;
 	if (!capping_) {
@@ -8804,7 +8884,7 @@ void InstrumentView::capTick() {
 		capEnd() ;
 		return ;
 	}
-	Variable *v=current_->FindVariable(capCur_.id) ;
+	Variable *v=autoVar(capCur_.id) ;
 	if (!v) { capEnd() ; return ; }
 	if (capLast_>=0 && pos<capLast_) {   // el clip dio la vuelta: otro tramo
 		// el de antes cubre hasta el final del loop y el nuevo empieza en su
@@ -9035,6 +9115,7 @@ void InstrumentView::pushLaneSnap(int clip) {
 	s.value=0 ;
 	s.instr=current_ ;
 	s.seq=++undoSeq_ ;
+	s.fxSlot=-1 ;
 	autoUndo_.push_back(s) ;
 	if (autoUndo_.size()>48) autoUndo_.erase(autoUndo_.begin()) ;
 	autoRedo_.clear() ;
@@ -9113,6 +9194,9 @@ bool InstrumentView::Undo(bool redo) {
 		View::SetNotification(redo?"nada que rehacer":"nada que deshacer") ;
 		return true ;
 	}
+	bool fxBack=false ;
+	std::vector<LaneSnap> group ;   // (los de un mismo paso: cambiar el TIPO borra en varios clips)
+	do {
 	LaneSnap s=from.back() ;
 	from.pop_back() ;
 	Clip &c=viewData_->song_->clips_->Get(s.clip) ;
@@ -9123,13 +9207,28 @@ bool InstrumentView::Undo(bool redo) {
 	now.value=0 ;
 	now.instr=s.instr ;
 	now.seq=s.seq ;
-	Variable *v=(s.var && s.instr && s.instr==current_) ? current_->FindVariable(s.var) : 0 ;
+	now.fxSlot=s.fxSlot ;
+	Variable *v=(s.var && s.instr && s.instr==current_) ? autoVar(s.var) : 0 ;
 	if (v) now.value=v->GetInt() ;
-	to.push_back(now) ;
+	Mixer *mx=Mixer::GetInstance() ;
+	int fc=fxChain() ;
+	if (s.fxSlot>=0) {   // el TIPO del efecto y sus perillas, como estaban
+		now.value=mx->GetFxType(fc,s.fxSlot) ;
+		for (int k=0;k<6;k++) now.fxPar[k]=(short)mx->GetFxPar(fc,s.fxSlot,k) ;
+	}
+	group.push_back(now) ;
 	MixerService::GetInstance()->Lock() ;   // el audio lee las lanes
 	c.lanes=s.lanes ;
-	if (v) v->SetInt(s.value) ;
+	if (s.fxSlot>=0) {
+		mx->SetFxType(fc,s.fxSlot,s.value) ;
+		for (int k=0;k<6;k++) mx->SetFxPar(fc,s.fxSlot,k,s.fxPar[k]) ;
+		fxBack=true ;
+	} else if (v) autoSetVal(s.var,s.value) ;
 	MixerService::GetInstance()->Unlock() ;
+	if (!s.seq || from.empty() || from.back().seq!=s.seq) break ;
+	} while (true) ;
+	for (size_t k=group.size();k>0;k--) to.push_back(group[k-1]) ;
+	if (fxBack && fxMode_) onInstrumentChange() ;   // las cajas del tipo que volvió
 	laneUndo_=false ;
 	View::SetNotification(redo?"automatización: rehecho":"automatización: deshecho") ;
 	isDirty_=true ;

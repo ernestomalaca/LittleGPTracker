@@ -33,6 +33,15 @@ public:
 	// lo que pasa ahora (para la pantalla): el pico que salió de ese lugar
 	// desde la última vez (0..1) y cuánto agacha / limita (dB, positivo)
 	static void Meter(int chain,int slot,float &peak,float &reduceDb) ;
+
+	// automatización: las curvas de los clips mueven una perilla mientras
+	// suenan (sin tocar lo guardado en el Mixer; al quitarla vuelve a eso)
+	static unsigned int ParamId(int slot,int p) ;            // la FourCC de la perilla
+	static bool IsParamId(unsigned int id,int &slot,int &p) ;
+	static void SetAuto(int chain,int slot,int p,int v) ;
+	static void ClearAuto(int chain,int slot,int p) ;
+	static bool GetAuto(int chain,int slot,int p,int &v) ;
+	static int Value(int chain,int slot,int p) ;             // lo que suena
 } ;
 
 #endif
