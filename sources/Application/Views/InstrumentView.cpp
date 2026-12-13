@@ -3536,6 +3536,23 @@ void InstrumentView::drawWaveformBody() {
 
 	// barras de la onda
 	int mid=Y+20+(H-20)/2 ;
+	if (audioMode_) {
+		// trk2als: el loop de audio: la onda fina, como en su vista de detalle
+		for (int px=0;px<W;px+=2) {
+			int from=int((long long)size*px/W), to=int((long long)size*(px+2)/W) ;
+			if (to<=from) to=from+1 ;
+			int step=(to-from)/64+1, peak=0 ;
+			for (int i=from;i<to && i<size;i+=step) {
+				int v=data[i*channels] ;
+				if (v<0) v=-v ;
+				if (v>peak) peak=v ;
+			}
+			int h=int((long long)peak*(H-30)/32768) ;
+			if (h<2) h=2 ;
+			bool inLoop=(X+px>=sound0 && X+px<s1) ;
+			FillRect(X+px,mid-h/2,1,h,inLoop?hi:dim) ;
+		}
+	} else
 	for (int b=0;b<WF_BARS;b++) {
 		int c=X+b*8+4 ;
 		bool inLoop=(c>=sound0 && c<s1) ;

@@ -1,3 +1,4 @@
+#include "Application/Mixer/InsertFx.h"
 #include "MixerView.h"
 #include "System/Console/Trace.h"
 #include "Application/Mixer/SendBus.h"
@@ -902,6 +903,10 @@ void MixerView::drawStrips() {
             FillRect(x, cy, w, 70, exists ? panel : Mix(bg, fg, 4), 6);
             if (exists) {
                 int v = mixer->GetSend(r == 0 ? Mixer::SEND_ECO : Mixer::SEND_REV, i);
+                // trk2als: con una curva sonando: el valor que va y su puntito
+                int av = 0;
+                bool autoOn = InsertFx::GetSendAuto(i, r, av);
+                if (autoOn) { v = av; FillRect(x + w - 16, cy + 8, 8, 8, ColorOf(CD_HILITE1), 4); }
                 char t[8];
                 if (v > 0) snprintf(t, sizeof(t), "%d", v); else strcpy(t, "--");
                 DrawText(x + (w - 24 * int(strlen(t))) / 2, cy + 10, t, v > 0 ? fg : Mix(bg, fg, 18), 2);

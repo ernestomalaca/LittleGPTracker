@@ -2764,7 +2764,7 @@ void ClipView::drawCurves() {
         int cx = GRID_X + (cursorStep_ - p0) * STEP_W;
         FillRect(cx, GRID_Y, 1, gh, Mix(bg, fg, 35));
     }
-    if (audio()) drawAudioWave(page, GRID_X, GRID_Y, gw, gh, Mix(bg, hi2, 30));   // trk2als: la onda de fondo
+    if (audio()) drawAudioWave(page, GRID_X, GRID_Y, gw, gh, Mix(bg, ColorOf(CD_HILITE1), 30));   // trk2als: la onda de fondo
     else {
         std::vector<Note> notes;
         readNotes(notes);
@@ -3386,7 +3386,7 @@ void ClipView::drawAudio() {
 
     const int gw = 16 * STEP_W, gh = ROWS * ROW_H;
     // la barra del loop (como en Live): si este compás está adentro
-    GUIColor lc = locked ? play : hi2;
+    GUIColor lc = locked ? play : ColorOf(CD_HILITE1);
     FillRect(GRID_X, GRID_Y, gw, 6, inLoop ? lc : Mix(bg, fg, 12));
     if (inLoop && page == ls) for (int r = 0; r < 6; r++) FillRect(GRID_X, GRID_Y + r, 10 - (r < 3 ? r : 5 - r) * 3, 1, fg);
     if (inLoop && page == le) for (int r = 0; r < 6; r++) { int w2 = 10 - (r < 3 ? r : 5 - r) * 3; FillRect(GRID_X + gw - w2, GRID_Y + r, w2, 1, fg); }
@@ -3401,7 +3401,8 @@ void ClipView::drawAudio() {
             DrawText(GRID_X + st * STEP_W + 4, wy - 16, t, dim, 0);
         }
     }
-    drawAudioWave(page, GRID_X, wy, gw, wh, inLoop ? hi2 : Mix(bg, hi2, 35));
+    GUIColor wc = ColorOf(CD_HILITE1);   // (la onda: siempre su color, no el de la pista)
+    drawAudioWave(page, GRID_X, wy, gw, wh, inLoop ? wc : Mix(bg, fg, 27));
     {   // el cursor: una raya fina
         int cx = GRID_X + (cursorStep_ - p0) * STEP_W;
         FillRect(cx, wy - 18, 1, wh + 18, Mix(bg, fg, 45));
@@ -3422,7 +3423,7 @@ void ClipView::drawAudio() {
             int pg = first + k;
             bool il = pg >= ls && pg <= le;
             if (il) FillRect(GRID_X + k * pw, VEL_Y, pw, VEL_H, Mix(bg, lc, 22));
-            drawAudioWave(pg, GRID_X + k * pw + 1, VEL_Y + 3, pw - 2, VEL_H - 6, pg == page ? hi2 : (il ? dim : Mix(bg, fg, 25)));
+            drawAudioWave(pg, GRID_X + k * pw + 1, VEL_Y + 3, pw - 2, VEL_H - 6, pg == page ? wc : (il ? dim : Mix(bg, fg, 25)));
             if (pg == page) FrameRect(GRID_X + k * pw, VEL_Y, pw, VEL_H, fg, 2, 2);
         }
     }
