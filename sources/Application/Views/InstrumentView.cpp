@@ -3236,7 +3236,8 @@ void InstrumentView::drawFxBody(int X,int Y,int W,int H) {
 	}
 	drawFxCard(0,X-4,Y,w,H) ;
 	drawFxCard(1,X-4+w+12,Y,w,H) ;
-	if (fxMode_) isDirty_=true ;   // (se mueve con lo que suena)
+	// (se mueve con lo que suena: unas 12 veces por segundo bastan; a todo lo
+	// que daba, la pantalla se llevaba un cuarto de núcleo y calentaba)
 }
 
 void InstrumentView::drawFxCurve(int t,const short *p,int X,int Y,int W,int H) {
@@ -3611,15 +3612,23 @@ void InstrumentView::drawWaveformBody() {
 	int mid=Y+20+(H-20)/2 ;
 	if (audioMode_) {
 		// trk2als: el loop de audio: la onda fina, como en su vista de detalle
-		for (int px=0;px<W;px+=2) {
-			int from=int((long long)size*px/W), to=int((long long)size*(px+2)/W) ;
-			if (to<=from) to=from+1 ;
-			int step=(to-from)/64+1, peak=0 ;
-			for (int i=from;i<to && i<size;i+=step) {
-				int v=data[i*channels] ;
-				if (v<0) v=-v ;
-				if (v>peak) peak=v ;
+		static short fine[512] ; static int fineIdx=-1, fineSize=-1 ;   // (los picos se calculan una vez por archivo)
+		if (fineIdx!=index || fineSize!=size) {
+			fineIdx=index ; fineSize=size ;
+			for (int px=0;px<W && px/2<512;px+=2) {
+				int from=int((long long)size*px/W), to=int((long long)size*(px+2)/W) ;
+				if (to<=from) to=from+1 ;
+				int step=(to-from)/64+1, peak=0 ;
+				for (int i=from;i<to && i<size;i+=step) {
+					int v=data[i*channels] ;
+					if (v<0) v=-v ;
+					if (v>peak) peak=v ;
+				}
+				fine[px/2]=(short)(peak>32767?32767:peak) ;
 			}
+		}
+		for (int px=0;px<W && px/2<512;px+=2) {
+			int peak=fine[px/2] ;
 			int h=int((long long)peak*(H-30)/32768) ;
 			if (h<2) h=2 ;
 			bool inLoop=(X+px>=sound0 && X+px<s1) ;
@@ -4067,6 +4076,11 @@ bool InstrumentView::Tick() {
 
 void InstrumentView::AnimationUpdate() {
 	fxSync() ;   // trk2als: FX: lo de las cajas al audio
+	if (fxMode_) {   // las tarjetas de FX se repintan unas 12 veces por segundo
+		static unsigned long fxDrawAt=0 ;
+		unsigned long nowFx=System::GetInstance()->GetClock() ;
+		if (nowFx-fxDrawAt>=80) { fxDrawAt=nowFx ; isDirty_=true ; }
+	}
 	// la nota de la escucha de la envolvente: se suelta al segundo
 	if (envOffAt_ && System::GetInstance()->GetClock()>=envOffAt_) envNoteOff() ;
 	// trk2als: Select + ↑ ↓: el sonido elegido se lanza cuando ya no se busca
