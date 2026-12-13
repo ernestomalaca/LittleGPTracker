@@ -36,6 +36,7 @@ public:
 	int GetMax() { return max_ ; }
 	int GetStep() { return xOffset_ ; }
 	int GetBigStep() { return yOffset_ ; }
+	void SetSteps(int x,int y) { xOffset_=x ; yOffset_=y ; }   // trk2als: aceleración (FX)
 	int GetDisplayOffset() { return displayOffset_ ; }
 	virtual bool IsLog() { return false ; }   // la frecuencia del filtro   // trk2als: cuántas letras se dibujaron (el puntito va después)
 protected:

@@ -551,7 +551,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ;
+	undoSeq_=0 ; fxRep_=0 ; fxRepMask_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ;
 	fxMode_=false ; fxInstrPage_=0 ; fxMeter_[0]=fxMeter_[1]=0 ;
 	for (int s=0;s<2;s++) {
 		fxTypeVar_[s]=new Variable("fx tipo",FX_TYPE_ID(s),0,0) ;
@@ -1953,7 +1953,27 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
 		}
 	}
 	int sliceByBefore=(current_ && current_->GetType()==IT_SAMPLE)?current_->FindVariable(SIP_S_SLICEBY)->GetInt():-1 ;
+	// trk2als: FX: la flecha sostenida (con A) empieza fina y acelera
+	UIIntVarField *fxAcc=0 ;
+	int fxX=0, fxY=0 ;
+	{
+		int fs, fp ;
+		if (!pressed) { fxRep_=0 ; fxRepMask_=0 ; }
+		else if (fxMode_ && editedID && InsertFx::IsParamId(editedID,fs,fp) &&
+		         (mask&EPBM_A) && (mask&(EPBM_LEFT|EPBM_RIGHT|EPBM_UP|EPBM_DOWN))) {
+			if (mask==fxRepMask_) fxRep_++ ;
+			else { fxRepMask_=mask ; fxRep_=0 ; }
+			bool lr=(mask&(EPBM_LEFT|EPBM_RIGHT))!=0 ;
+			int mult=lr ? (fxRep_<3?1:fxRep_<8?3:8) : (fxRep_<4?1:fxRep_<10?2:4) ;
+			if (mult>1) {
+				fxAcc=(UIIntVarField *)GetFocus() ;
+				fxX=fxAcc->GetStep() ; fxY=fxAcc->GetBigStep() ;
+				fxAcc->SetSteps(fxX*mult,fxY*mult) ;
+			}
+		}
+	}
 	FieldView::ProcessButtonMask(mask) ;
+	if (fxAcc) fxAcc->SetSteps(fxX,fxY) ;
 	if (audioMode_ && (editedID==SIP_FROMBAR || editedID==SIP_LOOPBARS) &&
 	    current_->FindVariable(editedID)->GetInt()!=editedBefore) {
 		Variable *len=current_->FindVariable(SIP_CLIPBARS) ;

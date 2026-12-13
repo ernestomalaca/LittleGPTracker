@@ -440,6 +440,7 @@ private:
 	struct ParamSnap { I_Instrument *instr ; std::vector<std::string> vals ; int track ; int send[2] ; int seq ; } ;
 	std::vector<ParamSnap> paramUndo_, paramRedo_ ;
 	int undoSeq_ ;
+	int fxRep_ ; unsigned short fxRepMask_ ;   // FX: la flecha sostenida acelera
 	// trk2als: Select + ↑ ↓ en la primera pantalla: sonidos parecidos (mismo
 	// tipo; primero su etiqueta). Una racha de saltos es un paso de deshacer
 	struct SoundSnap { I_Instrument *instr ; InstrumentPresets::Snapshot s ; std::string name ; int seq ; } ;
