@@ -97,3 +97,7 @@ Que una rola hecha en Chancho suene igual en Live.
   lea: hoy solo busca aparatos MIDI por cable (USB), y uno por Bluetooth
   le llega al sistema por otra puerta. Se averigua cuando haya acceso al
   sistema por SSH (el mismo que hace falta para la imagen del 1.2).
+  Atajo por probar antes: el adaptador CME (recibe Bluetooth y se
+  conecta por USB). La consola lo vería como un aparato MIDI por cable,
+  que Chancho ya lee, sin cambiar nada. Aparatos: Akai de 8 pads y, si
+  lo compra, el Yamaha SHS-300.
