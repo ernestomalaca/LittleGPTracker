@@ -69,4 +69,6 @@ si arregla algo de la lista.
 
 ### Ideas en espera
 
-(vacío)
+- **Chancho como app para Mac y PC** (14 dic). Mac primero (se puede
+  probar en casa); Windows necesita a alguien que lo pruebe. Sin decidir
+  si va pegado al 1.0 o en el 1.1.
