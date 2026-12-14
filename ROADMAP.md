@@ -35,8 +35,9 @@ de 2027.
    etiquetan y se empacan. Todo lo que se reparta es propio: los loops de
    librerías compradas no pueden ir en un release.
    Al terminar las pruebas se quitan de la consola los sonidos de la
-   librería personal y se arma todo de cero. Los sf2 se revisan uno por
-   uno: solo se quedan los que su licencia deja repartir.
+   librería personal y se arma todo de cero. Sin sf2 de fábrica:
+   Chancho los sabe leer y el manual explica dónde ponerlos, pero cada
+   quien consigue los suyos (como los emuladores, que no reparten roms).
 7. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Con un manual
    básico. Incluye la prueba de tocar en vivo: 5 pistas de audio por
    escenas, la guitarra directa por la interfaz (monitoreo en Entrada) y
