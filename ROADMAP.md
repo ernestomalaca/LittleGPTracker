@@ -92,4 +92,8 @@ Que una rola hecha en Chancho suene igual en Live.
 
 ## Ideas en espera
 
-(vacío)
+- **Controlador MIDI por Bluetooth** (14 dic). Dos cosas por averiguar:
+  si el Bluetooth de la consola (dArkOS) acepta MIDI, y que Chancho lo
+  lea: hoy solo busca aparatos MIDI por cable (USB), y uno por Bluetooth
+  le llega al sistema por otra puerta. Se averigua cuando haya acceso al
+  sistema por SSH (el mismo que hace falta para la imagen del 1.2).
