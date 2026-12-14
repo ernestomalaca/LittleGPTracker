@@ -27,7 +27,12 @@ de 2027.
    desconectar sin sustos).
 5. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
    demás) y el código que ya no se usa (pre-render del complex viejo).
-6. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Con un manual
+6. **Chancho core: lo que trae de fábrica.** Una base de samples y
+   presets, 100 % cumbiera. Los sonidos los hace Ernesto; aquí se
+   ordenan, se etiquetan y se empacan. Todo lo que se reparta tiene que
+   ser propio o con permiso: los loops de librerías compradas no pueden
+   ir en un release.
+7. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Con un manual
    básico. Incluye la prueba de tocar en vivo: 5 pistas de audio por
    escenas, la guitarra directa por la interfaz (monitoreo en Entrada) y
    un teclado MIDI en la sexta pista, todo a la vez.
