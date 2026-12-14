@@ -34,10 +34,11 @@ Meta: finales de enero / principios de febrero de 2027.
    probar interfaz de audio + teclado MIDI a la vez por un hub, y la
    entrada en monitoreo (guitarra con pedalera).
 
-9. **Arranque directo.** La consola prende y entra a Chancho, con una
-   salida a EmulationStation. Primero en la consola propia; después, una
-   imagen para grabar en una tarjeta y que cualquiera con la misma
-   consola la use (va junto con la página).
+9. **Imagen propia: prende y es Chancho.** Sin EmulationStation: un
+   Linux pelón con SSH, MIDI y audio (ALSA), y Chancho al arrancar. Se
+   arma en una tarjeta aparte partiendo del sistema que ya trae los
+   controladores de la consola (dArkOS), quitándole todo lo demás. Al
+   final, la imagen para que cualquiera con la misma consola la grabe.
 10. **Página del producto y manual.** Qué es Chancho, cómo se instala y
     cómo se usa, pantalla por pantalla. Se escribe durante las dos semanas
     de pruebas, cuando las pantallas ya no cambian (antes sería escribirlo
