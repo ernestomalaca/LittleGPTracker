@@ -34,6 +34,11 @@ Meta: finales de enero / principios de febrero de 2027.
    probar interfaz de audio + teclado MIDI a la vez por un hub, y la
    entrada en monitoreo (guitarra con pedalera).
 
+9. **Página del producto y manual.** Qué es Chancho, cómo se instala y
+   cómo se usa, pantalla por pantalla. Se escribe durante las dos semanas
+   de pruebas, cuando las pantallas ya no cambian (antes sería escribirlo
+   dos veces).
+
 ## Congelado (sigue como está, sin trabajo ni pruebas)
 
 - Superficies: Maschine Mikro MK3, MIDI Captain, Launchpad MK2.
