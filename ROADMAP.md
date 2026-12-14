@@ -1,0 +1,55 @@
+# Chancho 6 — ruta al 1.0
+
+Fijada el 14 de diciembre de 2026.
+
+**La idea del 1.0:** Chancho robusto en la consola (RG353V). Tocar con la
+cruceta y ABXY, grabar con la interfaz, conectar un teclado MIDI, hacer
+rolas y llevarlas a Live. Nada nuevo fuera de esta lista hasta que salga.
+
+Meta: finales de enero / principios de febrero de 2027.
+
+## Dentro del 1.0 (en este orden)
+
+1. **Audio sin cuetazos.** Latencia siempre en BAJA; no se arregla
+   añadiendo latencia. Confirmar en la consola que ya no llegan bloques
+   tarde al arrancar varios loops en complex.
+2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
+   master, abrir y editar la curva de un envío. Los envíos se quedan como
+   están.
+3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
+   disparado por los golpes del kit.
+4. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
+   desconectar sin sustos).
+5. **Export a Ableton al día.** Ya existe; falta que entienda lo nuevo:
+   audio grabado, efectos por pista, Sampler, curvas.
+6. **als2chancho para playback.** Un set de Live en vista de sesión, con
+   las pistas en audio (bounce), pasa a un proyecto de Chancho: 5 pistas
+   de audio por escenas + 1 pista con Chancho Sinte para tocar con un
+   controlador MIDI. Los instrumentos de Live no se traducen.
+7. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
+   demás) y el código que ya no se usa (pre-render del complex viejo).
+8. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Incluye
+   probar interfaz de audio + teclado MIDI a la vez por un hub, y la
+   entrada en monitoreo (guitarra con pedalera).
+
+## Congelado (sigue como está, sin trabajo ni pruebas)
+
+- Superficies: Maschine Mikro MK3, MIDI Captain, Launchpad MK2.
+- Modo tonos del warp (se queda en la casilla, sin pulir).
+
+## Para el 1.1 o después
+
+- Una sola superficie de control que ande igual en Chancho y en Live
+  (Mikro, MIDI Captain, controlador genérico).
+- El plugin (Chancho Sinte) con las pantallas de la consola.
+- Pulir tonos, pensado para el Sampler.
+- Hardware propio, vista de arreglo, el primo de Nanoloop.
+
+## Regla
+
+Una idea nueva se anota aquí abajo y espera al 1.1. Solo entra al 1.0
+si arregla algo de la lista.
+
+### Ideas en espera
+
+(vacío)
