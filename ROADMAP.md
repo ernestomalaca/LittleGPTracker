@@ -29,8 +29,9 @@ de 2027.
    demás) y el código que ya no se usa (pre-render del complex viejo).
 6. **Chancho core: lo que trae de fábrica.** Una base de samples y
    presets, 100 % cumbiera, hecha por Ernesto: los golpes con la
-   DrumBrute Impact, los presets con el MiniLab y Chancho Sinte. Y de 1 a
-   5 rolas de muestra, cada una con kits distintos. Aquí se ordenan, se
+   DrumBrute Impact, los presets con el MiniLab y Chancho Sinte, los
+   samples del Sampler con el MiniFreak, y voces propias diciendo cosas
+   cumbieras. Y de 1 a 5 rolas de muestra, cada una con kits distintos. Aquí se ordenan, se
    etiquetan y se empacan. Todo lo que se reparta es propio: los loops de
    librerías compradas no pueden ir en un release.
 7. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Con un manual
