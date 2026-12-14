@@ -20,8 +20,10 @@ Meta: finales de enero / principios de febrero de 2027.
    disparado por los golpes del kit.
 4. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
-5. **Export a Ableton al día.** Ya existe; falta que entienda lo nuevo:
-   audio grabado, efectos por pista, Sampler, curvas.
+5. **Export a Ableton al día (experimental).** Ya existe; falta que
+   entienda lo nuevo: audio grabado, efectos por pista, Sampler, curvas.
+   Sale con etiqueta de experimental: pasa la rola completa, sin prometer
+   todavía que suene idéntica.
 6. **als2chancho para playback.** Un set de Live en vista de sesión, con
    las pistas en audio (bounce), pasa a un proyecto de Chancho: 5 pistas
    de audio por escenas + 1 pista con Chancho Sinte para tocar con un
@@ -37,11 +39,21 @@ Meta: finales de enero / principios de febrero de 2027.
 - Superficies: Maschine Mikro MK3, MIDI Captain, Launchpad MK2.
 - Modo tonos del warp (se queda en la casilla, sin pulir).
 
+## Pegado al 1.0 (lo primero al salir, o antes si da tiempo)
+
+Para que una rola hecha en Chancho suene igual en Live:
+
+- **Chancho Sinte** (el plugin, ya existe) recompilado con el código del
+  1.0.
+- **Los efectos de Chancho como plugin** (EQ, filtro, DUCK, satura...):
+  mismo código que la consola.
+- El export los usa: cada pista llega a Live con su sinte y sus efectos.
+
 ## Para el 1.1 o después
 
 - Una sola superficie de control que ande igual en Chancho y en Live
   (Mikro, MIDI Captain, controlador genérico).
-- El plugin (Chancho Sinte) con las pantallas de la consola.
+- El plugin con las pantallas de la consola (hoy tiene las suyas).
 - Pulir tonos, pensado para el Sampler.
 - Hardware propio, vista de arreglo, el primo de Nanoloop.
 
