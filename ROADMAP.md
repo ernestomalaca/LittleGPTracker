@@ -34,10 +34,14 @@ Meta: finales de enero / principios de febrero de 2027.
    probar interfaz de audio + teclado MIDI a la vez por un hub, y la
    entrada en monitoreo (guitarra con pedalera).
 
-9. **Página del producto y manual.** Qué es Chancho, cómo se instala y
-   cómo se usa, pantalla por pantalla. Se escribe durante las dos semanas
-   de pruebas, cuando las pantallas ya no cambian (antes sería escribirlo
-   dos veces).
+9. **Arranque directo.** La consola prende y entra a Chancho, con una
+   salida a EmulationStation. Primero en la consola propia; después, una
+   imagen para grabar en una tarjeta y que cualquiera con la misma
+   consola la use (va junto con la página).
+10. **Página del producto y manual.** Qué es Chancho, cómo se instala y
+    cómo se usa, pantalla por pantalla. Se escribe durante las dos semanas
+    de pruebas, cuando las pantallas ya no cambian (antes sería escribirlo
+    dos veces).
 
 ## Congelado (sigue como está, sin trabajo ni pruebas)
 
@@ -60,15 +64,14 @@ Para que una rola hecha en Chancho suene igual en Live:
   (Mikro, MIDI Captain, controlador genérico).
 - El plugin con las pantallas de la consola (hoy tiene las suyas).
 - Pulir tonos, pensado para el Sampler.
+- Chancho como app para Mac (primero) y PC (cuando haya quien lo pruebe).
 - Hardware propio, vista de arreglo, el primo de Nanoloop.
 
 ## Regla
 
-Una idea nueva se anota aquí abajo y espera al 1.1. Solo entra al 1.0
+Primero todo robusto en la consola; después lo que siga. Una idea nueva se anota aquí abajo y espera al 1.1. Solo entra al 1.0
 si arregla algo de la lista.
 
 ### Ideas en espera
 
-- **Chancho como app para Mac y PC** (14 dic). Mac primero (se puede
-  probar en casa); Windows necesita a alguien que lo pruebe. Sin decidir
-  si va pegado al 1.0 o en el 1.1.
+(vacío)
