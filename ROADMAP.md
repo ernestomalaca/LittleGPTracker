@@ -39,6 +39,10 @@ Meta: finales de enero / principios de febrero de 2027.
    arma en una tarjeta aparte partiendo del sistema que ya trae los
    controladores de la consola (dArkOS), quitándole todo lo demás. Al
    final, la imagen para que cualquiera con la misma consola la grabe.
+   No es un "Chancho OS": el sistema sigue siendo dArkOS, con todos los
+   créditos a su autor (christianhaitian) en la página y el manual. Solo
+   se cambia la pantalla de arranque para que no salga su logo en grande
+   al prender. Antes de repartir la imagen, avisarle al autor.
 10. **Página del producto y manual.** Qué es Chancho, cómo se instala y
     cómo se usa, pantalla por pantalla. Se escribe durante las dos semanas
     de pruebas, cuando las pantallas ya no cambian (antes sería escribirlo
