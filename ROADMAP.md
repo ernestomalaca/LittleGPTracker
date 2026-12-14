@@ -34,6 +34,9 @@ de 2027.
    cumbieras. Y de 1 a 5 rolas de muestra, cada una con kits distintos. Aquí se ordenan, se
    etiquetan y se empacan. Todo lo que se reparta es propio: los loops de
    librerías compradas no pueden ir en un release.
+   Al terminar las pruebas se quitan de la consola los sonidos de la
+   librería personal y se arma todo de cero. Los sf2 se revisan uno por
+   uno: solo se quedan los que su licencia deja repartir.
 7. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Con un manual
    básico. Incluye la prueba de tocar en vivo: 5 pistas de audio por
    escenas, la guitarra directa por la interfaz (monitoreo en Entrada) y
