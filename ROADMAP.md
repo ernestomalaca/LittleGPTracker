@@ -36,6 +36,10 @@ de 2027.
    controlador fijado lo recibe siempre, y ese controlador deja de seguir
    al cursor (tampoco se va a la pista que graba). Se guarda con el
    proyecto. Probado en el simulador; falta probarlo en la consola.
+   Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el
+   mismo puerto antes de que Chancho notara la caída, y se quedaba sin
+   recibir. Ahora la suscripción se vuelve a pedir cada segundo. Visto en
+   el registro de la consola: se recuperó sola 2 veces en una sesión.
 5. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
    demás) y el código que ya no se usa (pre-render del complex viejo).
 6. **Chancho core: lo que trae de fábrica.** Una base de samples y
