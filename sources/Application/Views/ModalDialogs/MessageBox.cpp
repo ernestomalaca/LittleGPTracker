@@ -26,6 +26,8 @@ MessageBox::MessageBox(View &view,const char *message,int btnFlags):
 	NAssert(buttonCount_!=0) ;
 	pickVal_=pickLo_=pickHi_=0 ;
 	pickText_=0 ;
+	pick2Val_=pick2Lo_=pick2Hi_=pickRow_=0 ;
+	pick2Text_=0 ;
 	for (int i=0;i<MBL_LAST;i++) label_[i]=buttonText[i] ;
 } ;
 
@@ -39,6 +41,16 @@ MessageBox &MessageBox::Picker(int value,int lo,int hi,std::string (*text)(int))
 	pickVal_=value<lo?lo:(value>hi?hi:value) ;
 	if (pickText_) message_=pickText_(pickVal_) ;
 	selected_=0 ;   // (A: Ok)
+	return *this ;
+}
+
+MessageBox &MessageBox::Picker2(const char *label1,const char *label2,int value,int lo,int hi,std::string (*text)(int)) {
+	pickLabel_[0]=label1 ; pickLabel_[1]=label2 ;
+	pick2Lo_=lo ; pick2Hi_=hi ; pick2Text_=text ;
+	pick2Val_=value<lo?lo:(value>hi?hi:value) ;
+	pickRow_=0 ;
+	if (pickText_ && pick2Text_)   // (sin formas: los dos renglones como texto)
+		message_=pickLabel_[0]+": "+pickText_(pickVal_)+"\n"+pickLabel_[1]+": "+pick2Text_(pick2Val_) ;
 	return *this ;
 }
 
@@ -100,6 +112,23 @@ void MessageBox::ProcessButtonMask(unsigned short mask,bool pressed) {
 	if (pickText_) {   // trk2als: ← → cambian el valor; A Ok, B volver
 		if (mask&EPBM_A) { EndModal(button_[0]) ; return ; }
 		if (mask&EPBM_B) { EndModal(button_[buttonCount_-1]) ; return ; }
+		if (pick2Text_) {   // dos renglones: arriba / abajo el renglón, ← → su valor
+			if (mask&(EPBM_UP|EPBM_DOWN)) { pickRow_=(mask&EPBM_DOWN)?1:0 ; isDirty_=true ; return ; }
+			int d2=(mask&EPBM_RIGHT)?1:(mask&EPBM_LEFT)?-1:0 ;
+			if (!d2) return ;
+			if (pickRow_==0) {
+				pickVal_+=d2 ;
+				if (pickVal_<pickLo_) pickVal_=pickLo_ ;
+				if (pickVal_>pickHi_) pickVal_=pickHi_ ;
+			} else {
+				pick2Val_+=d2 ;
+				if (pick2Val_<pick2Lo_) pick2Val_=pick2Lo_ ;
+				if (pick2Val_>pick2Hi_) pick2Val_=pick2Hi_ ;
+			}
+			message_=pickLabel_[0]+": "+pickText_(pickVal_)+"\n"+pickLabel_[1]+": "+pick2Text_(pick2Val_) ;
+			isDirty_=true ;
+			return ;
+		}
 		int d=(mask&(EPBM_RIGHT|EPBM_UP))?1:(mask&(EPBM_LEFT|EPBM_DOWN))?-1:0 ;
 		if (d) {
 			pickVal_+=d ;
@@ -134,6 +163,7 @@ void MessageBox::ProcessButtonMask(unsigned short mask,bool pressed) {
 // título en el color de acento, el texto en claro y los botones como
 // pastillas (la elegida, rellena)
 void MessageBox::drawShapes() {
+	if (pickText_ && pick2Text_) { drawTwoPickers() ; return ; }
 	std::vector<std::string> lines ;
 	{
 		std::string rest=message_ ;
@@ -189,6 +219,65 @@ void MessageBox::drawShapes() {
 		ty+=LINE ;
 	}
 	// todo centrado: título, texto y botones
+	int bx=x+(w-btnW)/2, by=y+h-PAD-BH ;
+	for (int i=0;i<buttonCount_;i++) {
+		const std::string &t=label_[button_[i]] ;
+		int tx=bx+(bw[i]-TextLen(t)*16)/2, tyb=by+(BH-16)/2 ;
+		if (i==selected_) {
+			FillRect(bx,by,bw[i],BH,acc,6) ;
+			DrawText(tx,tyb,t.c_str(),bg,1) ;
+		} else {
+			FrameRect(bx,by,bw[i],BH,dim,6,2) ;
+			DrawText(tx,tyb,t.c_str(),fg,1) ;
+		}
+		bx+=bw[i]+GAP ;
+	}
+}
+
+
+// trk2als: dos valores, uno sobre otro (enviar MIDI / recibir MIDI de): el
+// nombre de cada uno y debajo su valor; el renglón prendido lleva el nombre
+// en el color de acento, su valor en una franja y las flechas < >
+void MessageBox::drawTwoPickers() {
+	const int PAD=24, LINE=24, BH=36, GAP=16, ROWH=28 ;
+	std::string val[2] ;
+	val[0]=pickText_(pickVal_) ;
+	val[1]=pick2Text_(pick2Val_) ;
+	int textW=TextLen(title_)*16 ;
+	for (int r=0;r<2;r++) {
+		if (TextLen(pickLabel_[r])*16>textW) textW=TextLen(pickLabel_[r])*16 ;
+		if ((TextLen(val[r])+6)*16>textW) textW=(TextLen(val[r])+6)*16 ;
+	}
+	int bw[4], btnW=0 ;
+	for (int i=0;i<buttonCount_;i++) {
+		bw[i]=(TextLen(label_[button_[i]])+2)*16 ;
+		if (bw[i]<96) bw[i]=96 ;
+		btnW+=bw[i]+(i?GAP:0) ;
+	}
+	int w=(textW>btnW?textW:btnW)+2*PAD ;
+	if (w<352) w=352 ;
+	if (w>624) w=624 ;
+	int h=PAD+LINE+2*(12+LINE+ROWH)+20+BH+PAD ;
+	int x=(640-w)/2, y=(480-h)/2 ;
+	DrawPanel(x,y,w,h) ;
+	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
+	GUIColor acc=ColorOf(CD_HILITE2), dim=Mix(bg,fg,40) ;
+	int ty=y+PAD ;
+	DrawText(x+(w-TextLen(title_)*16)/2,ty,title_.c_str(),fg,1) ;
+	ty+=LINE ;
+	for (int r=0;r<2;r++) {
+		bool on=(r==pickRow_) ;
+		ty+=12 ;
+		DrawText(x+(w-TextLen(pickLabel_[r])*16)/2,ty,pickLabel_[r].c_str(),on?acc:dim,1) ;
+		ty+=LINE ;
+		if (on) {
+			FillRect(x+14,ty,w-28,ROWH,Mix(bg,acc,22),4) ;
+			DrawText(x+24,ty+6,"<",fg,1) ;
+			DrawText(x+w-24-16,ty+6,">",fg,1) ;
+		}
+		DrawText(x+(w-TextLen(val[r])*16)/2,ty+6,val[r].c_str(),on?fg:dim,1) ;
+		ty+=ROWH ;
+	}
 	int bx=x+(w-btnW)/2, by=y+h-PAD-BH ;
 	for (int i=0;i<buttonCount_;i++) {
 		const std::string &t=label_[button_[i]] ;

@@ -31,6 +31,11 @@ de 2027.
    "Probar Bluetooth" (el menú de dArkOS no sirve: intenta emparejar y el
    Akai LPD8 Wireless no lo acepta). Probado por Ernesto en la consola
    con el Akai LPD8 Wireless (14 dic): funciona y no nota latencia.
+   Recibir MIDI de (14 dic): Select + A en la cabecera de la pista tiene
+   dos renglones, enviar MIDI y recibir MIDI de. Una pista con un
+   controlador fijado lo recibe siempre, y ese controlador deja de seguir
+   al cursor (tampoco se va a la pista que graba). Se guarda con el
+   proyecto. Probado en el simulador; falta probarlo en la consola.
 5. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
    demás) y el código que ya no se usa (pre-render del complex viejo).
 6. **Chancho core: lo que trae de fábrica.** Una base de samples y

@@ -36,6 +36,7 @@ enum TrackType { TT_TRACKER = 0, TT_AUDIO = 1, TT_MIDI = 2, TT_OFF = 3 }; // OFF
 #define VAR_TRACKNAME(ch) MAKE_FOURCC('T', 'N', 'M', '0' + (ch))
 #define VAR_TRACKINSTR(ch) MAKE_FOURCC('T', 'I', 'N', '0' + (ch))
 #define VAR_TRACKCOLOR(ch) MAKE_FOURCC('T', 'C', 'L', '0' + (ch))   // trk2als: el color viaja con la pista
+#define VAR_TRACKMIN(ch) MAKE_FOURCC('T', 'M', 'I', '0' + (ch))     // trk2als: recibir MIDI de: el nombre del controlador fijado a la pista ("" = sin fijar)
 #define VAR_TRACKMIDI(ch) MAKE_FOURCC('T', 'M', 'O', '0' + (ch))    // trk2als: manda sus notas por MIDI: 0 no, 1..16 el canal
 
 #define PROJECT_NUMBER "1"
@@ -97,6 +98,11 @@ public:
   // trk2als: enviar MIDI: el canal (1..16) por el que la pista manda sus notas, o 0
   int GetTrackMidiOut(int channel);
   void SetTrackMidiOut(int channel, int midiChannel);
+  // trk2als: recibir MIDI de: el controlador fijado a la pista ("" = sin
+  // fijar: sigue al cursor, como siempre). Avisa a MidiKeys cuáles se escuchan
+  std::string GetTrackMidiIn(int channel);
+  void SetTrackMidiIn(int channel, const char *device);
+  void SyncMidiIn();
   int AddTrack(TrackType type);      // canal nuevo, o -1 si ya hay 8
   void DeleteTrack(int channel);     // con sus chains, phrases e instrumentos que nadie más usa
   void Trigger();

@@ -16,6 +16,8 @@
 #include "System/io/Status.h"
 #include "Table.h"
 #include "Application/Model/Config.h"
+#include "Application/Player/MidiKeys.h"
+#include <vector>
 #include <stdlib.h>
 
 #include "ProjectDatas.h"
@@ -35,6 +37,7 @@ tempoNudge_(0)
     // trk2als: el mezclador es uno solo: un proyecto nuevo no hereda los
     // volúmenes ni el ruteo del anterior (el que se abre trae los suyos)
     Mixer::GetInstance()->Clear();
+    MidiKeys::SetPinned(std::vector<std::string>());   // trk2als: ni los controladores fijados
     Variable *masterVolume = new Variable("master", VAR_MASTERVOL, 100, 100);
     this->Insert(masterVolume) ;
     // trk2als: metrónomo (un click por tiempo, más agudo en el 1 del compás)
@@ -92,6 +95,8 @@ tempoNudge_(0)
         this->Insert(new Variable(name, VAR_TRACKCOLOR(ch), -1, 0));
         sprintf(name, "trackmidi%d", ch + 1);   // trk2als: enviar MIDI (0 = no)
         this->Insert(new Variable(name, VAR_TRACKMIDI(ch), 0, 0));
+        sprintf(name, "trackmidiin%d", ch + 1);   // trk2als: recibir MIDI de ("" = sin fijar)
+        this->Insert(new Variable(name, VAR_TRACKMIN(ch), ""));
     }
     // proyectos de antes de los tipos guardaban cuántas pistas de audio había
     Variable *audioTracks = new Variable("audiotracks", VAR_AUDIOTRACKS, 0, 8);
@@ -324,6 +329,7 @@ int Project::AddTrack(TrackType type) {
     FindVariable(VAR_TRACKTYPE(ch))->SetInt(type == TT_AUDIO ? TT_AUDIO : TT_MIDI);
     FindVariable(VAR_TRACKNAME(ch))->SetString("");
     FindVariable(VAR_TRACKMIDI(ch))->SetInt(0);
+    FindVariable(VAR_TRACKMIN(ch))->SetString("");
     int owner = -1;
     if (type != TT_AUDIO) {
         // un instrumento de sample que nadie usa: ni otra pista ni un loop
@@ -366,6 +372,30 @@ void Project::SetTrackMidiOut(int channel, int midiChannel) {
     if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return;
     Variable *v = FindVariable(VAR_TRACKMIDI(channel));
     if (v) v->SetInt(midiChannel >= 1 && midiChannel <= 16 ? midiChannel : 0);
+}
+
+std::string Project::GetTrackMidiIn(int channel) {
+    if (!TrackExists(channel) || IsAudioChannel(channel)) return "";
+    Variable *v = FindVariable(VAR_TRACKMIN(channel));
+    return v ? std::string(v->GetString()) : std::string("");
+}
+
+void Project::SetTrackMidiIn(int channel, const char *device) {
+    if (channel < 0 || channel >= SONG_CHANNEL_COUNT) return;
+    Variable *v = FindVariable(VAR_TRACKMIN(channel));
+    if (v) v->SetString(device ? device : "");
+    SyncMidiIn();
+}
+
+// trk2als: los controladores fijados a alguna pista se escuchan aunque no
+// sean el MIDI in
+void Project::SyncMidiIn() {
+    std::vector<std::string> l;
+    for (int c = 0; c < SONG_CHANNEL_COUNT; c++) {
+        std::string n = GetTrackMidiIn(c);
+        if (!n.empty()) l.push_back(n);
+    }
+    MidiKeys::SetPinned(l);
 }
 
 int Project::GetTrackColor(int channel) {
@@ -425,6 +455,8 @@ void Project::DeleteTrack(int channel) {
         FindVariable(VAR_TRACKINSTR(c))->SetInt(FindVariable(VAR_TRACKINSTR(c + 1))->GetInt());
         FindVariable(VAR_TRACKCOLOR(c))->SetInt(GetTrackColor(c + 1));   // su color va con ella
         FindVariable(VAR_TRACKMIDI(c))->SetInt(FindVariable(VAR_TRACKMIDI(c + 1))->GetInt());   // y su MIDI
+        std::string mi = FindVariable(VAR_TRACKMIN(c + 1))->GetString();
+        FindVariable(VAR_TRACKMIN(c))->SetString(mi.c_str());
     }
     // trk2als: y lo de su canal en el mezclador (volumen, bus, filtros)
     Mixer *mx = Mixer::GetInstance();
@@ -443,6 +475,8 @@ void Project::DeleteTrack(int channel) {
     FindVariable(VAR_TRACKINSTR(SONG_CHANNEL_COUNT - 1))->SetInt(-1);
     FindVariable(VAR_TRACKCOLOR(SONG_CHANNEL_COUNT - 1))->SetInt(-1);
     FindVariable(VAR_TRACKMIDI(SONG_CHANNEL_COUNT - 1))->SetInt(0);
+    FindVariable(VAR_TRACKMIN(SONG_CHANNEL_COUNT - 1))->SetString("");
+    SyncMidiIn();
 }
 
 bool Project::IsAudioChannel(int channel) {
@@ -653,6 +687,7 @@ void Project::RestoreContent(TiXmlElement *element) {
 		Variable *t=FindVariable(VAR_TRACKTYPE(ch)) ;
 		if (t->GetInt()==TT_TRACKER) t->SetInt(TT_MIDI) ;
 	}
+	SyncMidiIn() ;   // trk2als: los controladores fijados a una pista
 };
 
 

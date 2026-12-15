@@ -30,6 +30,9 @@ public:
 	// Se guarda en config.xml (MIDIIN). Sin nada guardado: el primero que se conecte
 	static std::string Input() ;
 	static void SetInput(const std::string &name) ;   // y lo guarda
+	// trk2als: recibir MIDI de: los controladores fijados a una pista. Se
+	// escuchan además del MIDI in (cada nota trae de cuál vino)
+	static void SetPinned(const std::vector<std::string> &names) ;
 	static void Connected(std::vector<std::string> &names) ;   // los que están ahora
 	// (cada cuadro) se escogió solo el primero que se conectó: true y su nombre
 	static bool TakeAutoPick(std::string &name) ;

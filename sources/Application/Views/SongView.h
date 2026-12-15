@@ -155,7 +155,7 @@ class SongView : public View, public LaunchHost, public SurfaceHost {
     int midiPickCh_;
     void openMidiPick();
 public:
-    void OnMidiSend(bool ok, int value);
+    void OnMidiSend(bool ok, int value, int inIdx);
     // trk2als: la superficie de control (Launchpad...: Application/Surfaces):
     // sus luces cada cuadro, sus botones, y la pantalla que cambió
     void LaunchpadTick();

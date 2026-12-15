@@ -93,6 +93,17 @@ void MidiKeys::SetInput(const std::string &name) {
 	Config::GetInstance()->SetPersistent("MIDIIN",name.c_str()) ;
 }
 
+static std::vector<std::string> pinned_ ;
+static bool isPinned(const std::string &n) {   // (con el candado puesto)
+	for (size_t k = 0; k < pinned_.size(); k++) if (pinned_[k] == n) return true ;
+	return false ;
+}
+void MidiKeys::SetPinned(const std::vector<std::string> &names) {
+	pthread_mutex_lock(&qLock) ;
+	pinned_ = names ;
+	pthread_mutex_unlock(&qLock) ;
+}
+
 void MidiKeys::Connected(std::vector<std::string> &names) {
 	names.clear() ;
 	pthread_mutex_lock(&qLock) ;
@@ -140,7 +151,7 @@ static void portClosed(int dev) {
 	if (dev >= 0 && dev < (int)names_.size()) {
 		notice_ = names_[dev] + " desconectado" ;
 		// el que tocaba (MIDI in): se callan las notas que dejó sonando
-		if (!surface_[dev] && names_[dev] == input_) {
+		if (!surface_[dev] && (names_[dev] == input_ || isPinned(names_[dev]))) {
 			MidiKeyEvent e ;
 			e.status = MidiKeys::GONE ; e.d1 = e.d2 = 0 ; e.dev = (unsigned char)dev ;
 			queue_.push_back(e) ;
@@ -299,7 +310,8 @@ void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2, un
 		if (surfQ_.size() < 256) surfQ_.push_back(e) ;
 	} else {
 	// MIDI in: solo el aparato escogido
-	if (dev >= names_.size() || names_[dev] != input_) { pthread_mutex_unlock(&qLock) ; return ; }
+	// (y los fijados a una pista)
+	if (dev >= names_.size() || (names_[dev] != input_ && !isPinned(names_[dev]))) { pthread_mutex_unlock(&qLock) ; return ; }
 	if (queue_.size() < 512) queue_.push_back(e) ;
 	}
 	if (!told_) { told_ = true ; tell = true ; }
@@ -481,6 +493,7 @@ std::string MidiKeys::DevName(int) { return "" ; }
 std::string MidiKeys::Input() { return "" ; }
 void MidiKeys::SetInput(const std::string &) {}
 void MidiKeys::Connected(std::vector<std::string> &n) { n.clear() ; }
+void MidiKeys::SetPinned(const std::vector<std::string> &) {}
 bool MidiKeys::TakeAutoPick(std::string &) { return false ; }
 bool MidiKeys::TakeNotice(std::string &) { return false ; }
 bool MidiKeys::PopSurface(MidiKeyEvent &) { return false ; }

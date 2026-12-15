@@ -42,9 +42,17 @@ public:
 	// A es Ok (el primer botón) y B el último (volver)
 	MessageBox &Picker(int value,int lo,int hi,std::string (*text)(int)) ;
 	int PickedValue() { return pickVal_ ; }
+	// trk2als: un segundo valor debajo del primero, cada uno con su nombre:
+	// arriba / abajo cambia de renglón, ← → el valor del renglón prendido
+	MessageBox &Picker2(const char *label1,const char *label2,int value,int lo,int hi,std::string (*text)(int)) ;
+	int PickedValue2() { return pick2Val_ ; }
 private:
 	int pickVal_, pickLo_, pickHi_ ;
 	std::string (*pickText_)(int) ;
+	int pick2Val_, pick2Lo_, pick2Hi_, pickRow_ ;
+	std::string (*pick2Text_)(int) ;
+	std::string pickLabel_[2] ;
+	void drawTwoPickers() ;
 	void drawShapes() ;
 	std::string title_ ;
 	std::string label_[MBL_LAST] ;

@@ -1,5 +1,6 @@
 #include "Application/Instruments/WarpStretch.h"
 #include "SongView.h"
+#include "Application/Player/MidiKeys.h"
 #include "MixerView.h"
 #include "Application/Utils/ProjectName.h"
 #include <cstring>
@@ -2838,46 +2839,72 @@ void SongView::processRowButtonMask(unsigned int mask) {
 }
 
 static std::string midiSendText(int v) {
-    if (v <= 0) return "<   no manda   >";
+    if (v <= 0) return "no manda";
     char b[32];
-    snprintf(b, sizeof(b), "<   canal %d   >", v);
+    snprintf(b, sizeof(b), "canal %d", v);
     return b;
 }
 
-static void MidiSendCallback(View &v, ModalView &dialog) {
-    ((SongView &)v).OnMidiSend(dialog.GetReturnCode() == MBL_YES, ((MessageBox &)dialog).PickedValue());
+// trk2als: recibir MIDI de: 0 sin fijar, luego los controladores conectados
+// (y el que la pista ya tenía, aunque ahora no esté)
+static std::vector<std::string> midiInList_;
+static std::string midiInText(int v) {
+    if (v <= 0 || v > (int)midiInList_.size()) return "sin fijar";
+    return midiInList_[v - 1];
 }
 
-// trk2als: Select + A en la cabecera: enviar MIDI (pistas de instrumento). La
-// ventanita como la de borrar la pista: ← → el canal (antes del 1, no
-// manda), A ok, B volver
+static void MidiSendCallback(View &v, ModalView &dialog) {
+    MessageBox &mb = (MessageBox &)dialog;
+    ((SongView &)v).OnMidiSend(dialog.GetReturnCode() == MBL_YES, mb.PickedValue(), mb.PickedValue2());
+}
+
+// trk2als: Select + A en la cabecera: el MIDI de la pista (pistas de
+// instrumento). Dos renglones: enviar MIDI (el canal; antes del 1, no manda)
+// y recibir MIDI de (el controlador fijado a la pista). Arriba / abajo el
+// renglón, ← → su valor, A ok, B volver
 void SongView::openMidiPick() {
     int ch = viewData_->songX_;
     Project *project = viewData_->project_;
     if (!project->TrackExists(ch)) return;
     if (project->GetTrackInstrument(ch) < 0) {
-        View::SetNotification("pista de audio: no manda MIDI");
+        View::SetNotification("pista de audio: no usa MIDI");
         return;
     }
     midiPickCh_ = ch;
     int now = project->GetTrackMidiOut(ch);
-    char t[64];
-    snprintf(t, sizeof(t), "Enviar MIDI\n%s", project->GetTrackName(ch));
+    MidiKeys::Connected(midiInList_);
+    std::string cur = project->GetTrackMidiIn(ch);
+    int curIdx = 0;
+    for (size_t k = 0; k < midiInList_.size(); k++) if (midiInList_[k] == cur) curIdx = (int)k + 1;
+    if (!cur.empty() && !curIdx) {   // el suyo no está conectado ahora: se conserva
+        midiInList_.push_back(cur);
+        curIdx = (int)midiInList_.size();
+    }
     MessageBox *mb = new MessageBox(*this, "", MBBF_YES | MBBF_NO);
-    mb->Title(t).Label(MBL_YES, "Ok").Label(MBL_NO, "Volver");
-    mb->Picker(now ? now : 1, 0, 16, midiSendText);
+    mb->Title(project->GetTrackName(ch)).Label(MBL_YES, "Ok").Label(MBL_NO, "Volver");
+    mb->Picker(now, 0, 16, midiSendText);   // (abre en lo que tiene: Ok sin tocar nada no cambia nada)
+    mb->Picker2("Enviar MIDI", "Recibir MIDI de", curIdx, 0, (int)midiInList_.size(), midiInText);
     DoModal(mb, MidiSendCallback);
 }
 
-void SongView::OnMidiSend(bool ok, int value) {
+void SongView::OnMidiSend(bool ok, int value, int inIdx) {
     Project *project = viewData_->project_;
     int ch = midiPickCh_;
     isDirty_ = true;
     if (!ok || !project->TrackExists(ch)) return;
+    int before = project->GetTrackMidiOut(ch);
+    std::string inBefore = project->GetTrackMidiIn(ch);
+    std::string in = (inIdx >= 1 && inIdx <= (int)midiInList_.size()) ? midiInList_[inIdx - 1] : std::string("");
     project->SetTrackMidiOut(ch, value);
-    char m[64];
-    if (value) snprintf(m, sizeof(m), "%s manda MIDI por el canal %d", project->GetTrackName(ch), value);
-    else snprintf(m, sizeof(m), "%s ya no manda MIDI", project->GetTrackName(ch));
+    project->SetTrackMidiIn(ch, in.c_str());
+    char m[96];
+    if (in != inBefore) {   // lo que cambió es lo que se avisa
+        if (!in.empty()) snprintf(m, sizeof(m), "%s recibe siempre a %s", project->GetTrackName(ch), in.c_str());
+        else snprintf(m, sizeof(m), "%s: MIDI sin fijar", project->GetTrackName(ch));
+    } else if (value != before) {
+        if (value) snprintf(m, sizeof(m), "%s manda MIDI por el canal %d", project->GetTrackName(ch), value);
+        else snprintf(m, sizeof(m), "%s ya no manda MIDI", project->GetTrackName(ch));
+    } else return;
     View::SetNotification(m);
 }
 
@@ -3229,7 +3256,7 @@ void SongView::DrawView() {
         else if (sesPasting_)
             drawHelpBar("suelta A:pegar;flechas:acomodar;B:cancelar");
         else
-            drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
+            drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:MIDI;B+A:borrar pista;<>:pista;v:a los clips"
                                     : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
         return;
     }
@@ -3376,7 +3403,7 @@ void SongView::DrawView() {
     if (rowMode_)
         drawHelpBar("A:lanzar la escena;Y+^v:vueltas;Y+<:y se detiene;Y+>:sin stop;SEL+START:detener todo;B+Y:vueltas sí / no;>:a las pistas");
     else
-    drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:enviar MIDI;B+A:borrar pista;<>:pista;v:a los clips"
+    drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:MIDI;B+A:borrar pista;<>:pista;v:a los clips"
                             : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
 };
 
@@ -3740,6 +3767,8 @@ void SongView::drawBlockGrid() {
             if (gw > 0) FillRect(mx, my, gw, 3, GUIColor(80, 220, 120));
             if (w > gw) FillRect(mx + gw, my, w - gw, 3, lv > 0.98f ? GUIColor(255, 90, 90) : GUIColor(240, 200, 60));
         }
+        if (!project->GetTrackMidiIn(i).empty())   // trk2als: tiene un controlador fijado: su puntito
+            FillRect(x + COLW - GAP - 15, HY + 8, 10, 10, ncol, 5);
         if (View::tocarOn_ && i == viewData_->songX_)   // trk2als: modo tocar: la pista armada
             FillRect(x + COLW - GAP - 30, HY + 5, 14, 14, GUIColor(0xFF, 0x2A, 0x2A), 7);
         if (player->IsChannelMuted(i)) DrawText(x + COLW - GAP - 12, HY + 7, "M", ColorOf(CD_MUTE), 0);

@@ -50,6 +50,8 @@ AppWindow *instance = 0;
 
 // trk2als: el controlador MIDI toca la pista donde estás: en el instrumento,
 // la de ese instrumento; en las demás pantallas, la del cursor
+struct HeldNote { int ch, note, dev; };   // trk2als: una nota apretada: pista, nota, controlador
+
 void AppWindow::DispatchMidi() {
     MidiKeyEvent e;
     AppWindow *w = instance;
@@ -86,19 +88,24 @@ void AppWindow::DispatchMidi() {
     // (aprender es solo con la página del controlador abierta)
     if (MidiMap::Learning() >= 0 && !(w->_currentView == (View *)w->_projectView && w->_projectView->CtlOpen()))
         MidiMap::Learn(-1);
-    // trk2als: las notas que el MIDI in tiene apretadas (pista, nota), para
-    // callarlas si se desconecta a media nota
-    static std::vector<std::pair<int, int> > held;
+    // trk2als: las notas que los controladores tienen apretadas (pista, nota,
+    // de cuál vino), para callarlas si se desconecta a media nota y para que
+    // cada una se suelte en la pista donde se tocó
+    static std::vector<HeldNote> held;
     while (MidiKeys::GetInstance()->Pop(e)) {
         if (e.status == MidiKeys::GONE) {
-            for (size_t k = 0; k < held.size(); k++) {
-                MidiCapture::Note(held[k].first, held[k].second, 0);
-                player->LiveNoteOff(held[k].first, held[k].second);
+            std::string gone = MidiKeys::DevName(e.dev);
+            bool any = false;
+            for (size_t k = 0; k < held.size();) {
+                if (MidiKeys::DevName(held[k].dev) != gone) { k++; continue; }
+                MidiCapture::Note(held[k].ch, held[k].note, 0);
+                player->LiveNoteOff(held[k].ch, held[k].note);
                 if (w->_clipView && w->_currentView == (View *)w->_clipView)
-                    w->_clipView->MidiActivity(held[k].first, held[k].second, false);
+                    w->_clipView->MidiActivity(held[k].ch, held[k].note, false);
+                held.erase(held.begin() + k);
+                any = true;
             }
-            if (!held.empty()) { notes = true; redraw = true; }
-            held.clear();
+            if (any) { notes = true; redraw = true; }
             continue;
         }
         unsigned char hi = e.status & 0xF0;
@@ -110,28 +117,61 @@ void AppWindow::DispatchMidi() {
             if (r) continue;
         }
         if (hi != 0x90 && hi != 0x80) continue;   // perillas: después
-        int ch = d->songX_;
-        if (w->_currentView == (View *)w->_instrumentView) {
-            for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
-                if (project->GetTrackInstrument(k) == d->currentInstrument_) { ch = k; break; }
+        bool on = hi == 0x90 && e.d2 > 0;
+        if (!on) {   // se suelta donde se tocó (aunque el cursor ya esté en otra pista)
+            for (size_t k = 0; k < held.size();) {
+                if (held[k].note != e.d1 || held[k].dev != e.dev) { k++; continue; }
+                int hc = held[k].ch;
+                MidiCapture::Note(hc, e.d1, 0);
+                player->LiveNoteOff(hc, e.d1);
+                if (w->_clipView && w->_currentView == (View *)w->_clipView) {
+                    w->_clipView->MidiActivity(hc, e.d1, false);
+                    redraw = true;
+                }
+                held.erase(held.begin() + k);
+                notes = true;
+            }
+            continue;
         }
-        int recCh;   // trk2als: grabando en vivo: todo va a la pista que graba
-        if (MidiCapture::RecState(&recCh)) ch = recCh;
-        if (ch < 0 || ch >= SONG_CHANNEL_COUNT || !project->TrackExists(ch)) continue;
-        MidiCapture::Note(ch, e.d1, hi == 0x80 ? 0 : e.d2);   // trk2als: para R2
-        notes = true;
-        if (w->_clipView && w->_currentView == (View *)w->_clipView) {   // el piano roll prende la tecla
-            w->_clipView->MidiActivity(ch, e.d1, hi == 0x90 && e.d2 > 0);
-            redraw = true;
+        // trk2als: recibir MIDI de: las pistas que tienen fijado este
+        // controlador lo reciben siempre (todas), y ya no sigue al cursor ni
+        // se va a la pista que graba
+        int targets[SONG_CHANNEL_COUNT], nt = 0;
+        {
+            std::string from = MidiKeys::DevName(e.dev);
+            if (!from.empty())
+                for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
+                    if (project->TrackExists(k) && project->GetTrackMidiIn(k) == from) targets[nt++] = k;
         }
-        for (size_t k = 0; k < held.size(); k++)   // (la de esa tecla, en la pista que sea)
-            if (held[k].second == e.d1) { held.erase(held.begin() + k); break; }
-        if (hi == 0x80) { player->LiveNoteOff(ch, e.d1); continue; }
-        held.push_back(std::make_pair(ch, (int)e.d1));
-        int owner = project->GetTrackInstrument(ch);
-        if (owner < 0) continue;   // pista de audio o sin instrumento
-        I_Instrument *instr = project->GetInstrumentBank()->GetInstrument(owner);
-        player->LiveNoteOn(ch, instr, e.d1, e.d2);
+        if (!nt) {   // sin fijar: como siempre, la pista del cursor
+            if (e.dev != 0xFF && MidiKeys::DevName(e.dev) != MidiKeys::Input()) continue;   // (dejó de estar fijado)
+            int ch = d->songX_;
+            if (w->_currentView == (View *)w->_instrumentView) {
+                for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
+                    if (project->GetTrackInstrument(k) == d->currentInstrument_) { ch = k; break; }
+            }
+            int recCh;   // trk2als: grabando en vivo: todo va a la pista que graba
+            if (MidiCapture::RecState(&recCh)) ch = recCh;
+            if (ch < 0 || ch >= SONG_CHANNEL_COUNT || !project->TrackExists(ch)) continue;
+            targets[nt++] = ch;
+        }
+        for (size_t k = 0; k < held.size();)   // (la de esa tecla, en la pista que sea)
+            if (held[k].note == e.d1 && held[k].dev == e.dev) held.erase(held.begin() + k); else k++;
+        for (int t = 0; t < nt; t++) {
+            int ch = targets[t];
+            MidiCapture::Note(ch, e.d1, e.d2);   // trk2als: para R2
+            notes = true;
+            if (w->_clipView && w->_currentView == (View *)w->_clipView) {   // el piano roll prende la tecla
+                w->_clipView->MidiActivity(ch, e.d1, true);
+                redraw = true;
+            }
+            HeldNote h = {ch, (int)e.d1, (int)e.dev};
+            held.push_back(h);
+            int owner = project->GetTrackInstrument(ch);
+            if (owner < 0) continue;   // pista de audio o sin instrumento
+            I_Instrument *instr = project->GetInstrumentBank()->GetInstrument(owner);
+            player->LiveNoteOn(ch, instr, e.d1, e.d2);
+        }
     }
     ms->Unlock();
     for (size_t k = 0; k < acts.size(); k++) w->midiAction(acts[k].first, acts[k].second);
