@@ -50,6 +50,25 @@ void SamplePool::Reset() {
   {SLOAD_OK, SLOAD_ERR_INVALID_DIR, SLOAD_ERR_MAX_SAMPLES,
    SLOAD_ERR_MAX_SOUNDFONTS, SLOAD_ERR_MAX_SAMPLES | SLOAD_ERR_MAX_SOUNDFONTS}.
 */
+static void (*progress_)(const char *)=0 ;
+void SamplePool::SetProgress(void (*fn)(const char *)) { progress_=fn ; }
+
+// los .wav de la carpeta del proyecto más los que usa desde la librería
+int SamplePool::CountToLoad() {
+	int n=0 ;
+	I_Dir *dir=FileSystem::GetInstance()->Open(Path("samples:").GetPath().c_str()) ;
+	if (dir) {
+		dir->GetContent("*.wav") ;
+		IteratorPtr<Path> it(dir->GetIterator()) ;
+		for (it->Begin();!it->IsDone();it->Next()) n++ ;
+		delete dir ;
+	}
+	std::ifstream in(Path("project:samples.ref").GetPath().c_str()) ;
+	std::string line ;
+	while (std::getline(in,line)) if (line.find('\t')!=std::string::npos) n++ ;
+	return n ;
+}
+
 unsigned int SamplePool::Load() {
 
     Path sampleDir("samples:");
@@ -156,7 +175,8 @@ int SamplePool::loadSample(const char *path) {
     if (count_==MAX_PIG_SAMPLES) return SLOAD_ERR_MAX_SAMPLES ;
 
 Path sPath(path) ;
-Status::Set("Loading %s", sPath.GetName().c_str());
+if (progress_) progress_(sPath.GetName().c_str());
+else Status::Set("Loading %s", sPath.GetName().c_str());
 Trace::Log("loadSample", "%s", path);
 
 Path wavPath(path);
@@ -457,6 +477,7 @@ static std::string resolveKey(const std::string &key) {
 
 int SamplePool::loadAs(const char *path, const std::string &name, WavFile *pre) {
 	if (count_ == MAX_PIG_SAMPLES) return -1 ;
+	if (progress_ && !pre) progress_(name.c_str()) ;
 	Trace::Log("loadSample", "%s (ref%s)", path, pre ? ", leído antes" : "") ;
 	WavFile *wave = pre ? pre : WavFile::Open(path) ;
 	if (!wave) {

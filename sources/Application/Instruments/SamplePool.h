@@ -35,6 +35,10 @@ enum SampleLoadResult {
 class SamplePool: public T_Singleton<SamplePool>,public Observable {
 public:
   unsigned int Load();
+  // trk2als: pantalla de carga: cuántos audios va a cargar el proyecto que
+  // se abre, y un aviso antes de cada uno (su nombre)
+  int CountToLoad();
+  static void SetProgress(void (*fn)(const char *name));
   void Sort();
   SamplePool();
   void Reset();

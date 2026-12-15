@@ -22,6 +22,10 @@ de 2027.
    0 vacíos, 2 bloques tarde (antes 8 por minuto), los dos al arrancar 4
    voces juntas. Pico típico 31 %, temperatura 57-75 °C. Mejoró; falta
    que el arranque de varias voces no se pase.
+   Pantalla de carga (14 dic): al abrir un proyecto muestra nombre, barra
+   y el audio que carga. Ahí se dejan listos los motores y búferes del
+   complex, que antes se pedían en el hilo del audio la primera vez que
+   sonaba cada loop. Probado en el simulador; falta medirlo en la consola.
 2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
    master, abrir y editar la curva de un envío. Los envíos se quedan como
    están.

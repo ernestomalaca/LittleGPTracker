@@ -22,6 +22,51 @@ static int quality_=1 ;
 static bool split_=true ;
 void WarpStretch::SetQuality(int quality,bool split) { quality_=quality ; split_=split ; }
 
+// la reserva: dos filas (mono, estéreo). El audio toma sin esperar: si la
+// interfaz la está llenando justo entonces, no toma (crea uno como antes)
+#include <atomic>
+#include <vector>
+static std::atomic_flag poolBusy_=ATOMIC_FLAG_INIT ;
+static std::vector<WarpStretch *> pool_[2] ;
+void WarpStretch::Prepare(int perKind) {
+	for (int k=0;k<2;k++) {
+		for (;;) {
+			while (poolBusy_.test_and_set()) {}
+			bool full=(int)pool_[k].size()>=perKind ;
+			poolBusy_.clear() ;
+			if (full) break ;
+			WarpStretch *ws=new WarpStretch() ;
+			ws->SetEngine(0) ;
+			ws->Configure(k+1,44100) ;
+			ws->SetTranspose(1.0f) ;
+			ws->SetSpeed(1.0) ;
+			// una pasada de silencio: el motor pide ahora toda su memoria
+			std::vector<float> zi(8192,0.0f), zo(512,0.0f) ;
+			float *in[2]={&zi[0],&zi[0]}, *out[2]={&zo[0],&zo[0]} ;
+			int pre=ws->InputLatency() ;
+			if (pre>8192) pre=8192 ;
+			ws->Seek(in,pre,1.0) ;
+			for (int b=0;b<64;b++) ws->Process(in,512,out,512) ;
+			ws->Reset() ;
+			while (poolBusy_.test_and_set()) {}
+			pool_[k].reserve(perKind+8) ;
+			pool_[k].push_back(ws) ;
+			poolBusy_.clear() ;
+		}
+	}
+}
+WarpStretch *WarpStretch::Take(int channels) {
+	int k=channels>1?1:0 ;
+	if (poolBusy_.test_and_set()) return 0 ;
+	WarpStretch *ws=0 ;
+	if (!pool_[k].empty()) { ws=pool_[k].back() ; pool_[k].pop_back() ; }
+	int left=(int)pool_[k].size() ;
+	poolBusy_.clear() ;
+	if (getenv("TRK_LOADLOG")) fprintf(stderr,"[WARP] motor de la reserva: %s (quedan %d)\n",ws?"si":"no habia",left) ;
+	return ws ;
+}
+
+
 void WarpStretch::Configure(int channels,int sampleRate) {
 	if (quality_==1) IMPL->presetCheaper(channels,(float)sampleRate,split_) ;
 	else IMPL->presetDefault(channels,(float)sampleRate,split_) ;
@@ -1072,6 +1117,8 @@ int WarpStretch::OutputLatency() { return 0 ; }
 void WarpStretch::Seek(float **,int,double) {}
 void WarpStretch::Process(float **,int,float **,int) {}
 void WarpStretch::SetEngine(int) {}
+void WarpStretch::Prepare(int) {}
+WarpStretch *WarpStretch::Take(int) { return 0 ; }
 void WarpStretch::SetSpeed(double) {}
 
 #endif

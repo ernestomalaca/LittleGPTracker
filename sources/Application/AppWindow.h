@@ -172,6 +172,13 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     unsigned long _splashUntil;
     bool _splashDrawn;
     void drawSplash();
+    // trk2als: pantalla de carga (al abrir un proyecto): nombre, barra,
+    // cuántos audios van y el que se está cargando
+    void drawLoading(const char *what, const char *file);
+    static void loadProgress(const char *name);
+    std::string _loadName;
+    int _loadN, _loadTotal;
+    bool _loadDrawn;
     // trk2als: ayuda en reposo. Si uno no toca nada HELPIDLE ms (config.xml,
     // 3000 por omisión, 0 = nunca) con la música parada, aparece un recuadro
     // con los atajos de la pantalla, encima de todo. El botón que lo cierra no

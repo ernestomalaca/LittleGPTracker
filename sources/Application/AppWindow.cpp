@@ -516,6 +516,8 @@ void AppWindow::ReloadTheme() {
 }
 
 AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
+    _loadDrawn = false; _loadN = 0; _loadTotal = 0;   // trk2als: pantalla de carga
+
 
     instance = this;
     printf("[VERSION] compilado %s %s\n", __DATE__, __TIME__);   // trk2als: para saber en el registro qué versión corre
@@ -706,6 +708,14 @@ void AppWindow::Flush() {
     Lock();
     long flushStart = System::GetInstance()->GetClock();
 
+    if (_loadDrawn && !(_splashUntil && System::GetInstance()->GetClock() < _splashUntil)) {   // trk2als: terminó la pantalla de carga: todo se vuelve a dibujar
+        _loadDrawn = false;
+        memset(_preScreen, 0xFE, sizeof(_preScreen));
+        _shapesDirty = true;
+        GUIColor bg0 = GetColor(CD_BACKGROUND);
+        GUIRect all0(0, 0, 640, 480);
+        GUIWindow::FillRoundRect(all0, 0, bg0);
+    }
     // trk2als: mientras dura la pantalla de arranque no se dibuja nada más
     if (_splashUntil) {
         if (SupportsShapes() && System::GetInstance()->GetClock() < _splashUntil) {
@@ -1016,9 +1026,24 @@ void AppWindow::LoadProject(const Path &p) {
 
     SamplePool *pool = SamplePool::GetInstance();
 
+    // trk2als: pantalla de carga: cada audio avisa antes de leerse
+    unsigned long loadT0 = System::GetInstance()->GetClock();
+    {
+        std::string n = _root.GetName();
+        if (n.compare(0, 8, "chancho_") == 0) n = n.substr(8);
+        for (size_t k = 0; k < n.size(); k++) n[k] = toupper((unsigned char)n[k]);
+        _loadName = n;
+        _loadN = 0;
+        _loadTotal = pool->CountToLoad();
+        drawLoading("Cargando audios", "");
+        SamplePool::SetProgress(loadProgress);
+    }
+
     unsigned int load_result = pool->Load();
     // trk2als: y los que el proyecto usa desde la librería o los presets
     int missingSamples = pool->LoadRefs();
+    SamplePool::SetProgress(0);
+    unsigned long loadT1 = System::GetInstance()->GetClock();
 
     Surfaces::ProjectChanged();   // trk2als: y empiezan desde el inicio con el nuevo
     Project *project = new Project();
@@ -1035,6 +1060,23 @@ void AppWindow::LoadProject(const Path &p) {
     project->GetInstrumentBank()->Init();
 
     WatchedVariable::Enable();
+
+    {   // trk2als: pantalla de carga, segunda parte: los loops en complex dejan
+        // listos sus búferes y hay motores ya hechos para la primera vez que suenen
+        _loadN = _loadTotal;
+        drawLoading("Preparando", "");
+        int cx = 0;
+        InstrumentBank *bank = project->GetInstrumentBank();
+        for (int i = 0; i < MAX_INSTRUMENT_COUNT; i++) {
+            I_Instrument *in = bank->GetInstrument(i);
+            if (in && in->GetType() == IT_SAMPLE && ((SampleInstrument *)in)->PrepareComplex()) cx++;
+        }
+        // (cada loop usa hasta dos: el que suena y el de la cola al relanzarse)
+        if (cx) WarpStretch::Prepare(2 * (cx < SONG_CHANNEL_COUNT ? cx : SONG_CHANNEL_COUNT) + 2);
+        unsigned long loadT2 = System::GetInstance()->GetClock();
+        Trace::Log("CARGA", "%d audios en %lu ms; %d loops en complex preparados en %lu ms", _loadTotal,
+                   loadT1 - loadT0, cx, loadT2 - loadT1);
+    }
 
     ApplicationCommandDispatcher::GetInstance()->Init(project);
 
@@ -2351,6 +2393,59 @@ void AppWindow::drawSplash() {
             }
         }
     }
+}
+
+/************************************************************
+ trk2als: pantalla de carga. Se dibuja directo (como la de arranque): el
+ proyecto se carga en el hilo de la interfaz y no hay vistas todavía.
+ ************************************************************/
+void AppWindow::loadProgress(const char *name) {
+    if (!instance) return;
+    instance->_loadN++;
+    instance->drawLoading("Cargando audios", name);
+}
+
+void AppWindow::drawLoading(const char *what, const char *file) {
+    if (!SupportsShapes()) return;
+    // (mientras dura la pantalla de arranque, ella es la pantalla de carga)
+    if (_splashUntil && System::GetInstance()->GetClock() < _splashUntil) return;
+    SysMutexLocker locker(drawMutex_);
+    Lock();
+    GUIColor bg = GetColor(CD_BACKGROUND), fg = GetColor(CD_NORMAL), acc = GetColor(CD_HILITE2);
+    GUIColor dim((bg._r * 55 + fg._r * 45) / 100, (bg._g * 55 + fg._g * 45) / 100, (bg._b * 55 + fg._b * 45) / 100);
+    GUIColor track((bg._r * 85 + fg._r * 15) / 100, (bg._g * 85 + fg._g * 15) / 100, (bg._b * 85 + fg._b * 15) / 100);
+    GUIRect all(0, 0, 640, 480);
+    GUIWindow::FillRoundRect(all, 0, bg);
+    std::string name = ToLatin1(_loadName.c_str());
+    if (name.size() > 18) name = name.substr(0, 18);
+    GUIPoint p1((640 - (int)name.size() * 32) / 2, 150);
+    GUIWindow::BlendText(name.c_str(), p1, fg, 2);
+    std::string w = ToLatin1(what);
+    GUIPoint p2((640 - (int)w.size() * 16) / 2, 212);
+    GUIWindow::BlendText(w.c_str(), p2, acc, 1);
+    GUIRect bar(120, 256, 520, 276);
+    GUIWindow::FillRoundRect(bar, 5, track);
+    int tot = _loadTotal > 0 ? _loadTotal : 1, n = _loadN > tot ? tot : _loadN;
+    int fw = 400 * n / tot;
+    if (fw >= 10) {
+        GUIRect fill(120, 256, 120 + fw, 276);
+        GUIWindow::FillRoundRect(fill, 5, acc);
+    }
+    if (_loadTotal > 0) {
+        char c[32];
+        snprintf(c, sizeof(c), "%d de %d", n, _loadTotal);
+        GUIPoint p3((640 - (int)strlen(c) * 16) / 2, 292);
+        GUIWindow::BlendText(c, p3, fg, 1);
+    }
+    std::string f = ToLatin1(file);
+    if (f.size() > 36) f = f.substr(0, 36);
+    if (!f.empty()) {
+        GUIPoint p4((640 - (int)f.size() * 16) / 2, 340);
+        GUIWindow::BlendText(f.c_str(), p4, dim, 1);
+    }
+    _loadDrawn = true;
+    GUIWindow::Flush();
+    Unlock();
 }
 
 /************************************************************

@@ -529,6 +529,9 @@ private:
 	   void simplerEnvelope(renderParams *rp,fixed *buffer,int size) ;
 	   float envMs(FourCC id) ;
 	   WarpStretch *stretch_[SI_VOICE_COUNT] ;
+public:
+	   bool PrepareComplex() ;   // trk2als: pantalla de carga; true si es un loop en complex / tonos
+private:
 	   float lastWarpT_[SI_VOICE_COUNT], warpTarget_[SI_VOICE_COUNT] ; // glide con warp complex
 	   std::vector<float> warpIn_[2], warpOut2_[2] ;
 	   std::vector<short> warpOut_ ;
