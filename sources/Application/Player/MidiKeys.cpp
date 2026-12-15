@@ -305,17 +305,32 @@ void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2, un
 	e.d2 = d2 ;
 	e.dev = dev ;
 	bool tell = false ;
+	// trk2als: (registro) cada segundo con movimiento: cuánto llegó, de quién
+	// y cuánto se aceptó; para saber dónde se pierde una nota
+	static int gotN = 0, okN = 0 ;
+	static time_t logAt = 0 ;
+	static std::string logFrom, logIn ;
+	bool logNow = false ; int lg = 0, lo = 0 ; std::string lf, li ;
 	pthread_mutex_lock(&qLock) ;
+	gotN++ ;
+	if (dev < names_.size()) logFrom = names_[dev] ;
+	if (dev < names_.size() && !surface_[dev] && (names_[dev] == input_ || isPinned(names_[dev]))) okN++ ;
+	if (time(0) != logAt) { logAt = time(0) ; logNow = true ; lg = gotN ; lo = okN ; lf = logFrom ; li = input_ ; gotN = okN = 0 ; }
 	if (surface_[dev]) {   // la superficie de control: a su fila
 		if (surfQ_.size() < 256) surfQ_.push_back(e) ;
 	} else {
 	// MIDI in: solo el aparato escogido
 	// (y los fijados a una pista)
-	if (dev >= names_.size() || (names_[dev] != input_ && !isPinned(names_[dev]))) { pthread_mutex_unlock(&qLock) ; return ; }
+	if (dev >= names_.size() || (names_[dev] != input_ && !isPinned(names_[dev]))) {
+		pthread_mutex_unlock(&qLock) ;
+		if (logNow) Trace::Log("MIDI","llegaron %d de %s, aceptados %d (MIDI in: %s)",lg,lf.c_str(),lo,li.c_str()) ;
+		return ;
+	}
 	if (queue_.size() < 512) queue_.push_back(e) ;
 	}
 	if (!told_) { told_ = true ; tell = true ; }
 	pthread_mutex_unlock(&qLock) ;
+	if (logNow) Trace::Log("MIDI","llegaron %d de %s, aceptados %d (MIDI in: %s)",lg,lf.c_str(),lo,li.c_str()) ;
 #ifdef SDL2
 	if (tell) {
 		SDL_Event ev ;

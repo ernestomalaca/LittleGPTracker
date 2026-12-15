@@ -157,6 +157,11 @@ void AppWindow::DispatchMidi() {
         }
         for (size_t k = 0; k < held.size();)   // (la de esa tecla, en la pista que sea)
             if (held[k].note == e.d1 && held[k].dev == e.dev) held.erase(held.begin() + k); else k++;
+        {   // trk2als: (registro) a lo más una vez por segundo: a qué pista fue la nota
+            static unsigned int said = 0;
+            unsigned int nowT = SDL_GetTicks();
+            if (nowT - said > 1000) { said = nowT; Trace::Log("MIDI", "nota %d de %s -> pista %d (%d pistas)", e.d1, MidiKeys::DevName(e.dev).c_str(), targets[0] + 1, nt); }
+        }
         for (int t = 0; t < nt; t++) {
             int ch = targets[t];
             MidiCapture::Note(ch, e.d1, e.d2);   // trk2als: para R2
