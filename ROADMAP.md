@@ -29,7 +29,8 @@ de 2027.
    MIDI); Chancho ya lee esos aparatos (llegan por el secuenciador de
    ALSA) y el lanzador conecta solos los de confianza. Se dan de alta con
    "Probar Bluetooth" (el menú de dArkOS no sirve: intenta emparejar y el
-   Akai LPD8 Wireless no lo acepta). Falta probarlo tocando.
+   Akai LPD8 Wireless no lo acepta). Probado por Ernesto en la consola
+   con el Akai LPD8 Wireless (14 dic): funciona y no nota latencia.
 5. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
    demás) y el código que ya no se usa (pre-render del complex viejo).
 6. **Chancho core: lo que trae de fábrica.** Una base de samples y
