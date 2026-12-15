@@ -6,6 +6,8 @@
 // abre al conectarlos y los suelta al desconectarlos. Los mensajes van a una
 // cola y se le avisa al hilo de la interfaz (como la repetición de botones):
 // ahí se tocan, con el mismo cuidado que un botón.
+// Los controladores por Bluetooth llegan por el secuenciador de ALSA
+// (/dev/snd/seq): el mismo hilo se suscribe a ellos.
 
 #include <string>
 #include <vector>

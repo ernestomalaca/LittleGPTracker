@@ -15,7 +15,61 @@ for f in log; do
   mv -f "$f.txt" "$f-1.txt"
 done
 echo "=== $(date) ===" > log.txt
+# diagnóstico: con un archivo diag.txt en la carpeta, el registro trae más detalle
+# (carga de audio, warp, temperatura). Borrarlo para apagarlo
+[ -f diag.txt ] && export TRK_LOADLOG=1 && echo "temperatura: $(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)" >> log.txt
+# notas.txt: cada nota que arranca el sinte/sampler queda en el registro
+[ -f notas.txt ] && export DBGTAIL=1
+# tiempo real para el audio: sin este permiso Linux se lo niega a Chancho
+# ("sin tiempo real (error 1)" en el registro) y pueden colarse microcortes.
+# Si no se puede (sin sudo o sin prlimit), todo sigue como antes
+if sudo -n prlimit --pid $$ --rtprio=95:95 2>/dev/null; then
+  echo "tiempo real: permitido" >> log.txt
+else
+  echo "tiempo real: no se pudo dar el permiso" >> log.txt
+fi
+# memoria fija para el audio (que no espere a la tarjeta SD): sin límite
+if sudo -n prlimit --pid $$ --memlock=unlimited:unlimited 2>/dev/null; then
+  echo "memoria fija: permitida" >> log.txt
+else
+  echo "memoria fija: no se pudo dar el permiso" >> log.txt
+fi
+# trk2als: cómo está el volumen del sistema (para revisar si sale todo)
+{ date; amixer -c 0 scontents; } > volumen.txt 2>&1
+# Samba (la carpeta compartida con la compu) se pausa mientras Chancho corre:
+# copiar archivos grandes por WiFi traba el audio. El WiFi sigue prendido para
+# Link. Al salir (aunque truene) Samba se vuelve a prender
+SAMBA=""
+for s in smbd nmbd; do
+  systemctl is-active --quiet "$s" 2>/dev/null && sudo -n systemctl stop "$s" 2>/dev/null && SAMBA="$SAMBA $s"
+done
+[ -n "$SAMBA" ] && echo "samba en pausa:$SAMBA" >> log.txt
+volver_samba() { for s in $SAMBA; do sudo -n systemctl start "$s" 2>/dev/null; done; SAMBA=""; }
+trap volver_samba EXIT
+# trk2als: controladores MIDI por Bluetooth (el Akai LPD8 Wireless...): los que
+# ya quedaron "de confianza" (con Probar Bluetooth) se conectan solos al abrir
+# Chancho, por detrás, sin detener el arranque. Tienen que estar prendidos
+if command -v bluetoothctl >/dev/null 2>&1; then
+  BT="bluetoothctl"
+  sudo -n true 2>/dev/null && BT="sudo -n bluetoothctl"
+  (
+    $BT power on >/dev/null 2>&1
+    for m in $($BT devices Trusted 2>/dev/null | awk '{print $2}'); do
+      $BT info "$m" 2>/dev/null | grep -q "Connected: yes" || {
+        for i in 1 2 3; do
+          timeout 12 $BT connect "$m" >/dev/null 2>&1 && break
+          sleep 4
+        done
+      }
+      echo "bluetooth $m: $($BT info "$m" 2>/dev/null | grep -o 'Connected: [a-z]*')" >> log.txt
+    done
+  ) &
+fi
 ./chancho6-rg353v.elf >> log.txt 2>&1
 CODE=$?
 echo "=== $(date +%T) salió con código $CODE (134 abort, 139 crash de memoria, 137 forzado)" >> log.txt
+# si no salió bien (truene, se trabó y lo cerraron, etc.), el registro de esa
+# vez se guarda aparte: los log-1..3 se van pisando al abrir y cerrar
+[ "$CODE" != "0" ] && cp -f log.txt "crash-$(date +%m%d-%H%M).txt"
 sync
+volver_samba

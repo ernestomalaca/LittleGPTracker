@@ -25,6 +25,11 @@ de 2027.
    disparado por los golpes del kit.
 4. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
+   MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
+   MIDI); Chancho ya lee esos aparatos (llegan por el secuenciador de
+   ALSA) y el lanzador conecta solos los de confianza. Se dan de alta con
+   "Probar Bluetooth" (el menú de dArkOS no sirve: intenta emparejar y el
+   Akai LPD8 Wireless no lo acepta). Falta probarlo tocando.
 5. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
    demás) y el código que ya no se usa (pre-render del complex viejo).
 6. **Chancho core: lo que trae de fábrica.** Una base de samples y
@@ -92,12 +97,4 @@ Que una rola hecha en Chancho suene igual en Live.
 
 ## Ideas en espera
 
-- **Controlador MIDI por Bluetooth** (14 dic). Dos cosas por averiguar:
-  si el Bluetooth de la consola (dArkOS) acepta MIDI, y que Chancho lo
-  lea: hoy solo busca aparatos MIDI por cable (USB), y uno por Bluetooth
-  le llega al sistema por otra puerta. Se averigua cuando haya acceso al
-  sistema por SSH (el mismo que hace falta para la imagen del 1.2).
-  Atajo por probar antes: el adaptador CME (recibe Bluetooth y se
-  conecta por USB). La consola lo vería como un aparato MIDI por cable,
-  que Chancho ya lee, sin cambiar nada. Aparatos: Akai de 8 pads y, si
-  lo compra, el Yamaha SHS-300.
+(vacío)

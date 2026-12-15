@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <sys/ioctl.h>
+#include <sound/asequencer.h>
 #ifdef SDL2
 #include <SDL2/SDL.h>
 #endif
@@ -164,6 +166,16 @@ std::string MidiKeys::DevName(int dev) {
 	return out ;
 }
 
+// el índice de un controlador por su nombre (lo apunta si es nuevo)
+static unsigned char nameIndex(const std::string &name) {
+	pthread_mutex_lock(&qLock) ;
+	int k = 0 ;
+	while (k < (int)names_.size() && names_[k] != name) k++ ;
+	if (k == (int)names_.size() && k < 255) names_.push_back(name) ;
+	pthread_mutex_unlock(&qLock) ;
+	return (unsigned char)(k < 255 ? k : 254) ;
+}
+
 // /dev/snd/midiC2D0 -> /proc/asound/card2/id ("Minilab3")
 static unsigned char devIndex(const std::string &path) {
 	std::string name = "prueba" ;
@@ -187,12 +199,92 @@ static unsigned char devIndex(const std::string &path) {
 		name = clean.empty() ? std::string(n) : clean ;
 		// (los puertos de un mismo aparato cuentan como uno)
 	}
-	pthread_mutex_lock(&qLock) ;
-	int k = 0 ;
-	while (k < (int)names_.size() && names_[k] != name) k++ ;
-	if (k == (int)names_.size() && k < 255) names_.push_back(name) ;
-	pthread_mutex_unlock(&qLock) ;
-	return (unsigned char)(k < 255 ? k : 254) ;
+	return nameIndex(name) ;
+}
+
+// ---- trk2als: controladores por Bluetooth -----------------------------
+// Un controlador MIDI por Bluetooth (el Akai LPD8 Wireless) no aparece como
+// puerto crudo (/dev/snd/midiC*): el sistema (BlueZ) lo pone en el
+// secuenciador de ALSA. Chancho abre /dev/snd/seq (sin librerías, como lo
+// demás), se suscribe a los puertos de los programas (los aparatos por cable
+// ya llegan por el otro lado: esos son del kernel y aquí se saltan) y lee de
+// ahí notas y controles.
+struct SeqSrc { int client, port ; unsigned char dev ; bool seen ; } ;
+
+static int seqOpen(int &me, int &port) {
+	int fd = open("/dev/snd/seq",O_RDWR|O_NONBLOCK) ;
+	if (fd < 0) return -1 ;
+	struct snd_seq_client_info ci ;
+	memset(&ci,0,sizeof(ci)) ;
+	if (ioctl(fd,SNDRV_SEQ_IOCTL_CLIENT_ID,&me) < 0) { close(fd) ; return -1 ; }
+	ci.client = me ;
+	if (ioctl(fd,SNDRV_SEQ_IOCTL_GET_CLIENT_INFO,&ci) == 0) {
+		snprintf(ci.name,sizeof(ci.name),"Chancho 6") ;
+		ioctl(fd,SNDRV_SEQ_IOCTL_SET_CLIENT_INFO,&ci) ;
+	}
+	struct snd_seq_port_info pi ;
+	memset(&pi,0,sizeof(pi)) ;
+	pi.addr.client = (unsigned char)me ;
+	pi.capability = SNDRV_SEQ_PORT_CAP_WRITE|SNDRV_SEQ_PORT_CAP_SUBS_WRITE ;
+	pi.type = SNDRV_SEQ_PORT_TYPE_MIDI_GENERIC|SNDRV_SEQ_PORT_TYPE_APPLICATION ;
+	pi.midi_channels = 16 ;
+	snprintf(pi.name,sizeof(pi.name),"MIDI in") ;
+	if (ioctl(fd,SNDRV_SEQ_IOCTL_CREATE_PORT,&pi) < 0) { close(fd) ; return -1 ; }
+	port = pi.addr.port ;
+	return fd ;
+}
+
+// los puertos de programas (Bluetooth) que hay ahora: los nuevos se
+// suscriben, los que ya no están se sueltan
+static void seqScan(int fd, int me, int port, std::vector<SeqSrc> &src) {
+	for (size_t k = 0; k < src.size(); k++) src[k].seen = false ;
+	struct snd_seq_client_info ci ;
+	memset(&ci,0,sizeof(ci)) ;
+	ci.client = -1 ;
+	while (ioctl(fd,SNDRV_SEQ_IOCTL_QUERY_NEXT_CLIENT,&ci) == 0) {
+		if (ci.client == me || ci.type != USER_CLIENT) continue ;
+		struct snd_seq_port_info pi ;
+		memset(&pi,0,sizeof(pi)) ;
+		pi.addr.client = (unsigned char)ci.client ;
+		pi.addr.port = 255 ;   // (el que sigue es el 0)
+		while (ioctl(fd,SNDRV_SEQ_IOCTL_QUERY_NEXT_PORT,&pi) == 0) {
+			const unsigned int want = SNDRV_SEQ_PORT_CAP_READ|SNDRV_SEQ_PORT_CAP_SUBS_READ ;
+			if ((pi.capability & want) != want) continue ;
+			bool had = false ;
+			for (size_t k = 0; k < src.size(); k++)
+				if (src[k].client == pi.addr.client && src[k].port == pi.addr.port) { src[k].seen = true ; had = true ; }
+			if (had) continue ;
+			struct snd_seq_port_subscribe sub ;
+			memset(&sub,0,sizeof(sub)) ;
+			sub.sender = pi.addr ;
+			sub.dest.client = (unsigned char)me ;
+			sub.dest.port = (unsigned char)port ;
+			if (ioctl(fd,SNDRV_SEQ_IOCTL_SUBSCRIBE_PORT,&sub) < 0) continue ;
+			std::string clean ;
+			for (size_t i = 0; i < sizeof(ci.name) && ci.name[i]; i++)
+				if (isalnum((unsigned char)ci.name[i]) || ci.name[i] == '_' || ci.name[i] == '-') clean += ci.name[i] ;
+			if (clean.empty()) clean = "bluetooth" ;
+			SeqSrc s ;
+			s.client = pi.addr.client ; s.port = pi.addr.port ; s.seen = true ;
+			s.dev = nameIndex(clean) ;
+			bool first = true ;
+			for (size_t k = 0; k < src.size(); k++) if (src[k].dev == s.dev) first = false ;
+			src.push_back(s) ;
+			if (first) portOpened(s.dev) ;
+			Trace::Log("MIDI","controlador por Bluetooth: %s (%d:%d)",clean.c_str(),s.client,s.port) ;
+		}
+	}
+	for (size_t k = 0; k < src.size();) {
+		if (src[k].seen) { k++ ; continue ; }
+		unsigned char dev = src[k].dev ;
+		src.erase(src.begin()+k) ;
+		bool left = false ;
+		for (size_t j = 0; j < src.size(); j++) if (src[j].dev == dev) left = true ;
+		if (!left) {
+			Trace::Log("MIDI","controlador por Bluetooth desconectado: %s",MidiKeys::DevName(dev).c_str()) ;
+			portClosed(dev) ;
+		}
+	}
 }
 
 void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2, unsigned char dev) {
@@ -253,6 +345,8 @@ struct MidiPort {
 
 void MidiKeys::run() {
 	std::vector<MidiPort> ports ;
+	std::vector<SeqSrc> seqSrc ;          // los de Bluetooth (secuenciador de ALSA)
+	int seqFd = -1, seqMe = -1, seqPort = -1 ;
 	unsigned long lastScan = 0 ;
 	for (;;) {
 		unsigned long now = nowMs() ;
@@ -291,10 +385,17 @@ void MidiKeys::run() {
 					Trace::Log("MIDI","controlador conectado: %s (%s)",p.c_str(),DevName(mp.dev).c_str()) ;
 				}
 			}
+			if (seqFd < 0) seqFd = seqOpen(seqMe,seqPort) ;
+			if (seqFd >= 0) seqScan(seqFd,seqMe,seqPort,seqSrc) ;
 			if (scanning_) { pthread_mutex_lock(&qLock) ; scanning_ = false ; pthread_mutex_unlock(&qLock) ; }
 		}
-		if (ports.empty()) { usleep(250000) ; continue ; }
-		std::vector<struct pollfd> pf(ports.size()) ;
+		if (ports.empty() && seqFd < 0) { usleep(250000) ; continue ; }
+		std::vector<struct pollfd> pf(ports.size()+(seqFd >= 0 ? 1 : 0)) ;
+		if (seqFd >= 0) {
+			pf[ports.size()].fd = seqFd ;
+			pf[ports.size()].events = POLLIN ;
+			pf[ports.size()].revents = 0 ;
+		}
 		for (size_t k = 0; k < ports.size(); k++) {
 			pf[k].fd = ports[k].fd ;
 			pf[k].events = POLLIN ;
@@ -302,6 +403,28 @@ void MidiKeys::run() {
 		}
 		int r = poll(&pf[0],pf.size(),200) ;
 		if (r <= 0) continue ;
+		if (seqFd >= 0 && (pf[ports.size()].revents & POLLIN)) {   // lo de Bluetooth
+			struct snd_seq_event evs[32] ;
+			int n = read(seqFd,evs,sizeof(evs)) ;
+			int count = n > 0 ? n/(int)sizeof(evs[0]) : 0 ;
+			for (int i = 0; i < count; i++) {
+				const struct snd_seq_event &ev = evs[i] ;
+				// (un sysex trae sus bytes en las casillas que siguen: se saltan)
+				if ((ev.flags & SNDRV_SEQ_EVENT_LENGTH_MASK) == SNDRV_SEQ_EVENT_LENGTH_VARIABLE)
+					i += (ev.data.ext.len+sizeof(evs[0])-1)/sizeof(evs[0]) ;
+				int dev = -1 ;
+				for (size_t k = 0; k < seqSrc.size(); k++)
+					if (seqSrc[k].client == ev.source.client && seqSrc[k].port == ev.source.port) dev = seqSrc[k].dev ;
+				if (dev < 0) continue ;
+				if (ev.type == SNDRV_SEQ_EVENT_NOTEON && ev.data.note.velocity > 0)
+					push(0x90 | (ev.data.note.channel & 0x0F),ev.data.note.note & 0x7F,ev.data.note.velocity & 0x7F,(unsigned char)dev) ;
+				else if (ev.type == SNDRV_SEQ_EVENT_NOTEON || ev.type == SNDRV_SEQ_EVENT_NOTEOFF)
+					push(0x80 | (ev.data.note.channel & 0x0F),ev.data.note.note & 0x7F,0,(unsigned char)dev) ;
+				else if (ev.type == SNDRV_SEQ_EVENT_CONTROLLER)
+					push(0xB0 | (ev.data.control.channel & 0x0F),ev.data.control.param & 0x7F,ev.data.control.value & 0x7F,(unsigned char)dev) ;
+			}
+		}
+		if (seqFd >= 0) pf.pop_back() ;   // (abajo, pf va a la par de ports)
 		for (size_t k = 0; k < ports.size();) {
 			MidiPort &mp = ports[k] ;
 			bool drop = (pf[k].revents & (POLLERR|POLLHUP|POLLNVAL)) != 0 ;
