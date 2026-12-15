@@ -92,6 +92,7 @@ void AppWindow::DispatchMidi() {
     // de cuál vino), para callarlas si se desconecta a media nota y para que
     // cada una se suelte en la pista donde se tocó
     static std::vector<HeldNote> held;
+    bool logNote = false; int logN = 0, logDev = 0, logCh = 0, logNt = 0;
     while (MidiKeys::GetInstance()->Pop(e)) {
         if (e.status == MidiKeys::GONE) {
             std::string gone = MidiKeys::DevName(e.dev);
@@ -157,10 +158,13 @@ void AppWindow::DispatchMidi() {
         }
         for (size_t k = 0; k < held.size();)   // (la de esa tecla, en la pista que sea)
             if (held[k].note == e.d1 && held[k].dev == e.dev) held.erase(held.begin() + k); else k++;
-        {   // trk2als: (registro) a lo m�s una vez por segundo: a qu� pista fue la nota
+        {   // trk2als: (registro) a lo más una vez por segundo: a qué pista fue la nota.
+            // Se anota después de soltar el candado del audio (escribir al registro tarda)
             static unsigned int said = 0;
             unsigned int nowT = SDL_GetTicks();
-            if (nowT - said > 1000) { said = nowT; Trace::Log("MIDI", "nota %d de %s -> pista %d (%d pistas)", e.d1, MidiKeys::DevName(e.dev).c_str(), targets[0] + 1, nt); }
+            if (nowT - said > 1000 && !logNote) {
+                said = nowT; logNote = true; logN = e.d1; logDev = e.dev; logCh = targets[0] + 1; logNt = nt;
+            }
         }
         for (int t = 0; t < nt; t++) {
             int ch = targets[t];
@@ -179,6 +183,7 @@ void AppWindow::DispatchMidi() {
         }
     }
     ms->Unlock();
+    if (logNote) Trace::Log("MIDI", "nota %d de %s -> pista %d (%d pistas)", logN, MidiKeys::DevName(logDev).c_str(), logCh, logNt);
     for (size_t k = 0; k < acts.size(); k++) w->midiAction(acts[k].first, acts[k].second);
     if ((learned || !acts.empty()) && w->_currentView) {
         w->_currentView->SetDirty(true);
