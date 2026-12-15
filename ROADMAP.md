@@ -35,7 +35,8 @@ de 2027.
    dos renglones, enviar MIDI y recibir MIDI de. Una pista con un
    controlador fijado lo recibe siempre, y ese controlador deja de seguir
    al cursor (tampoco se va a la pista que graba). Se guarda con el
-   proyecto. Probado en el simulador; falta probarlo en la consola.
+   proyecto. Probado por Ernesto en la consola con el Akai (14 dic).
+   Falta probar dos controladores a la vez.
    Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el
    mismo puerto antes de que Chancho notara la caída, y se quedaba sin
    recibir. Ahora la suscripción se vuelve a pedir cada segundo. Visto en
