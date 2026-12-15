@@ -37,6 +37,10 @@ de 2027.
    con un vacío pequeño (la tarjeta se queda sin audio aunque Chancho no
    iba tarde según sus medidas) y la tarjeta tarda 150 ms en volver. Sin
    causa todavía; el detective ahora anota cada vacío.
+   Tercera medición (15 dic, 69 s, todas las pistas de audio y cambios de
+   tempo exagerados a propósito): 0 bloques tarde, 0 vacíos, y Ernesto no
+   oyó nada. Los silencios de 150 ms no salieron; siguen sin causa y sin
+   arreglo, se vigilan tocando normal.
 2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
    master, abrir y editar la curva de un envío. Los envíos se quedan como
    están.
