@@ -46,7 +46,9 @@ de 2027.
    están.
 3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
    disparado por los golpes del kit.
-4. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
+4. **Afinar la grabación de audio.** Grabar con la interfaz es parte de
+   la meta del 1.0. Falta que Ernesto diga qué hay que afinar (15 dic).
+5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
    MIDI); Chancho ya lee esos aparatos (llegan por el secuenciador de
@@ -64,9 +66,9 @@ de 2027.
    mismo puerto antes de que Chancho notara la caída, y se quedaba sin
    recibir. Ahora la suscripción se vuelve a pedir cada segundo. Visto en
    el registro de la consola: se recuperó sola 2 veces en una sesión.
-5. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
+6. **Limpieza.** Fuera las opciones de depuración del menú (latencia y
    demás) y el código que ya no se usa (pre-render del complex viejo).
-6. **Chancho core: lo que trae de fábrica.** Una base de samples y
+7. **Chancho core: lo que trae de fábrica.** Una base de samples y
    presets, 100 % cumbiera, hecha por Ernesto: los golpes con la
    DrumBrute Impact, los presets con el MiniLab y Chancho Sinte, los
    samples del Sampler con el MiniFreak, y voces propias diciendo cosas
@@ -77,7 +79,7 @@ de 2027.
    librería personal y se arma todo de cero. Sin sf2 de fábrica:
    Chancho los sabe leer y el manual explica dónde ponerlos, pero cada
    quien consigue los suyos (como los emuladores, que no reparten roms).
-7. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Con un manual
+8. **Dos semanas de puro probar.** Solo fallas, nada nuevo. Con un manual
    básico. Incluye la prueba de tocar en vivo: 5 pistas de audio por
    escenas, la guitarra directa por la interfaz (monitoreo en Entrada) y
    un teclado MIDI en la sexta pista, todo a la vez.
