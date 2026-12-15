@@ -1,4 +1,7 @@
 #include "PersistencyService.h"
+#include "Application/Mixer/MixerService.h"
+#include "System/System/System.h"
+#include "System/Console/Trace.h"
 #include "Persistent.h"
 #include "Externals/Compression/lz.h"
 #include "System/Console/Trace.h"
@@ -11,6 +14,7 @@ PersistencyService::PersistencyService():Service(MAKE_FOURCC('S','V','P','S')) {
 void PersistencyService::Save(const char *name) {
 
     Path filename(name);
+	unsigned long t0=System::GetInstance()->GetClock() ;
 
     TiXmlDocument doc(filename.GetPath());
     TiXmlElement first("LITTLEGPTRACKER") ;
@@ -25,8 +29,19 @@ void PersistencyService::Save(const char *name) {
 		currentItem->Save(node) ;
 	} ;
 
+	// trk2als: cada botón llega con el mezclador trabado. Armar el documento
+	// es rápido y lee el proyecto (con el candado puesto); escribirlo a la
+	// tarjeta tarda, y si se hace trabado el audio se queda sin turno: al
+	// guardar con música sonando daba un sobresalto. El candado se suelta
+	// mientras se escribe
+	unsigned long t1=System::GetInstance()->GetClock() ;
+	MixerService *ms=MixerService::GetInstance() ;
+	int held=ms?ms->ReleaseAll():0 ;
 	doc.SaveFile() ;
 	SamplePool::GetInstance()->SaveRefs() ;   // trk2als: los samples por referencia
+	if (ms) ms->Reacquire(held) ;
+	unsigned long t2=System::GetInstance()->GetClock() ;
+	Trace::Log("GUARDAR","armar %lu ms (con el audio trabado), escribir %lu ms (suelto)",t1-t0,t2-t1) ;
 };
 
 bool PersistencyService::Load() {

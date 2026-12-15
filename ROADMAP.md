@@ -41,6 +41,10 @@ de 2027.
    tempo exagerados a propósito): 0 bloques tarde, 0 vacíos, y Ernesto no
    oyó nada. Los silencios de 150 ms no salieron; siguen sin causa y sin
    arreglo, se vigilan tocando normal.
+   Guardar con música sonando daba un sobresalto (15 dic): el proyecto se
+   escribía a la tarjeta con el audio trabado. Ahora el candado se suelta
+   mientras se escribe, y el registro anota cuánto tarda cada parte.
+   Probado en el simulador; falta en la consola.
 2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
    master, abrir y editar la curva de un envío. Los envíos se quedan como
    están.
@@ -54,6 +58,8 @@ de 2027.
      efectos al sonar. Medir cuánta latencia agrega pasarlo por la pista
      antes de decidir.
    - Probar que sirve para live looping en vivo, quizá con el pedal MIDI.
+   - Al grabar sobre una pista en vivo «se cuatrapeó» (15 dic). Falta
+     saber qué pasó exactamente y verlo en el registro.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
