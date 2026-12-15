@@ -28,9 +28,9 @@ public:
 	void SetSpeed(double speed) ;
 	// trk2als: motores de complex ya hechos y calentados (pantalla de carga),
 	// para que la primera vez que suena un loop el audio no tenga que
-	// pedir memoria. Prepare: desde la interfaz, deja 'perKind' mono y
-	// 'perKind' estéreo. Take: desde el audio; 0 si no hay (se crea como antes)
-	static void Prepare(int perKind) ;
+	// pedir memoria. Prepare: desde la interfaz, deja ese número de
+	// motores mono y estéreo. Take: desde el audio; 0 si no hay (se crea como antes)
+	static void Prepare(int mono,int stereo) ;
 	static WarpStretch *Take(int channels) ;
 	static void SetComplex(bool on) ;   // trk2als: complex prendido / apagado (config.xml COMPLEX)
 	static bool Available() ;   // false si se compiló sin C++11

@@ -28,8 +28,9 @@ void WarpStretch::SetQuality(int quality,bool split) { quality_=quality ; split_
 #include <vector>
 static std::atomic_flag poolBusy_=ATOMIC_FLAG_INIT ;
 static std::vector<WarpStretch *> pool_[2] ;
-void WarpStretch::Prepare(int perKind) {
+void WarpStretch::Prepare(int mono,int stereo) {
 	for (int k=0;k<2;k++) {
+		int perKind=k?stereo:mono ;
 		for (;;) {
 			while (poolBusy_.test_and_set()) {}
 			bool full=(int)pool_[k].size()>=perKind ;
@@ -1117,7 +1118,7 @@ int WarpStretch::OutputLatency() { return 0 ; }
 void WarpStretch::Seek(float **,int,double) {}
 void WarpStretch::Process(float **,int,float **,int) {}
 void WarpStretch::SetEngine(int) {}
-void WarpStretch::Prepare(int) {}
+void WarpStretch::Prepare(int,int) {}
 WarpStretch *WarpStretch::Take(int) { return 0 ; }
 void WarpStretch::SetSpeed(double) {}
 

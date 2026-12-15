@@ -2816,14 +2816,14 @@ void SampleInstrument::renderSynth(int channel,renderParams *rp,int size,int ch)
 
 // trk2als: pantalla de carga. Un loop en complex / tonos deja listos sus
 // búferes de trabajo, para no pedirlos la primera vez que suena
-bool SampleInstrument::PrepareComplex() {
+int SampleInstrument::PrepareComplex() {
 	int w=warp_?warp_->GetInt():0 ;
 	int sw=GetSimpler(SIP_S_WARP) ;   // (y el Sampler en complex / tonos)
-	if (w!=1 && w!=3 && sw!=SW_COMPLEX && sw!=SW_TONES) return false ;
+	if (w!=1 && w!=3 && sw!=SW_COMPLEX && sw!=SW_TONES) return 0 ;
 	if ((int)warpIn_[0].size()<49152) { warpIn_[0].resize(49152) ; warpIn_[1].resize(49152) ; }
 	if ((int)warpOut2_[0].size()<2048) { warpOut2_[0].resize(2048) ; warpOut2_[1].resize(2048) ; }
 	if ((int)warpOut_.size()<(2048+2)*2) warpOut_.resize((2048+2)*2) ;
-	return true ;
+	return (source_ && source_!=&silentSource && source_->GetChannelCount(60)<2)?1:2 ;
 }
 
 // Copia n cuadros del loop a warpIn_ (como float), dando la vuelta en el final

@@ -1,5 +1,6 @@
 #include "Application/Mixer/AudioWatch.h"
 #include <unistd.h>
+#include <fcntl.h>
 #include "AppWindow.h"
 #include "Application/Instruments/WarpStretch.h"
 #include "Application/Player/AudioIO.h"
@@ -1001,6 +1002,20 @@ static void fillNewProject(Project *project) {
 }
 #endif
 
+// trk2als: la memoria que ocupa Chancho ahora (MB), para el registro de la carga
+static int rssMB() {
+#if defined(__linux__)
+    int fd = open("/proc/self/statm", O_RDONLY);   // (fopen aquí puede ser el del FileSystem)
+    if (fd < 0) return 0;
+    char b[128] = {0};
+    int n = read(fd, b, sizeof(b) - 1);
+    close(fd);
+    long total = 0, res = 0;
+    if (n > 0 && sscanf(b, "%ld %ld", &total, &res) == 2) return int(res * (sysconf(_SC_PAGESIZE) / 1024) / 1024);
+#endif
+    return 0;
+}
+
 void AppWindow::LoadProject(const Path &p) {
     Trace::Log("LoadProject", "%s\n", p.GetPath().c_str());
     _root = p;
@@ -1065,17 +1080,26 @@ void AppWindow::LoadProject(const Path &p) {
         // listos sus búferes y hay motores ya hechos para la primera vez que suenen
         _loadN = _loadTotal;
         drawLoading("Preparando", "");
-        int cx = 0;
+        int mb0 = rssMB();
+        int cx = 0, nk[3] = {0, 0, 0};
         InstrumentBank *bank = project->GetInstrumentBank();
         for (int i = 0; i < MAX_INSTRUMENT_COUNT; i++) {
             I_Instrument *in = bank->GetInstrument(i);
-            if (in && in->GetType() == IT_SAMPLE && ((SampleInstrument *)in)->PrepareComplex()) cx++;
+            if (!in || in->GetType() != IT_SAMPLE) continue;
+            int k = ((SampleInstrument *)in)->PrepareComplex();
+            if (k) { cx++; nk[k]++; }
         }
-        // (cada loop usa hasta dos: el que suena y el de la cola al relanzarse)
-        if (cx) WarpStretch::Prepare(2 * (cx < SONG_CHANNEL_COUNT ? cx : SONG_CHANNEL_COUNT) + 2);
+        // trk2als: cada loop se queda con sus motores (el que suena y el de la
+        // cola al relanzarse): hacen falta dos por loop, del tipo de su audio.
+        // En la consola, con 35 loops y 18 hechos, los demás se creaban al
+        // lanzar cada escena y ese bloque llegaba tarde. (Tope: 48 por tipo)
+        if (cx) {
+            int m = nk[1] ? 2 * nk[1] + 2 : 0, st = nk[2] ? 2 * nk[2] + 2 : 0;
+            WarpStretch::Prepare(m > 48 ? 48 : m, st > 48 ? 48 : st);
+        }
         unsigned long loadT2 = System::GetInstance()->GetClock();
-        Trace::Log("CARGA", "%d audios en %lu ms; %d loops en complex preparados en %lu ms", _loadTotal,
-                   loadT1 - loadT0, cx, loadT2 - loadT1);
+        Trace::Log("CARGA", "%d audios en %lu ms; %d loops en complex (%d mono, %d estereo) preparados en %lu ms, %d MB (total %d MB)", _loadTotal,
+                   loadT1 - loadT0, cx, nk[1], nk[2], loadT2 - loadT1, rssMB() - mb0, rssMB());
     }
 
     ApplicationCommandDispatcher::GetInstance()->Init(project);

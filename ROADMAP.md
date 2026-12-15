@@ -25,7 +25,13 @@ de 2027.
    Pantalla de carga (14 dic): al abrir un proyecto muestra nombre, barra
    y el audio que carga. Ahí se dejan listos los motores y búferes del
    complex, que antes se pedían en el hilo del audio la primera vez que
-   sonaba cada loop. Probado en el simulador; falta medirlo en la consola.
+   sonaba cada loop.
+   Medido en la consola (15 dic, Tierra128): la carga tarda 0.9 s (32
+   audios y 35 loops en complex). Los bloques tarde que quedaban (3 en
+   87 s) cayeron todos al lanzar una escena cuyos loops no habían sonado:
+   la reserva tenía 18 motores y hacían falta 2 por loop. Ahora se hacen
+   2 por loop, del tipo de su audio. Falta medirlo otra vez.
+   Sin explicar: un vacío a los 37 s, antes de sonar ningún complex.
 2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
    master, abrir y editar la curva de un envío. Los envíos se quedan como
    están.
