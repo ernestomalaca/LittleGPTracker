@@ -58,8 +58,13 @@ de 2027.
      efectos al sonar. Medir cuánta latencia agrega pasarlo por la pista
      antes de decidir.
    - Probar que sirve para live looping en vivo, quizá con el pedal MIDI.
-   - Al grabar sobre una pista en vivo «se cuatrapeó» (15 dic). Falta
-     saber qué pasó exactamente y verlo en el registro.
+   - Para revisar (15 dic): con una canción sonando, grabó frases con el
+     micrófono interno, cerró la grabación para que entrara el loop y
+     enseguida le bajó la transposición (voz rebajada). Ahí algo empezó
+     a sonar raro. No sintió el procesador cargado. Antes solo había
+     grabado sin canción. Experimentos por hacer: grabar, cerrar y
+     transponer de inmediato; ver qué modo de warp toma el clip recién
+     grabado y qué pasa al transponerlo mientras suena.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
