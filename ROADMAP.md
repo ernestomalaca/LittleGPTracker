@@ -47,7 +47,13 @@ de 2027.
 3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
    disparado por los golpes del kit.
 4. **Afinar la grabación de audio.** Grabar con la interfaz es parte de
-   la meta del 1.0. Falta que Ernesto diga qué hay que afinar (15 dic).
+   la meta del 1.0. Lo que pidió Ernesto (15 dic):
+   - Que los efectos de la pista se oigan en la entrada mientras tocas.
+     Hoy no: el monitoreo entra al final de la mezcla, seco (se mezcla
+     en AudioOutDriver, después del master). Lo grabado sí pasa por los
+     efectos al sonar. Medir cuánta latencia agrega pasarlo por la pista
+     antes de decidir.
+   - Probar que sirve para live looping en vivo, quizá con el pedal MIDI.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
