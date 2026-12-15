@@ -264,12 +264,21 @@ static void seqScan(int fd, int me, int port, std::vector<SeqSrc> &src) {
 			bool had = false ;
 			for (size_t k = 0; k < src.size(); k++)
 				if (src[k].client == pi.addr.client && src[k].port == pi.addr.port) { src[k].seen = true ; had = true ; }
-			if (had) continue ;
 			struct snd_seq_port_subscribe sub ;
 			memset(&sub,0,sizeof(sub)) ;
 			sub.sender = pi.addr ;
 			sub.dest.client = (unsigned char)me ;
 			sub.dest.port = (unsigned char)port ;
+			if (had) {
+				// trk2als: el Bluetooth a veces se cae y vuelve en menos de una
+				// vuelta, con el mismo número: el puerto parece el de antes pero
+				// la suscripción se perdió y ya no llega nada. Se pide de nuevo
+				// en cada vuelta: si sigue viva el sistema la rechaza (ocupado)
+				// y no pasa nada; si se había perdido, vuelve
+				if (ioctl(fd,SNDRV_SEQ_IOCTL_SUBSCRIBE_PORT,&sub) == 0)
+					Trace::Log("MIDI","controlador por Bluetooth: se recuperó la conexión perdida (%d:%d)",(int)pi.addr.client,(int)pi.addr.port) ;
+				continue ;
+			}
 			if (ioctl(fd,SNDRV_SEQ_IOCTL_SUBSCRIBE_PORT,&sub) < 0) continue ;
 			std::string clean ;
 			for (size_t i = 0; i < sizeof(ci.name) && ci.name[i]; i++)
