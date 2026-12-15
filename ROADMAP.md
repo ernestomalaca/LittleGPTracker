@@ -122,4 +122,8 @@ Que una rola hecha en Chancho suene igual en Live.
 
 ## Ideas en espera
 
-(vacío)
+- **Tempo gradual (15 dic).** Que un cambio grande de tempo no entre de
+  golpe: que suba o baje en rampa (por ejemplo, en medio segundo), para
+  que el complex nunca se quede sin margen. Entra al 1.0 solo si en las
+  pruebas vuelve a callarse un loop al mover el tempo; hoy solo pasó con
+  cambios exagerados.
