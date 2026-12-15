@@ -325,6 +325,7 @@ static bool awSlurp(const char *path, char *buf, int size) {
 struct AwEv {
 	Uint32 at ; unsigned gap, inside, mixAgo, stageMs ; int mixState, cpu ;
 	long kicked, yielded, majflt, minflt ; const char *stage ;
+	int empty ;   // 1: no es un hueco, es un vacio (la salida pidio y no habia bloque listo)
 } ;
 static AwEv awEv[32] ;
 static volatile int awEvW = 0, awEvR = 0 ;
@@ -346,8 +347,9 @@ void AudioWatchOut() {
 	static long lk = 0, ly = 0, lmj = 0, lmn = 0 ;
 	struct rusage ru ;
 	if (getrusage(RUSAGE_THREAD, &ru) == 0) {
-		if (gap >= 12 && ((awEvW + 1) & 31) != awEvR) {
+		if (gap >= 9 && ((awEvW + 1) & 31) != awEvR) {   // (un bloque son 5.8 ms; con 2 de reserva, 9 ya es estar al filo)
 			AwEv &e = awEv[awEvW] ;
+			e.empty = 0 ;
 			e.at = now ; e.gap = gap ; e.inside = awOutInside ;
 			e.mixAgo = awLastMix ? now - awLastMix : 0 ;
 			e.mixState = awWaitSince ? 1 : (awMixing ? 2 : 0) ;
@@ -363,6 +365,23 @@ void AudioWatchOut() {
 #endif
 }
 void AudioWatchOutEnd() { awOutInside = SDL_GetTicks() - awOutEntry ; }
+
+// trk2als: la salida pidió audio y no había bloque listo (un vacío): se
+// anota cuánto llevaba el mezclador sin entregar y en qué andaba, para
+// saber si el atraso fue suyo o de la tarjeta de sonido
+void AudioWatchEmpty() {
+	if (((awEvW + 1) & 31) == awEvR) return ;
+	Uint32 now = SDL_GetTicks() ;
+	AwEv &e = awEv[awEvW] ;
+	e.empty = 1 ;
+	e.at = now ; e.gap = now - awOutEntry ; e.inside = 0 ;
+	e.mixAgo = awLastMix ? now - awLastMix : 0 ;
+	e.mixState = awWaitSince ? 1 : (awMixing ? 2 : 0) ;
+	e.cpu = -1 ; e.kicked = e.yielded = e.majflt = e.minflt = 0 ;
+	e.stage = (const char *)awStage ; e.stageMs = now - awStageAt ;
+	__sync_synchronize() ;
+	awEvW = (awEvW + 1) & 31 ;
+}
 
 // la pantalla: lo anotado, más cómo andaba el sistema entero en ese rato
 void AudioWatchEvents() {
@@ -389,6 +408,12 @@ void AudioWatchEvents() {
 	while (awEvR != awEvW) {
 		AwEv &e = awEv[awEvR] ;
 		static const char *ms[3] = {"libre", "esperando candado", "mezclando"} ;
+		if (e.empty) {
+			fprintf(stderr, "[VACIO] %lu no habia bloque listo | mezclador %s, ultimo bloque hace %u ms | pantalla: %s desde %u ms\n",
+			        (unsigned long)e.at, ms[e.mixState], e.mixAgo, e.stage, e.stageMs) ;
+			awEvR = (awEvR + 1) & 31 ;
+			continue ;
+		}
 		fprintf(stderr, "[CORTE] %lu hueco %u ms (dentro %u) | salida: nucleo %d, expulsada %ld, cedio %ld, fallas disco %ld mem %ld | mezclador %s, ultimo bloque hace %u ms | pantalla: %s desde %u ms\n",
 		        (unsigned long)e.at, e.gap, e.inside, e.cpu, e.kicked, e.yielded, e.majflt, e.minflt, ms[e.mixState], e.mixAgo, e.stage, e.stageMs) ;
 		awEvR = (awEvR + 1) & 31 ;

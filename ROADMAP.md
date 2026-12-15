@@ -31,7 +31,12 @@ de 2027.
    87 s) cayeron todos al lanzar una escena cuyos loops no habían sonado:
    la reserva tenía 18 motores y hacían falta 2 por loop. Ahora se hacen
    2 por loop, del tipo de su audio. Falta medirlo otra vez.
-   Sin explicar: un vacío a los 37 s, antes de sonar ningún complex.
+   Segunda medición (15 dic, 84 s de complex, varias escenas): 0 bloques
+   tarde, la reserva nunca se acabó (45 MB), carga 0.55 s, pico máximo
+   88 %. Quedan cuetazos reales: 2 silencios de 150 ms. Cada uno empieza
+   con un vacío pequeño (la tarjeta se queda sin audio aunque Chancho no
+   iba tarde según sus medidas) y la tarjeta tarda 150 ms en volver. Sin
+   causa todavía; el detective ahora anota cada vacío.
 2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
    master, abrir y editar la curva de un envío. Los envíos se quedan como
    están.

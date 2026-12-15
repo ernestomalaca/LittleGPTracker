@@ -362,7 +362,7 @@ void SDLAudioDriver::OnChunkDone(Uint8 *stream, int len) {
         // then get next queued buffer and copy data from it
 
         if (pool_[poolPlayPosition_].buffer_ == 0) {
-            if (isPlaying_) underruns_++;   // trk2als: se anota (Link lo compensa)
+            if (isPlaying_) { underruns_++; AudioWatchEmpty(); }   // trk2als: se anota (Link lo compensa)
             // trk2als: la consola se atrasó y no hay audio listo: suena un
             // poco de silencio, pero NO se avanza ni se pide un bloque de más
             // (antes sí, y cada tropiezo dejaba el audio un pedazo más atrasado

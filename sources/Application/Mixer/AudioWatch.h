@@ -6,6 +6,7 @@
 //   salida  = la salida de audio (SDL/ALSA) pidiendo bloques
 //   mezcla  = el mezclador terminando bloques
 //   candado = el mezclador esperando el candado
+void AudioWatchEmpty() ;        // la salida pidio y no habia bloque listo
 void AudioWatchOut() ;          // cada vez que la salida pide un bloque
 void AudioWatchWaitBegin() ;    // el mezclador va a pedir el candado
 void AudioWatchWaitEnd() ;      // ya lo tiene
