@@ -65,6 +65,10 @@ de 2027.
      grabado sin canción. Experimentos por hacer: grabar, cerrar y
      transponer de inmediato; ver qué modo de warp toma el clip recién
      grabado y qué pasa al transponerlo mientras suena.
+     Idea de Ernesto para el arreglo: que el cambio de tono no entre al
+     instante sino cuando el sistema lo tenga listo (por ejemplo al
+     empezar la siguiente vuelta del loop). El tono no afecta a Link ni
+     al compás, así que esperar no desacomoda nada.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
