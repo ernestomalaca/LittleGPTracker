@@ -2822,10 +2822,14 @@ void SongView::processRowButtonMask(unsigned int mask) {
         isDirty_ = true;
         return;
     }
-    if (mask == EPBM_A) {   // trk2als: A lanza la escena (la fila), como en Live
+    // trk2als: A lanza la escena (la fila), como en Live; y L + Start también,
+    // igual que desde los clips (el mismo atajo en toda la sesión)
+    if (mask == EPBM_A || ((mask & EPBM_L) && (mask & EPBM_START))) {
         viewData_->chainRow_ = 0;
         player->LaunchScene(viewData_->songY_ + viewData_->songOffset_);
         sceneLaunched();
+        isDirty_ = true;
+        return;
     }
     if (mask & EPBM_START) player->Transport();
     if (mask & EPBM_RIGHT) {   // → vuelve a la primera pista

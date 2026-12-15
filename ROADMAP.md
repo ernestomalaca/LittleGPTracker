@@ -18,6 +18,10 @@ de 2027.
 1. **Audio sin cuetazos.** Latencia siempre en BAJA; no se arregla
    añadiendo latencia. Confirmar en la consola que ya no llegan bloques
    tarde al arrancar varios loops en complex.
+   Medido en la consola (14 dic, Tierra128, 107 s de complex en vivo):
+   0 vacíos, 2 bloques tarde (antes 8 por minuto), los dos al arrancar 4
+   voces juntas. Pico típico 31 %, temperatura 57-75 °C. Mejoró; falta
+   que el arranque de varias voces no se pase.
 2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
    master, abrir y editar la curva de un envío. Los envíos se quedan como
    están.
