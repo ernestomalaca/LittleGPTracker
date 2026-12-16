@@ -50,9 +50,17 @@ trap volver_samba EXIT
 # ya quedaron "de confianza" (con Probar Bluetooth) se conectan solos al abrir
 # Chancho, por detrás, sin detener el arranque. Tienen que estar prendidos
 if command -v bluetoothctl >/dev/null 2>&1; then
-  BT="bluetoothctl"
-  sudo -n true 2>/dev/null && BT="sudo -n bluetoothctl"
+  SUDO=""
+  sudo -n true 2>/dev/null && SUDO="sudo -n"
+  # (con tope de tiempo: si el servicio de Bluetooth está apagado,
+  # bluetoothctl se queda esperando para siempre)
+  BT="timeout 15 $SUDO bluetoothctl"
   (
+    if command -v systemctl >/dev/null 2>&1 && [ "$(systemctl is-active bluetooth 2>/dev/null)" != "active" ]; then
+      $SUDO systemctl start bluetooth >/dev/null 2>&1
+      sleep 3
+      echo "bluetooth: el servicio estaba apagado; ahora $(systemctl is-active bluetooth 2>&1)" >> log.txt
+    fi
     $BT power on >/dev/null 2>&1
     for m in $($BT devices Trusted 2>/dev/null | awk '{print $2}'); do
       $BT info "$m" 2>/dev/null | grep -q "Connected: yes" || {

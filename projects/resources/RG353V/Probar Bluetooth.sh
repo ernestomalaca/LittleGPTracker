@@ -7,14 +7,25 @@
 DIR="$(cd "$(dirname "$0")" && pwd)/chancho6"
 cd "$DIR" || exit 1
 OUT="$DIR/bluetooth.txt"
-BT="bluetoothctl"
-sudo -n true 2>/dev/null && BT="sudo -n bluetoothctl"
+SUDO=""
+sudo -n true 2>/dev/null && SUDO="sudo -n"
+# trk2als: si el servicio de Bluetooth está apagado, bluetoothctl se queda
+# esperándolo para siempre (la pantalla negra no salía nunca). Se prende
+# primero, y toda llamada lleva un tope de tiempo
+BTSTART=""
+if command -v systemctl >/dev/null 2>&1 && [ "$(systemctl is-active bluetooth 2>/dev/null)" != "active" ]; then
+  BTSTART="$($SUDO systemctl start bluetooth 2>&1; sleep 3; echo "servicio después de prenderlo: $(systemctl is-active bluetooth 2>&1)")"
+fi
+command -v hciconfig >/dev/null 2>&1 && $SUDO hciconfig hci0 up >/dev/null 2>&1
+BTRAW="$SUDO bluetoothctl"
+BT="timeout 25 $SUDO bluetoothctl"
 {
   echo "=== $(date) ==="
   uname -a
   echo "--- el radio (¿hay Bluetooth y está prendido?)"
   command -v rfkill >/dev/null && rfkill list
   command -v systemctl >/dev/null && echo "servicio bluetooth: $(systemctl is-active bluetooth 2>&1)"
+  [ -n "$BTSTART" ] && echo "estaba apagado; se prendió: $BTSTART"
   command -v hciconfig >/dev/null && hciconfig -a
   command -v bluetoothctl >/dev/null || echo "no hay bluetoothctl"
   $BT show 2>&1
@@ -33,7 +44,7 @@ sudo -n true 2>/dev/null && BT="sudo -n bluetoothctl"
   [ -f /proc/config.gz ] && zcat /proc/config.gz | grep -E "CONFIG_BT=|CONFIG_BT_LE|CONFIG_SND_SEQUENCER=|CONFIG_SND_VIRMIDI|CONFIG_UHID"
   echo "--- buscando aparatos (20 s)"
   $BT power on 2>&1
-  timeout 22 $BT --timeout 20 scan on 2>&1 | tail -30
+  timeout 22 $BTRAW --timeout 20 scan on 2>&1 | tail -30
   echo "--- lo que vio"
   $BT devices 2>&1
   # trk2als: todos los que parezcan controlador MIDI (por nombre, o porque
