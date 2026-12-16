@@ -530,7 +530,13 @@ private:
 	   float envMs(FourCC id) ;
 	   WarpStretch *stretch_[SI_VOICE_COUNT] ;
 public:
-	   int PrepareComplex() ;   // 0 no es complex; 1 mono, 2 estéreo   // trk2als: pantalla de carga; true si es un loop en complex / tonos
+	   int PrepareComplex() ;
+	   // trk2als: la rueda (pitch bend) y el vibrato (modulación) del teclado
+	   // en vivo, por pista: lo que suena en esa pista sube o baja de tono.
+	   // bend en semitonos; mod de 0 a 1
+	   static void SetLiveBend(int track,float semis) ;
+	   static void SetLiveMod(int track,float amount) ;
+	   static float LiveSemis(int voice) ;   // (voz: pista + k * SONG_CHANNEL_COUNT)   // 0 no es complex; 1 mono, 2 estéreo   // trk2als: pantalla de carga; true si es un loop en complex / tonos
 private:
 	   float lastWarpT_[SI_VOICE_COUNT], warpTarget_[SI_VOICE_COUNT] ; // glide con warp complex
 	   std::vector<float> warpIn_[2], warpOut2_[2] ;

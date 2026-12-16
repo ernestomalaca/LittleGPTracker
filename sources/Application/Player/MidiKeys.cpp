@@ -470,6 +470,12 @@ void MidiKeys::run() {
 					push(0x90 | (ev.data.note.channel & 0x0F),ev.data.note.note & 0x7F,ev.data.note.velocity & 0x7F,(unsigned char)dev) ;
 				else if (ev.type == SNDRV_SEQ_EVENT_NOTEON || ev.type == SNDRV_SEQ_EVENT_NOTEOFF)
 					push(0x80 | (ev.data.note.channel & 0x0F),ev.data.note.note & 0x7F,0,(unsigned char)dev) ;
+				else if (ev.type == SNDRV_SEQ_EVENT_PITCHBEND) {   // (la rueda: -8192..8191 -> dos bytes de 7)
+					int u = ev.data.control.value + 8192 ;
+					if (u < 0) u = 0 ;
+					if (u > 16383) u = 16383 ;
+					push(0xE0 | (ev.data.control.channel & 0x0F),u & 0x7F,(u >> 7) & 0x7F,(unsigned char)dev) ;
+				}
 				else if (ev.type == SNDRV_SEQ_EVENT_CONTROLLER)
 					push(0xB0 | (ev.data.control.channel & 0x0F),ev.data.control.param & 0x7F,ev.data.control.value & 0x7F,(unsigned char)dev) ;
 			}
@@ -503,7 +509,7 @@ void MidiKeys::run() {
 					mp.have = 0 ;
 					unsigned char hi = mp.run & 0xF0 ;
 					if (hi == 0x90 && mp.buf[1] == 0) push(0x80 | (mp.run & 0x0F),mp.buf[0],0,mp.dev) ;
-					else if (hi == 0x80 || hi == 0x90 || hi == 0xB0) push(mp.run,mp.buf[0],mp.buf[1],mp.dev) ;
+					else if (hi == 0x80 || hi == 0x90 || hi == 0xB0 || hi == 0xE0) push(mp.run,mp.buf[0],mp.buf[1],mp.dev) ;
 				}
 			}
 			if (drop) {

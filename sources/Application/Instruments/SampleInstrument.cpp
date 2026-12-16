@@ -169,6 +169,7 @@ SampleInstrument::SampleInstrument() {
 		 stretch_[ch]=0 ;
 		 lastWarpT_[ch]=warpTarget_[ch]=1.0f ;
 		 renderParams_[ch].simpler_=false ;
+		 renderParams_[ch].liveBendF_=1.0f ;
 		 renderParams_[ch].warpCache_=0 ;
 		 renderParams_[ch].cacheIdx_=0 ;
 		 renderParams_[ch].cacheFrac_=0 ;
@@ -762,6 +763,7 @@ bool SampleInstrument::Start(int channel, unsigned char midinote, int flags) {
     fixed freqFactor=fl2fp(float(pow(2.0,semis/12.0))) ;
 	rp->baseSpeed_=fp_mul(rp->baseSpeed_,freqFactor) ;
     rp->speed_=rp->baseSpeed_ ;
+    rp->liveBendF_=1.0f ;   // trk2als: (la rueda se aplica en el primer bloque)
 
     // trk2als: glide desde la nota anterior (si seguía sonando)
     rp->glideLeft_=0 ;
@@ -1524,6 +1526,23 @@ bool SampleInstrument::renderVoiceNow(int channel, fixed *buffer, int size, int 
             }
         }
 
+        // trk2als: rueda / vibrato del teclado: en un sample es la velocidad
+        // (como el reescalado del looper de arriba: velocidad y base a la
+        // par). No en los loops que siguen el tempo, ni en el sinte (va en
+        // la nota)
+        if (rp->syncTickSamples_<=0 && !(rp->simpler_ && !zoned_ && GetSimpler(SIP_S_MODE)==SM_SYNTH)) {
+            float semis=LiveSemis(channel) ;
+            float f=(semis>-0.0005f && semis<0.0005f)?1.0f:powf(2.0f,semis/12.0f) ;
+            float was=rp->liveBendF_ ;
+            if (!(was>0.01f && was<100.0f)) was=1.0f ;
+            if (f!=was) {
+                fixed scale=fl2fp(f/was) ;
+                rp->baseSpeed_=fp_mul(rp->baseSpeed_,scale) ;
+                rp->speed_=fp_mul(rp->speed_,scale) ;
+                rp->liveBendF_=f ;
+            }
+        }
+
         bool hasUpdaters = !(rp->activeUpdaters_.empty());
 
         int filterMix = rp->simpler_ ? rp->filterMix_ : filterMix_->GetInt();
@@ -2244,6 +2263,28 @@ int chanchoStickSensPct() {
  ************************************************************/
 
 volatile float chanchoStickSm[4]={0,0,0,0} ;
+
+// trk2als: rueda y vibrato del teclado, por pista (los escribe la interfaz,
+// los lee el audio: un float se escribe de una vez)
+static volatile float liveBend_[SONG_CHANNEL_COUNT] ;
+static volatile float liveMod_[SONG_CHANNEL_COUNT] ;
+void SampleInstrument::SetLiveBend(int track,float semis) {
+	if (track>=0 && track<SONG_CHANNEL_COUNT) liveBend_[track]=semis ;
+}
+void SampleInstrument::SetLiveMod(int track,float amount) {
+	if (track>=0 && track<SONG_CHANNEL_COUNT) liveMod_[track]=amount<0?0:(amount>1?1:amount) ;
+}
+float SampleInstrument::LiveSemis(int voice) {
+	if (voice<0) return 0 ;
+	int t=voice%SONG_CHANNEL_COUNT ;
+	float s=liveBend_[t] ;
+	float m=liveMod_[t] ;
+	if (m>0.001f) {   // vibrato: 5.5 vueltas por segundo, hasta medio semitono
+		double sec=System::GetInstance()->GetClock()/1000.0 ;
+		s+=0.5f*m*float(sin(2.0*3.14159265358979*5.5*sec)) ;
+	}
+	return s ;
+}
 volatile bool chanchoStickPaused=false ;
 
 bool SampleInstrument::IsSynthMode() { return !zoned_ && GetSimpler(SIP_S_MODE)==SM_SYNTH ; }
@@ -2682,7 +2723,7 @@ void SampleInstrument::renderAcid(int channel,renderParams *rp,int size,int ch) 
 	for (int k=0;k<3;k++) { if (mac[k]<0) mac[k]=0 ; if (mac[k]>1) mac[k]=1 ; }
 	acid_->Set(mac[0],mac[1],mac[2],GetSimpler(SIP_S_ADEC)/100.0f,GetSimpler(SIP_S_AACC)/100.0f,
 	           GetSimpler(SIP_S_ASLD)/100.0f,GetSimpler(SIP_S_AWAV)) ;
-	float note=rp->synthNote_+rp->modNote_ ;
+	float note=rp->synthNote_+rp->modNote_+LiveSemis(channel) ;
 	unsigned long nowMs=System::GetInstance()->GetClock() ;
 	if (!rp->synthTrig_) acidEnv_[channel]=rp->envLevel_ ;   // (al disparar ya volvió a 0)
 	// la nota nueva entra a media vuelta (nudge) y la anterior sigue sonando:
@@ -2783,7 +2824,7 @@ void SampleInstrument::renderSynth(int channel,renderParams *rp,int size,int ch)
 	float mac[3]={GetSimpler(SIP_S_SHARM)/100.0f+rp->modMacro_[0],GetSimpler(SIP_S_STIMB)/100.0f+rp->modMacro_[1],
 	              GetSimpler(SIP_S_SMORPH)/100.0f+rp->modMacro_[2]} ;
 	for (int k=0;k<3;k++) { if (mac[k]<0) mac[k]=0 ; if (mac[k]>1) mac[k]=1 ; }
-	v->Render(rp->synthNote_+rp->modNote_,GetSimpler(SIP_S_SENG),mac[0],mac[1],mac[2],&warpOut_[0],size,ch) ;
+	v->Render(rp->synthNote_+rp->modNote_+LiveSemis(channel),GetSimpler(SIP_S_SENG),mac[0],mac[1],mac[2],&warpOut_[0],size,ch) ;
 	// el volumen que mueven (trémolo, velocity...): en rampa a lo largo del bloque
 	{
 		float g1=rp->modGain_ ;

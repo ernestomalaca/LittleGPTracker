@@ -76,6 +76,7 @@ struct renderParams {
     float modVel_ ;          // la velocity de la nota (0..1)
     float modMacro_[3] ;     // lo que se les suma a las macros (0..1)
     float modNote_ ;         // semitonos
+    float liveBendF_ ;       // trk2als: rueda / vibrato del teclado ya aplicados a la velocidad (1 = nada)
     float modCut_ ;          // octavas
     float modRes_ ;          // resonancia (0..1)
     float modPan_ ;          // -1..1

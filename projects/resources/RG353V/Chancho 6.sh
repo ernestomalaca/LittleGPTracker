@@ -73,6 +73,14 @@ if command -v bluetoothctl >/dev/null 2>&1; then
     done
   ) &
 fi
+# trk2als: un FluidSynth del sistema (no es de Chancho) puede quedarse con
+# la tarjeta de sonido: Chancho abría entonces la otra salida y no sonaba
+# nada. Se cierra antes de abrir Chancho
+if pgrep -x fluidsynth >/dev/null 2>&1; then
+  pkill -x fluidsynth 2>/dev/null || sudo -n pkill -x fluidsynth 2>/dev/null
+  sleep 1
+  echo "fluidsynth: estaba ocupando el audio; se cerró ($(pgrep -x fluidsynth >/dev/null 2>&1 && echo 'sigue ahí' || echo 'listo'))" >> log.txt
+fi
 ./chancho6-rg353v.elf >> log.txt 2>&1
 CODE=$?
 echo "=== $(date +%T) salió con código $CODE (134 abort, 139 crash de memoria, 137 forzado)" >> log.txt

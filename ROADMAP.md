@@ -88,11 +88,15 @@ de 2027.
    canal 1 con velocidad; una señal de vida cada 200 ms; la rueda es
    pitch bend (-8192 a 8191, regresa sola a 0); el botón de vibrato es
    el control 1 (modulación), 127 al prender y 0 al soltar.
-   Falta: que Chancho use la rueda (subir y bajar el tono de la nota en
-   vivo) y la modulación (vibrato). Hoy los ignora.
+   Rueda y vibrato (15 dic): la rueda sube y baja dos semitonos lo que
+   suena en la pista que recibe ese teclado; el control 1 le mete vibrato
+   (5.5 por segundo, hasta medio semitono). En el sinte va en la nota; en
+   el Sampler y los kits, en la velocidad; los loops que siguen el tempo
+   no se tocan. Probado en el simulador que llegan a la pista; no oído.
    Ojo (15 dic): un FluidSynth del sistema, que no es de Chancho, ocupó
    la tarjeta de sonido y Chancho abrió la otra salida (sin sonido). Se
-   arregló reiniciando. Sin saber qué lo arrancó.
+   arregló reiniciando. Sin saber qué lo arrancó. Ahora el lanzador lo
+   cierra antes de abrir Chancho y lo anota en el registro.
    Falta probar dos controladores a la vez.
    Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el
    mismo puerto antes de que Chancho notara la caída, y se quedaba sin

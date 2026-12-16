@@ -108,6 +108,10 @@ void AppWindow::DispatchMidi() {
                 any = true;
             }
             if (any) { notes = true; redraw = true; }
+            for (int k = 0; k < SONG_CHANNEL_COUNT; k++) {   // (y sin rueda ni vibrato)
+                SampleInstrument::SetLiveBend(k, 0);
+                SampleInstrument::SetLiveMod(k, 0);
+            }
             continue;
         }
         unsigned char hi = e.status & 0xF0;
@@ -118,9 +122,12 @@ void AppWindow::DispatchMidi() {
             if (r == 3) learned = true;
             if (r) continue;
         }
-        if (hi != 0x90 && hi != 0x80) continue;   // perillas: después
+        // trk2als: la rueda (pitch bend) y el vibrato (control 1, modulación)
+        // van a la misma pista que las notas
+        bool bendMsg = hi == 0xE0, modMsg = hi == 0xB0 && e.d1 == 1;
+        if (hi != 0x90 && hi != 0x80 && !bendMsg && !modMsg) continue;   // otras perillas: después
         bool on = hi == 0x90 && e.d2 > 0;
-        if (!on) {   // se suelta donde se tocó (aunque el cursor ya esté en otra pista)
+        if (!on && !bendMsg && !modMsg) {   // se suelta donde se tocó (aunque el cursor ya esté en otra pista)
             for (size_t k = 0; k < held.size();) {
                 if (held[k].note != e.d1 || held[k].dev != e.dev) { k++; continue; }
                 int hc = held[k].ch;
@@ -156,6 +163,13 @@ void AppWindow::DispatchMidi() {
             if (MidiCapture::RecState(&recCh)) ch = recCh;
             if (ch < 0 || ch >= SONG_CHANNEL_COUNT || !project->TrackExists(ch)) continue;
             targets[nt++] = ch;
+        }
+        if (bendMsg || modMsg) {   // dos semitonos para cada lado, como casi todos los teclados
+            for (int t = 0; t < nt; t++) {
+                if (bendMsg) SampleInstrument::SetLiveBend(targets[t], float(((e.d2 << 7) | e.d1) - 8192) / 8192.0f * 2.0f);
+                else SampleInstrument::SetLiveMod(targets[t], e.d2 / 127.0f);
+            }
+            continue;
         }
         for (size_t k = 0; k < held.size();)   // (la de esa tecla, en la pista que sea)
             if (held[k].note == e.d1 && held[k].dev == e.dev) held.erase(held.begin() + k); else k++;
