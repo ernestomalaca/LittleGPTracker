@@ -92,7 +92,8 @@ de 2027.
    suena en la pista que recibe ese teclado; el control 1 le mete vibrato
    (5.5 por segundo, hasta medio semitono). En el sinte va en la nota; en
    el Sampler y los kits, en la velocidad; los loops que siguen el tempo
-   no se tocan. Probado en el simulador que llegan a la pista; no oído.
+   no se tocan. Probado por Ernesto en la consola con el keytar (16 dic):
+   «funciona brutal».
    Ojo (15 dic): un FluidSynth del sistema, que no es de Chancho, ocupó
    la tarjeta de sonido y Chancho abrió la otra salida (sin sonido). Se
    arregló reiniciando. Sin saber qué lo arrancó. Ahora el lanzador lo
