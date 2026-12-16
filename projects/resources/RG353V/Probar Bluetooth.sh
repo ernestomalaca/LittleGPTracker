@@ -1,7 +1,7 @@
 #!/bin/bash
 # Prueba si la consola puede usar un controlador MIDI por Bluetooth (no abre
 # Chancho 6). Pon el ROLI (o el controlador) en modo Bluetooth ANTES de abrir
-# esto desde Ports (sirve para el Akai LPD8 Wireless, el ROLI...). La pantalla queda negra ~45 s: busca aparatos, y si
+# esto desde Ports (sirve para el Akai LPD8 Wireless, el keytar Yamaha SHS-300, el ROLI...). La pantalla queda negra ~45 s: busca aparatos, y si
 # encuentra un Lightpad / BLOCK / ROLI intenta emparejarlo. Vuelve solo al
 # menú. El reporte queda en chancho6/bluetooth.txt
 DIR="$(cd "$(dirname "$0")" && pwd)/chancho6"
@@ -36,11 +36,22 @@ sudo -n true 2>/dev/null && BT="sudo -n bluetoothctl"
   timeout 22 $BT --timeout 20 scan on 2>&1 | tail -30
   echo "--- lo que vio"
   $BT devices 2>&1
-  MAC=$($BT devices 2>/dev/null | grep -i -E "akai|lpd8|lightpad|block|roli|widi|shs|midi" | head -1 | awk '{print $2}')
-  if [ -n "$MAC" ]; then
-    echo "--- intentando emparejar $MAC"
+  # trk2als: todos los que parezcan controlador MIDI (por nombre, o porque
+  # anuncian el servicio MIDI 03b80e5a...), no solo el primero: con el Akai
+  # ya guardado, el primero era siempre el Akai y un aparato nuevo (el
+  # keytar Yamaha SHS-300) nunca se probaba
+  N=0
+  for MAC in $($BT devices 2>/dev/null | awk '{print $2}'); do
+    INFO="$($BT info "$MAC" 2>&1)"
+    echo "$INFO" | grep -q -i -E "Name: .*(akai|lpd8|lightpad|block|roli|widi|shs|yamaha|sonogenic|midi)|03b80e5a" || continue
+    N=$((N+1))
+    echo "=============== $MAC: $(echo "$INFO" | grep -m1 'Name:')"
+    if echo "$INFO" | grep -q "Connected: yes" && echo "$INFO" | grep -q "Trusted: yes"; then
+      echo "ya estaba de confianza y conectado: no se toca"
+      continue
+    fi
     echo "--- lo que anuncia (antes de emparejar)"
-    $BT info "$MAC" 2>&1
+    echo "$INFO"
     echo "--- emparejar"
     timeout 20 $BT pair "$MAC" 2>&1
     $BT trust "$MAC" 2>&1
@@ -49,13 +60,15 @@ sudo -n true 2>/dev/null && BT="sudo -n bluetoothctl"
     sleep 4
     echo "--- cómo quedó (¿Connected? ¿servicio MIDI 03b80e5a...?)"
     $BT info "$MAC" 2>&1
+  done
+  if [ "$N" -gt 0 ]; then
     echo "--- lo que dijo el servicio de Bluetooth"
-    command -v journalctl >/dev/null && (sudo -n journalctl -u bluetooth -n 40 --no-pager 2>&1 || journalctl -u bluetooth -n 40 --no-pager 2>&1)
-    echo "--- ¿apareció como puerto MIDI?"
+    command -v journalctl >/dev/null && (sudo -n journalctl -u bluetooth -n 60 --no-pager 2>&1 || journalctl -u bluetooth -n 60 --no-pager 2>&1)
+    echo "--- ¿aparecieron como puerto MIDI?"
     command -v aconnect >/dev/null && aconnect -l
     ls /dev/snd/ 2>&1
   else
-    echo "no vi ningún Akai / LPD8 / ROLI / aparato MIDI"
+    echo "no vi ningún Akai / LPD8 / ROLI / Yamaha / aparato MIDI"
   fi
   echo "--- lo último del sistema (bluetooth)"
   dmesg 2>/dev/null | grep -i -E "bluetooth|hci|btrtl|rtl8821" | tail -25
