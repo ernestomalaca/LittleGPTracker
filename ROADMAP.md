@@ -82,6 +82,17 @@ de 2027.
    controlador fijado lo recibe siempre, y ese controlador deja de seguir
    al cursor (tampoco se va a la pista que graba). Se guarda con el
    proyecto. Probado por Ernesto en la consola con el Akai (14 dic).
+   Keytar Yamaha SHS-300 por Bluetooth (15 dic): se da de alta con
+   "Probar Bluetooth" (como el Akai: emparejar falla, conectar sí) y
+   suena en Chancho. Lo que manda, visto en el registro: notas en el
+   canal 1 con velocidad; una señal de vida cada 200 ms; la rueda es
+   pitch bend (-8192 a 8191, regresa sola a 0); el botón de vibrato es
+   el control 1 (modulación), 127 al prender y 0 al soltar.
+   Falta: que Chancho use la rueda (subir y bajar el tono de la nota en
+   vivo) y la modulación (vibrato). Hoy los ignora.
+   Ojo (15 dic): un FluidSynth del sistema, que no es de Chancho, ocupó
+   la tarjeta de sonido y Chancho abrió la otra salida (sin sonido). Se
+   arregló reiniciando. Sin saber qué lo arrancó.
    Falta probar dos controladores a la vez.
    Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el
    mismo puerto antes de que Chancho notara la caída, y se quedaba sin
