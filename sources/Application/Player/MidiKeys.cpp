@@ -454,8 +454,10 @@ void MidiKeys::run() {
 				if (dev < 0) continue ;
 				{	// trk2als: (registro) los primeros 120 mensajes por Bluetooth de cada
 					// sesión, tal cual, para ver qué manda un controlador nuevo
+					// (sin las señales de vida, tipo 42, que llegan cada 200 ms, ni
+					// las notas, que ya se ven bien: solo lo demás, la rueda, perillas...)
 					static int said = 0 ;
-					if (said < 120) {
+					if (said < 120 && ev.type != SNDRV_SEQ_EVENT_SENSING && ev.type != SNDRV_SEQ_EVENT_NOTEON && ev.type != SNDRV_SEQ_EVENT_NOTEOFF) {
 						said++ ;
 						bool isNote = ev.type == SNDRV_SEQ_EVENT_NOTEON || ev.type == SNDRV_SEQ_EVENT_NOTEOFF ;
 						Trace::Log("MIDIBT","%u ms tipo %d canal %d %s %d valor %d",(unsigned)SDL_GetTicks(),(int)ev.type,
