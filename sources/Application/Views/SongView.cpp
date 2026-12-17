@@ -2876,7 +2876,7 @@ void SongView::openMidiPick() {
     }
     midiPickCh_ = ch;
     int now = project->GetTrackMidiOut(ch);
-    MidiKeys::Connected(midiInList_);
+    MidiKeys::InputNames(midiInList_);   // trk2als: los dados de alta que tocan notas (Puertos MIDI)
     std::string cur = project->GetTrackMidiIn(ch);
     int curIdx = 0;
     for (size_t k = 0; k < midiInList_.size(); k++) if (midiInList_[k] == cur) curIdx = (int)k + 1;

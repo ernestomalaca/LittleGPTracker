@@ -115,7 +115,9 @@ void AppWindow::DispatchMidi() {
             continue;
         }
         unsigned char hi = e.status & 0xF0;
-        {
+        // trk2als: lo que tiene prendido ese aparato en Puertos MIDI (0xFF: pruebas, todo)
+        int pf = e.dev == 0xFF ? 0xFF : MidiKeys::PortFlags(MidiKeys::DevName(e.dev));
+        if (pf & MidiKeys::P_IN_MAPEO) {
             int act = -1, val = 0;
             int r = MidiMap::Handle(e.status, e.d1, e.d2, act, val);
             if (r == 2) acts.push_back(std::make_pair(act, val));
@@ -152,8 +154,8 @@ void AppWindow::DispatchMidi() {
                 for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
                     if (project->TrackExists(k) && project->GetTrackMidiIn(k) == from) targets[nt++] = k;
         }
+        if (!(pf & MidiKeys::P_IN_PISTA)) continue;   // trk2als: ese aparato no toca notas (PISTA apagado)
         if (!nt) {   // sin fijar: como siempre, la pista del cursor
-            if (e.dev != 0xFF && MidiKeys::DevName(e.dev) != MidiKeys::Input()) continue;   // (dejó de estar fijado)
             int ch = d->songX_;
             if (w->_currentView == (View *)w->_instrumentView) {
                 for (int k = 0; k < SONG_CHANNEL_COUNT; k++)
@@ -1585,6 +1587,7 @@ void AppWindow::onUpdate() {
         std::string mi;
         std::string nt;
         bool any = MidiKeys::TakeNotice(nt);   // trk2als: se conectó / desconectó a media sesión
+        MidiKeys::SavePorts();   // trk2als: los puertos dados de alta, a config.xml si algo cambió
         if (MidiKeys::TakeAutoPick(mi) && _currentView) {
             char m[64];
             snprintf(m, sizeof(m), "MIDI in: %s", mi.c_str());

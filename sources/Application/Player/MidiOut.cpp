@@ -1,20 +1,21 @@
 #include "MidiOut.h"
 #include "Application/Surfaces/ControlSurface.h"
 #include "Application/Model/Config.h"
+#include "MidiKeys.h"
 #include "System/Console/Trace.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <vector>
 
 static int clockOn_ = -1 ;   // -1 = aún no se lee del config
 
+// trk2als: el reloj sale si algún puerto dado de alta tiene SYNC (Puertos
+// MIDI). Lo pregunta el reproductor: es solo leer una bandera
 bool MidiOut::ClockOn() {
-	if (clockOn_<0) {
-		const char *v=Config::GetInstance()->GetValue("RELOJMIDI") ;
-		clockOn_=(v && !strcasecmp(v,"SALE")) ? 1 : 0 ;
-	}
-	return clockOn_==1 ;
+	(void)clockOn_ ;
+	return MidiKeys::AnySync() ;
 }
 
 void MidiOut::SetClockOn(bool on) {
@@ -48,7 +49,7 @@ unsigned long long nowUs() {
 	return (unsigned long long)ts.tv_sec*1000000ULL+ts.tv_nsec/1000 ;
 }
 
-struct Port { std::string path ; int fd ; bool surface ; } ;
+struct Port { std::string path ; int fd ; bool surface ; std::string name ; } ;
 
 void *outThread(void *) {
 	std::vector<Port> ports ;
@@ -78,6 +79,11 @@ void *outThread(void *) {
 				p.path=found[i] ;
 				p.fd=fd ;
 				p.surface=MidiOut::IsSurface(found[i].c_str()) ;
+				p.name=MidiKeys::CardName(found[i]) ;
+				if (!p.surface) {   // trk2als: se da de alta (Puertos MIDI)
+					MidiKeys::NotePort(p.name,MidiKeys::P_HAS_OUT) ;
+					MidiKeys::SetOutOpen(p.name,true) ;
+				}
 				ports.push_back(p) ;
 				Trace::Log("MIDI","salida: %s%s",found[i].c_str(),p.surface?" (Launchpad)":"") ;
 			}
@@ -100,9 +106,16 @@ void *outThread(void *) {
 		pthread_mutex_unlock(&lock_) ;
 		for (size_t k=0;k<ports.size();) {
 			if ((m.to==MidiOut::TO_DEVICES && ports[k].surface) || (m.to==MidiOut::TO_SURFACE && !ports[k].surface)) { k++ ; continue ; }
+			if (!ports[k].surface) {   // trk2als: a cada aparato lo que tiene prendido: el reloj (SYNC) o lo de las pistas (PISTA)
+				unsigned char c=m.b[0] ;
+				bool clock=c==0xF8 || c==0xFA || c==0xFB || c==0xFC || c==0xF2 ;
+				int f=MidiKeys::PortFlags(ports[k].name) ;
+				if (!(f&(clock?MidiKeys::P_OUT_SYNC:MidiKeys::P_OUT_PISTA))) { k++ ; continue ; }
+			}
 			int r=write(ports[k].fd,m.b,m.n) ;
 			if (r<0 && errno!=EAGAIN && errno!=EINTR) {   // se desconectó
 				Trace::Log("MIDI","salida cerrada: %s",ports[k].path.c_str()) ;
+				if (!ports[k].surface) MidiKeys::SetOutOpen(ports[k].name,false) ;
 				close(ports[k].fd) ;
 				ports.erase(ports.begin()+k) ;
 				continue ;

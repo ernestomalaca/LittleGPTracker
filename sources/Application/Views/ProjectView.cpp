@@ -273,6 +273,8 @@ ProjectView::ProjectView(GUIWindow &w,ViewData *data):FieldView(w,data) {
     }
     SetFocus(tempoField_);
     ctlOpen_ = false;
+    portsOpen_ = false;
+    portRow_ = portCol_ = 0;
     ctlRow_ = 0;
     ctlFlash_ = -1;
     ctlFlashAt_ = 0;
@@ -290,6 +292,8 @@ void ProjectView::ProcessButtonMask(unsigned short mask,bool pressed) {
     // trk2als: el menú (como las Settings de Live); con R/L/Select, lo de siempre
     bool menu = SupportsShapes() && !(mask & (EPBM_R | EPBM_L | EPBM_SELECT | EPBM_START));
     if (menu && ctlOpen_) { ctlInput(mask); return; }
+    if (menu && portsOpen_) { portsInput(mask); return; }
+    if (!menu && portsOpen_) portsOpen_ = false;
     if (!menu && ctlOpen_) { ctlOpen_ = false; MidiMap::Learn(-1); }
     if (menu) menuInput(mask);
     else FieldView::ProcessButtonMask(mask);
@@ -747,6 +751,11 @@ bool ProjectView::Tick() {
         if (ctlFlash_ >= 0 && t - ctlFlashAt_ > 500) ctlFlash_ = -1;
         if (t - last >= 250) { last = t; return true; }
     }
+    if (portsOpen_) {   // trk2als: lo que se conecta y desconecta, a la vista
+        static unsigned long lastP = 0;
+        unsigned long t = SDL_GetTicks();
+        if (t - lastP >= 500) { lastP = t; return true; }
+    }
     if (!msg_.empty() && SDL_GetTicks() - msgAt_ >= 2000) {
         msg_.clear();
         return true;
@@ -800,8 +809,7 @@ void ProjectView::buildMenu() {
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
     add(5, "Grabar MIDI", 0, MK_RECBARS, 0, 4, 1, 1);   // trk2als: Y + Start en la Session: cuántos compases (o libre)
     add(5, "Controlador", 0, MK_CTRL, 0, 0, 0, 0);   // trk2als: grabar, play, pistas... desde el MIDI
-    add(5, "MIDI in", 0, MK_MIDIIN, 0, 1, 1, 1);   // trk2als: de qué aparato se escuchan notas y controles
-    add(5, "Sync out", 0, MK_CLOCK, 0, 1, 1, 1);   // trk2als: tempo y play/stop a una máquina de afuera
+    add(5, "Puertos MIDI", 0, MK_PORTS, 0, 0, 0, 0);   // trk2als: los aparatos dados de alta: qué entra y qué sale (como en Live)
     add(5, "LP + pantalla", 0, MK_LPSCREEN, 0, 1, 1, 1);   // trk2als: el Launchpad y la pantalla cambian juntos de modo
     add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
     add(5, "Sensibilidad", 0, MK_STICKSENS, 10, 100, 5, 25);   // trk2als: de las palancas
@@ -847,6 +855,15 @@ std::string ProjectView::menuValue(const MItem &it) {
     }
     if (it.kind == MK_AUDIOGAIN) { snprintf(b, sizeof(b), "%+d dB", AudioIO::InputGain()); return b; }
     if (it.kind == MK_LIMITER) return AudioIO::Limiter() ? "sí" : "no";
+    if (it.kind == MK_PORTS) {
+        std::vector<MidiKeys::Port> l;
+        MidiKeys::Ports(l);
+        int on = 0;
+        for (size_t k = 0; k < l.size(); k++) if (l[k].inNow || l[k].outNow) on++;
+        if (l.empty()) return "ninguno";
+        snprintf(b, sizeof(b), "%d de %d", on, (int)l.size());
+        return b;
+    }
     if (it.kind == MK_CTRL) {
         int n = MidiMap::Count();
         if (!n) return "sin asignar";
@@ -1067,6 +1084,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         if (d) menuChange(it, d);
         else if (mask == EPBM_A) {
             if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
+            else if (it.kind == MK_PORTS) { portsOpen_ = true; portRow_ = 0; portCol_ = 0; isDirty_ = true; }
             else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
             else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN || it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT || it.kind == MK_MONITOR || it.kind == MK_LIMITER) menuChange(it, 1);
         }
@@ -1100,6 +1118,126 @@ void ProjectView::ctlInput(unsigned short mask) {
         if (MidiMap::Learning() >= 0) MidiMap::Learn(-1);
         else ctlOpen_ = false;
     }
+}
+
+
+/************************************************************
+ trk2als: Puertos MIDI, como en Live. Un renglón por cada entrada y cada
+ salida de los aparatos dados de alta (los que se han conectado alguna vez).
+ Entrada: PISTA (toca notas) y MAPEO (sus controles aprenden acciones).
+ Salida: PISTA (lo que mandan las pistas) y SYNC (el reloj). Arriba / abajo
+ el renglón, < > la casilla, A la prende o apaga, B + A olvida el aparato
+ (si no está conectado), B sale
+ ************************************************************/
+struct PortRow { std::string name; bool out, now, bt; int flags; };
+static void portRows(std::vector<PortRow> &rows) {
+    rows.clear();
+    std::vector<MidiKeys::Port> l;
+    MidiKeys::Ports(l);
+    for (int pass = 0; pass < 2; pass++)
+        for (size_t k = 0; k < l.size(); k++) {
+            if (!(l[k].flags & (pass ? MidiKeys::P_HAS_OUT : MidiKeys::P_HAS_IN))) continue;
+            PortRow r;
+            r.name = l[k].name;
+            r.out = pass == 1;
+            r.now = pass ? l[k].outNow : l[k].inNow;
+            r.bt = (l[k].flags & MidiKeys::P_BT) != 0;
+            r.flags = l[k].flags;
+            rows.push_back(r);
+        }
+}
+// la bandera de cada casilla (0 PISTA, 1 SYNC, 2 MAPEO); 0 = no aplica
+static int portBit(bool out, int col) {
+    if (col == 0) return out ? MidiKeys::P_OUT_PISTA : MidiKeys::P_IN_PISTA;
+    if (col == 1) return out ? MidiKeys::P_OUT_SYNC : 0;
+    return out ? 0 : MidiKeys::P_IN_MAPEO;
+}
+
+void ProjectView::portsInput(unsigned short mask) {
+    isDirty_ = true;
+    std::vector<PortRow> rows;
+    portRows(rows);
+    int n = (int)rows.size();
+    if (portRow_ >= n) portRow_ = n ? n - 1 : 0;
+    if (mask == EPBM_B) { portsOpen_ = false; return; }
+    if (!n) { if (mask == EPBM_LEFT) portsOpen_ = false; return; }
+    const PortRow &r = rows[portRow_];
+    if ((mask & EPBM_B) && (mask & EPBM_A)) {
+        if (MidiKeys::ForgetPort(r.name)) notify((r.name + " olvidado").c_str());
+        else notify("está conectado: desconéctalo primero");
+        return;
+    }
+    if (mask == EPBM_UP) portRow_ = (portRow_ + n - 1) % n;
+    else if (mask == EPBM_DOWN) portRow_ = (portRow_ + 1) % n;
+    else if (mask == EPBM_LEFT || mask == EPBM_RIGHT) {
+        int c = portCol_, d = mask == EPBM_RIGHT ? 1 : -1;
+        for (;;) {   // la siguiente casilla que aplica
+            c += d;
+            if (c < 0 || c > 2) break;
+            if (portBit(r.out, c)) { portCol_ = c; return; }
+        }
+        if (mask == EPBM_LEFT) portsOpen_ = false;   // (de la primera, sale)
+        return;
+    }
+    else if (mask == EPBM_A) {
+        int bit = portBit(r.out, portCol_);
+        if (!bit) return;
+        MidiKeys::SetPortFlags(r.name, r.flags ^ bit);
+        MidiKeys::SavePorts();
+        return;
+    }
+    if (!portBit(rows[portRow_].out, portCol_)) portCol_ = 0;   // (en el renglón nuevo, una que aplique)
+}
+
+void ProjectView::drawPorts() {
+    GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL);
+    GUIColor acc = ColorOf(CD_HILITE2);
+    GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));
+    GUIColor dim = Mix(bg, fg, 50), faint = Mix(bg, fg, 28);
+    GUIColor green(29, 219, 109);
+    const int X = 12, W = 616;
+    const int CX[3] = {404, 484, 564};   // el centro de PISTA, SYNC y MAPEO
+    static const char *cname[3] = {"PISTA", "SYNC", "MAPEO"};
+    DrawText(X + 8, 44, "PUERTOS MIDI", dim, 1);
+    std::vector<PortRow> rows;
+    portRows(rows);
+    if (rows.empty()) {
+        DrawText(X + 16, 90, "conecta un aparato MIDI:", dim, 1);
+        DrawText(X + 16, 114, "aparece aquí solo", dim, 1);
+    }
+    for (int c = 0; c < 3; c++) DrawText(CX[c] - 8 * TextLen(cname[c]), 44, cname[c], dim, 1);
+    // de 11 en 11 renglones (con encabezados de entradas y salidas)
+    const int PER = 11;
+    int first = portRow_ >= PER ? portRow_ - PER + 1 : 0;
+    int y = 66;
+    bool lastOut = false, any = false;
+    for (int i = first; i < (int)rows.size() && i < first + PER; i++) {
+        const PortRow &r = rows[i];
+        if (!any || r.out != lastOut) {   // ENTRAN / SALEN
+            DrawText(X + 8, y + 4, r.out ? "SALEN" : "ENTRAN", faint, 1);
+            y += 24;
+            any = true;
+            lastOut = r.out;
+        }
+        bool here = i == portRow_;
+        if (here) FillRect(X, y, W, 28, card, 6);
+        FillRect(X + 12, y + 10, 8, 8, r.now ? green : faint, 4);   // conectado o no
+        std::string nm = r.name;
+        if (nm.size() > 18) nm = nm.substr(0, 18);
+        DrawText(X + 28, y + 6, nm.c_str(), r.now ? fg : dim, 1);
+        if (r.bt) DrawText(X + 28 + 16 * TextLen(nm.c_str()) + 8, y + 6, "BT", faint, 1);
+        for (int c = 0; c < 3; c++) {
+            int bit = portBit(r.out, c);
+            int cx = CX[c];
+            if (here && c == portCol_ && bit) FrameRect(cx - 14, y + 1, 28, 26, acc, 4, 2);
+            if (!bit) DrawText(cx - 8, y + 6, "-", faint, 1);
+            else if (r.flags & bit) FillRect(cx - 7, y + 7, 14, 14, acc, 7);
+            else FillRect(cx - 3, y + 11, 6, 6, faint, 3);
+        }
+        y += 30;
+    }
+    FillRect(12, 432, 616, 2, rule);
+    DrawText(16, 446, "A prende/apaga  B+A olvida  B sale", dim, 1);
 }
 
 void ProjectView::CtlFlash(int action) {
@@ -1143,6 +1281,7 @@ void ProjectView::drawCtl() {
 
 void ProjectView::drawMenu() {
     if (ctlOpen_) { drawCtl(); return; }
+    if (portsOpen_) { drawPorts(); return; }
     GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL);
     GUIColor acc = ColorOf(CD_HILITE2);
     GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));

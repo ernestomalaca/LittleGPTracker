@@ -98,6 +98,16 @@ de 2027.
    la tarjeta de sonido y Chancho abrió la otra salida (sin sonido). Se
    arregló reiniciando. Sin saber qué lo arrancó. Ahora el lanzador lo
    cierra antes de abrir Chancho y lo anota en el registro.
+   Puertos MIDI, como en Live (16 dic). Parte 1 hecha: Proyecto > Tempo
+   y MIDI > Puertos MIDI. Cada aparato que se conecta queda dado de alta
+   (config.xml, MIDIPUERTOS), con sus entradas y salidas: PISTA (toca
+   notas / manda lo de las pistas), SYNC (sale el reloj) y MAPEO (sus
+   controles aprenden acciones). Se quitan "MIDI in" y "Sync out": todas
+   las entradas con PISTA tocan, y "Recibir MIDI de" lista solo esas.
+   Probado en el simulador (la página, PISTA apagado no toca, el reloj
+   sale solo con SYNC). Falta en la consola.
+   Parte 2: buscar y dar de alta por Bluetooth desde esa página.
+   Parte 3: arriba, las superficies de control (Mikro, Captain).
    Falta probar dos controladores a la vez.
    Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el
    mismo puerto antes de que Chancho notara la caída, y se quedaba sin

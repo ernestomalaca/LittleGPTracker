@@ -63,7 +63,7 @@ private:
   // trk2als: el Proyecto como las Settings de Live: secciones a la izquierda,
   // sus ajustes a la derecha, todo con letra grande
   struct MItem { const char *label; Variable *v; int kind, min, max, small, big, action; };
-  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS, MK_CTRL, MK_CLOCK, MK_MIDIIN, MK_LPSCREEN, MK_AUDIOIN, MK_AUDIOOUT, MK_MONITOR, MK_AUDIOGAIN, MK_LIMITER };
+  enum { MK_VAR, MK_ACTION, MK_WARP, MK_WEB, MK_SCENENEXT, MK_HINTS, MK_STICKS, MK_STICKSENS, MK_RECBARS, MK_CTRL, MK_CLOCK, MK_MIDIIN, MK_LPSCREEN, MK_AUDIOIN, MK_AUDIOOUT, MK_MONITOR, MK_AUDIOGAIN, MK_LIMITER, MK_PORTS };
   enum { MSECS = 10, MITEMS = 8 };
   MItem mItem_[MSECS][MITEMS];
   int mCount_[MSECS];
@@ -80,6 +80,12 @@ private:
   unsigned long ctlFlashAt_;
   void ctlInput(unsigned short mask);
   void drawCtl();
+  // trk2als: Puertos MIDI (como en Live): cada aparato dado de alta, con
+  // PISTA, SYNC y MAPEO al entrar y al salir
+  bool portsOpen_;
+  int portRow_, portCol_;
+  void portsInput(unsigned short mask);
+  void drawPorts();
   UIField *btnField_[7];
   std::string msg_;
   unsigned long msgAt_;

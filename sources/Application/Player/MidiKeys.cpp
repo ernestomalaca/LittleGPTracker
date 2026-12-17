@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <string>
 #include <vector>
@@ -35,6 +36,138 @@ static unsigned long nowMs() {
 	return (unsigned long)ts.tv_sec*1000+ts.tv_nsec/1000000 ;
 }
 
+
+// ---- trk2als: los puertos dados de alta ---------------------------------
+static pthread_mutex_t pLock = PTHREAD_MUTEX_INITIALIZER ;   // (nunca se pide qLock con éste puesto)
+struct PReg { std::string name ; int flags ; bool outOpen ; } ;
+static std::vector<PReg> preg_ ;
+static bool pLoaded_ = false, pDirty_ = false, oldClock_ = false ;
+
+static volatile bool anySync_ = false ;
+static void syncCalc() {   // (con pLock)
+	bool on = false ;
+	for (size_t k = 0; k < preg_.size(); k++)
+		if ((preg_[k].flags & MidiKeys::P_HAS_OUT) && (preg_[k].flags & MidiKeys::P_OUT_SYNC)) on = true ;
+	anySync_ = on ;
+}
+bool MidiKeys::AnySync() { return anySync_ ; }
+
+void MidiKeys::LoadPorts() {
+	pthread_mutex_lock(&pLock) ;
+	if (!pLoaded_) {
+		pLoaded_ = true ;
+		const char *c = Config::GetInstance()->GetValue("RELOJMIDI") ;   // (el Sync out de antes)
+		oldClock_ = c && !strcasecmp(c,"SALE") ;
+		const char *v = Config::GetInstance()->GetValue("MIDIPUERTOS") ;
+		std::string all = v ? v : "" ;
+		size_t a = 0 ;
+		while (a < all.size()) {   // nombre=banderas,nombre=banderas
+			size_t b = all.find(',',a) ;
+			if (b == std::string::npos) b = all.size() ;
+			std::string it = all.substr(a,b-a) ;
+			size_t eq = it.find('=') ;
+			if (eq != std::string::npos && eq > 0) {
+				PReg r ;
+				r.name = it.substr(0,eq) ;
+				r.flags = atoi(it.c_str()+eq+1) ;
+				r.outOpen = false ;
+				preg_.push_back(r) ;
+			}
+			a = b + 1 ;
+		}
+		syncCalc() ;
+	}
+	pthread_mutex_unlock(&pLock) ;
+}
+
+
+static PReg *pFind(const std::string &n) {   // (con pLock)
+	for (size_t k = 0; k < preg_.size(); k++) if (preg_[k].name == n) return &preg_[k] ;
+	return 0 ;
+}
+
+void MidiKeys::NotePort(const std::string &name, int has) {
+	if (name.empty()) return ;
+	pthread_mutex_lock(&pLock) ;
+	PReg *r = pFind(name) ;
+	if (!r) {
+		PReg n ;
+		n.name = name ;
+		n.flags = 0 ;
+		n.outOpen = false ;
+		preg_.push_back(n) ;
+		r = &preg_.back() ;
+		Trace::Log("MIDI","dado de alta: %s",name.c_str()) ;
+	}
+	int add = has & ~r->flags ;
+	if (add & P_HAS_IN) add |= P_IN_PISTA | P_IN_MAPEO ;   // la primera vez: todo prendido
+	if (add & P_HAS_OUT) {
+		add |= P_OUT_PISTA ;
+		if (oldClock_) add |= P_OUT_SYNC ;   // el reloj, como lo tenía el menú de antes (Sync out)
+	}
+	if (add) { r->flags |= add ; pDirty_ = true ; syncCalc() ; }
+	pthread_mutex_unlock(&pLock) ;
+}
+
+int MidiKeys::PortFlags(const std::string &name) {
+	pthread_mutex_lock(&pLock) ;
+	PReg *r = pFind(name) ;
+	int f = r ? r->flags : 0 ;
+	pthread_mutex_unlock(&pLock) ;
+	return f ;
+}
+
+void MidiKeys::SetPortFlags(const std::string &name, int flags) {
+	pthread_mutex_lock(&pLock) ;
+	PReg *r = pFind(name) ;
+	if (r && r->flags != flags) { r->flags = flags ; pDirty_ = true ; syncCalc() ; }
+	pthread_mutex_unlock(&pLock) ;
+}
+
+void MidiKeys::SetOutOpen(const std::string &name, bool open) {
+	pthread_mutex_lock(&pLock) ;
+	PReg *r = pFind(name) ;
+	if (r) r->outOpen = open ;
+	pthread_mutex_unlock(&pLock) ;
+}
+
+void MidiKeys::SavePorts() {
+	pthread_mutex_lock(&pLock) ;
+	bool d = pDirty_ ;
+	pDirty_ = false ;
+	std::string all ;
+	for (size_t k = 0; k < preg_.size(); k++) {
+		char b[16] ;
+		snprintf(b,sizeof(b),"=%d",preg_[k].flags) ;
+		if (!all.empty()) all += "," ;
+		all += preg_[k].name + b ;
+	}
+	pthread_mutex_unlock(&pLock) ;
+	if (d) Config::GetInstance()->SetPersistent("MIDIPUERTOS",all.c_str()) ;
+}
+
+std::string MidiKeys::CardName(const std::string &path) {
+	std::string name = "prueba" ;
+	int card = -1, d = -1 ;
+	if (sscanf(path.c_str(),"/dev/snd/midiC%dD%d",&card,&d) != 2) return name ;
+	char p[64] ;
+	snprintf(p,sizeof(p),"/proc/asound/card%d/id",card) ;
+	name.clear() ;
+	int fd = open(p,O_RDONLY) ;   // (fopen aquí es el del FileSystem)
+	if (fd >= 0) {
+		char b[64] = {0} ;
+		int n = read(fd,b,sizeof(b)-1) ;
+		if (n > 0) name.assign(b,n) ;
+		close(fd) ;
+	}
+	std::string clean ;   // (sin comas ni ; ni = para el config)
+	for (size_t i = 0; i < name.size(); i++)
+		if (isalnum((unsigned char)name[i]) || name[i] == '_' || name[i] == '-') clean += name[i] ;
+	char n[16] ;
+	snprintf(n,sizeof(n),"tarjeta%d",card) ;
+	return clean.empty() ? std::string(n) : clean ;
+}
+
 MidiKeys *MidiKeys::GetInstance() {
 	static MidiKeys k ;
 	return &k ;
@@ -50,6 +183,7 @@ static void *midiThread(void *) {
 void MidiKeys::Start() {
 	if (started_) return ;
 	started_ = true ;
+	LoadPorts() ;   // trk2als: los puertos dados de alta (antes del hilo)
 	pthread_mutex_lock(&qLock) ;
 	loadInput() ;   // (antes del hilo: él no lee config.xml)
 	pthread_mutex_unlock(&qLock) ;
@@ -117,6 +251,51 @@ void MidiKeys::Connected(std::vector<std::string> &names) {
 	pthread_mutex_unlock(&qLock) ;
 }
 
+void MidiKeys::Ports(std::vector<Port> &out) {
+	out.clear() ;
+	std::vector<std::string> now ;
+	pthread_mutex_lock(&qLock) ;   // (primero los conectados, luego la lista: nunca los dos candados)
+	for (size_t k = 0; k < open_.size(); k++) now.push_back(names_[open_[k]]) ;
+	pthread_mutex_unlock(&qLock) ;
+	pthread_mutex_lock(&pLock) ;
+	for (size_t k = 0; k < preg_.size(); k++) {
+		Port p ;
+		p.name = preg_[k].name ;
+		p.flags = preg_[k].flags ;
+		p.outNow = preg_[k].outOpen ;
+		p.inNow = false ;
+		for (size_t j = 0; j < now.size(); j++) if (now[j] == p.name) p.inNow = true ;
+		out.push_back(p) ;
+	}
+	pthread_mutex_unlock(&pLock) ;
+}
+
+bool MidiKeys::ForgetPort(const std::string &name) {
+	std::vector<Port> l ;
+	Ports(l) ;
+	for (size_t k = 0; k < l.size(); k++) if (l[k].name == name && (l[k].inNow || l[k].outNow)) return false ;
+	pthread_mutex_lock(&pLock) ;
+	for (size_t k = 0; k < preg_.size(); k++)
+		if (preg_[k].name == name) { preg_.erase(preg_.begin()+k) ; pDirty_ = true ; break ; }
+	syncCalc() ;
+	pthread_mutex_unlock(&pLock) ;
+	return true ;
+}
+
+void MidiKeys::InputNames(std::vector<std::string> &out) {
+	out.clear() ;
+	pthread_mutex_lock(&pLock) ;
+	for (size_t k = 0; k < preg_.size(); k++)
+		if ((preg_[k].flags & P_HAS_IN) && (preg_[k].flags & P_IN_PISTA)) out.push_back(preg_[k].name) ;
+	pthread_mutex_unlock(&pLock) ;
+}
+
+// trk2als: ¿se escucha a ese aparato? (tocar, aprender acciones, o fijado a una pista)
+static bool isPinned(const std::string &n) ;
+static bool inOk(const std::string &n) {   // (con qLock: PortFlags pide pLock, que va después)
+	return (MidiKeys::PortFlags(n) & (MidiKeys::P_IN_PISTA|MidiKeys::P_IN_MAPEO)) || isPinned(n) ;
+}
+
 bool MidiKeys::TakeNotice(std::string &text) {
 	pthread_mutex_lock(&qLock) ;
 	bool any = !notice_.empty() ;
@@ -141,8 +320,9 @@ static void portOpened(int dev) {
 	pthread_mutex_lock(&qLock) ;
 	open_.push_back(dev) ;
 	if (!scanning_ && dev >= 0 && dev < (int)names_.size()) notice_ = names_[dev] + " conectado" ;
-	if (input_.empty() && dev >= 0 && dev < (int)names_.size() && !surface_[dev]) { input_ = names_[dev] ; autoPick_ = true ; }
+	std::string nm = (dev >= 0 && dev < (int)names_.size() && !surface_[dev]) ? names_[dev] : std::string() ;
 	pthread_mutex_unlock(&qLock) ;
+	if (!nm.empty()) MidiKeys::NotePort(nm,MidiKeys::P_HAS_IN) ;   // trk2als: se da de alta (ya no hay MIDI in �nico)
 }
 static void portClosed(int dev) {
 	bool tell = false ;
@@ -151,7 +331,7 @@ static void portClosed(int dev) {
 	if (dev >= 0 && dev < (int)names_.size()) {
 		notice_ = names_[dev] + " desconectado" ;
 		// el que tocaba (MIDI in): se callan las notas que dejó sonando
-		if (!surface_[dev] && (names_[dev] == input_ || isPinned(names_[dev]))) {
+		if (!surface_[dev] && inOk(names_[dev])) {
 			MidiKeyEvent e ;
 			e.status = MidiKeys::GONE ; e.d1 = e.d2 = 0 ; e.dev = (unsigned char)dev ;
 			queue_.push_back(e) ;
@@ -189,28 +369,7 @@ static unsigned char nameIndex(const std::string &name) {
 
 // /dev/snd/midiC2D0 -> /proc/asound/card2/id ("Minilab3")
 static unsigned char devIndex(const std::string &path) {
-	std::string name = "prueba" ;
-	int card = -1, d = -1 ;
-	if (sscanf(path.c_str(),"/dev/snd/midiC%dD%d",&card,&d) == 2) {
-		char p[64] ;
-		snprintf(p,sizeof(p),"/proc/asound/card%d/id",card) ;
-		name.clear() ;
-		int fd = open(p,O_RDONLY) ;   // (fopen aquí es el del FileSystem)
-		if (fd >= 0) {
-			char b[64] = {0} ;
-			int n = read(fd,b,sizeof(b)-1) ;
-			if (n > 0) name.assign(b,n) ;
-			close(fd) ;
-		}
-		std::string clean ;   // (sin comas ni ; para el config)
-		for (size_t i = 0; i < name.size(); i++)
-			if (isalnum((unsigned char)name[i]) || name[i] == '_' || name[i] == '-') clean += name[i] ;
-		char n[16] ;
-		snprintf(n,sizeof(n),"tarjeta%d",card) ;
-		name = clean.empty() ? std::string(n) : clean ;
-		// (los puertos de un mismo aparato cuentan como uno)
-	}
-	return nameIndex(name) ;
+	return nameIndex(MidiKeys::CardName(path)) ;   // (los puertos de un mismo aparato cuentan como uno)
 }
 
 // ---- trk2als: controladores por Bluetooth -----------------------------
@@ -290,6 +449,7 @@ static void seqScan(int fd, int me, int port, std::vector<SeqSrc> &src) {
 			bool first = true ;
 			for (size_t k = 0; k < src.size(); k++) if (src[k].dev == s.dev) first = false ;
 			src.push_back(s) ;
+			MidiKeys::NotePort(clean,MidiKeys::P_HAS_IN|MidiKeys::P_BT) ;   // trk2als: (por Bluetooth)
 			if (first) portOpened(s.dev) ;
 			Trace::Log("MIDI","controlador por Bluetooth: %s (%d:%d)",clean.c_str(),s.client,s.port) ;
 		}
@@ -323,23 +483,23 @@ void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2, un
 	pthread_mutex_lock(&qLock) ;
 	gotN++ ;
 	if (dev < names_.size()) logFrom = names_[dev] ;
-	if (dev < names_.size() && !surface_[dev] && (names_[dev] == input_ || isPinned(names_[dev]))) okN++ ;
+	if (dev < names_.size() && !surface_[dev] && inOk(names_[dev])) okN++ ;
 	if (time(0) != logAt) { logAt = time(0) ; logNow = true ; lg = gotN ; lo = okN ; lf = logFrom ; li = input_ ; gotN = okN = 0 ; }
 	if (surface_[dev]) {   // la superficie de control: a su fila
 		if (surfQ_.size() < 256) surfQ_.push_back(e) ;
 	} else {
 	// MIDI in: solo el aparato escogido
 	// (y los fijados a una pista)
-	if (dev >= names_.size() || (names_[dev] != input_ && !isPinned(names_[dev]))) {
+	if (dev >= names_.size() || !inOk(names_[dev])) {
 		pthread_mutex_unlock(&qLock) ;
-		if (logNow) Trace::Log("MIDI","llegaron %d de %s, aceptados %d (MIDI in: %s)",lg,lf.c_str(),lo,li.c_str()) ;
+		if (logNow) Trace::Log("MIDI","llegaron %d de %s, aceptados %d",lg,lf.c_str(),lo) ;
 		return ;
 	}
 	if (queue_.size() < 512) queue_.push_back(e) ;
 	}
 	if (!told_) { told_ = true ; tell = true ; }
 	pthread_mutex_unlock(&qLock) ;
-	if (logNow) Trace::Log("MIDI","llegaron %d de %s, aceptados %d (MIDI in: %s)",lg,lf.c_str(),lo,li.c_str()) ;
+	if (logNow) Trace::Log("MIDI","llegaron %d de %s, aceptados %d",lg,lf.c_str(),lo) ;
 #ifdef SDL2
 	if (tell) {
 		SDL_Event ev ;
@@ -538,6 +698,17 @@ std::string MidiKeys::Input() { return "" ; }
 void MidiKeys::SetInput(const std::string &) {}
 void MidiKeys::Connected(std::vector<std::string> &n) { n.clear() ; }
 void MidiKeys::SetPinned(const std::vector<std::string> &) {}
+void MidiKeys::Ports(std::vector<Port> &o) { o.clear() ; }
+int MidiKeys::PortFlags(const std::string &) { return 0 ; }
+void MidiKeys::SetPortFlags(const std::string &, int) {}
+bool MidiKeys::ForgetPort(const std::string &) { return true ; }
+void MidiKeys::NotePort(const std::string &, int) {}
+void MidiKeys::SetOutOpen(const std::string &, bool) {}
+void MidiKeys::InputNames(std::vector<std::string> &o) { o.clear() ; }
+void MidiKeys::SavePorts() {}
+void MidiKeys::LoadPorts() {}
+bool MidiKeys::AnySync() { return false ; }
+std::string MidiKeys::CardName(const std::string &) { return "" ; }
 bool MidiKeys::TakeAutoPick(std::string &) { return false ; }
 bool MidiKeys::TakeNotice(std::string &) { return false ; }
 bool MidiKeys::PopSurface(MidiKeyEvent &) { return false ; }
