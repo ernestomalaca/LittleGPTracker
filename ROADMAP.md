@@ -198,3 +198,4 @@ Que una rola hecha en Chancho suene igual en Live.
 - Puertos MIDI parte 2: renglón "+ Buscar por Bluetooth" al final de Puertos MIDI; busca ~20 s, enseña solo aparatos MIDI (ya está / nuevo), A da de alta (emparejar, confianza, conectar). Probado en la consola: funciona.
 - Menú Tempo y MIDI: "Controlador" ahora se llama "MIDI Map", con Puertos MIDI arriba. "LP + pantalla" salió del menú; regresa dentro de Puertos MIDI con las superficies de control (después de la 1.0).
 - Vista de loop: LARGO ahora es el largo del loop (HASTA - DESDE + 1). Mover LARGO corre HASTA (y DESDE hacia atrás si no cabe); mover DESDE/HASTA cambia LARGO. La celda dura lo que el loop (ya no se repite adentro). Pedido al hacer canción (16 dic). Falta probar en la consola.
+- Session: A mantenida medio segundo sobre un clip MIDI = "clip clonado": la celda queda con una copia nueva e independiente (variación); A rápida sigue lanzando. Probado en simulador (16 dic); falta en la consola.

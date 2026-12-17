@@ -82,6 +82,8 @@ class SongView : public View, public LaunchHost, public SurfaceHost {
     bool updatingChain_; // .Flag that tells we're updating chain
     // trk2als: navegación de Joy2Live
     bool aOpenPending_;  // A sobre un clip: al soltar (sin moverse) se abre
+    unsigned long aPressMs_;   // trk2als: cuándo se apretó (mantenerla medio segundo: clip clonado)
+    void cloneInPlace();
     bool bTap_;          // B tocada sola: al soltar quita mute y solo
     void openCell();     // abre la phrase (MIDI) o el clip (audio) de la celda
     void createClip();   // celda vacía: clip nuevo de un compás

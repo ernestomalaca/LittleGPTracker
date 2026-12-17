@@ -70,6 +70,7 @@ SongView::SongView(GUIWindow &w, ViewData *viewData, const char *song)
     followSeen_ = -1;
     armed_ = false;
     aOpenPending_ = false;
+    aPressMs_ = 0;
     bTap_ = false;
 
     updatingChain_ = false;
@@ -1613,6 +1614,27 @@ bool SongView::moveMark(int dx, int dy) {
     return true;
 }
 
+// trk2als: clip clonado: la celda se queda con una copia nueva e independiente
+// del clip (sus notas, su largo y su loop); el original sigue donde esté
+void SongView::cloneInPlace() {
+    unsigned char *pos = viewData_->GetCurrentSongPointer();
+    unsigned char current = *pos;
+    int col = viewData_->songX_;
+    if (current == 0xFF || isAudioColumn(col)) return;
+    unsigned short next = newClipId();
+    if (next == NO_MORE_CLIP) { View::SetNotification("ya no caben más clips"); return; }
+    MixerService::GetInstance()->Lock();
+    viewData_->song_->clips_->Copy(current, next);
+    int ls, le;
+    if (viewData_->song_->GetClipLoop(current, ls, le))
+        viewData_->song_->SetClipLoop(next, ls, le);
+    *pos = (unsigned char)next;
+    MixerService::GetInstance()->Unlock();
+    nameNewChain((unsigned char)next);
+    View::SetNotification("clip clonado");
+    isDirty_ = true;
+}
+
 // Select + A con algo marcado: la copia va justo abajo (como Duplicar en Live)
 void SongView::duplicateMark() {
     GUIRect r = markRect();
@@ -2357,6 +2379,7 @@ void SongView::processNormalButtonMask(unsigned int mask) {
                 unsigned char *cell = viewData_->GetCurrentSongPointer();
                 if (*cell != 0xFF) {
                     aOpenPending_ = true;      // trk2als: se lanza al soltar A
+                    aPressMs_ = System::GetInstance()->GetClock();   // (o, mantenida, clona)
                 } else {
                     // trk2als: como el botoncito de stop de Live en los slots vacíos;
                     // si se lo habías quitado (B + A), A se lo vuelve a poner
@@ -3156,6 +3179,15 @@ bool SongView::followScroll() {
 }
 
 void SongView::AnimationUpdate() {
+    // trk2als: A mantenida medio segundo sobre un clip MIDI (sin flechas):
+    // en esa misma celda queda una copia independiente (una variación)
+    if (aOpenPending_ && !headerMode_ && !rowMode_ && !isAudioColumn(viewData_->songX_) &&
+        System::GetInstance()->GetClock() - aPressMs_ >= 500) {
+        aOpenPending_ = false;   // (al soltar ya no se lanza)
+        if (!sesNowValid_) { takeSesSnap(sesNow_); sesNowValid_ = true; }
+        cloneInPlace();
+        checkHistory();
+    }
     bool scrolled = followScroll();
     if (blockGrid()) {   // trk2als: los medidores por pista, ~12 veces por segundo
         if (scrolled) blockRedraw();
