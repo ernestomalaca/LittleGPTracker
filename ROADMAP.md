@@ -165,6 +165,9 @@ Que una rola hecha en Chancho suene igual en Live.
 - Chancho como app para Mac (primero) y PC (cuando haya quien lo pruebe).
 - Pulir tonos, pensado para el Sampler.
 - Hardware propio, vista de arreglo, el primo de Nanoloop.
+- Recibir reloj MIDI (16 dic): una entrada con SYNC prendido manda el
+  tempo, play y stop (para seguir algo por cable sin Link, como la
+  DrumBrute). Hoy Chancho lo ignora; para sincronizar basta Link.
 
 ## Congelado (sigue como está, sin trabajo ni pruebas)
 
