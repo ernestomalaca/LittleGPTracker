@@ -467,6 +467,185 @@ static void seqScan(int fd, int me, int port, std::vector<SeqSrc> &src) {
 	}
 }
 
+
+// ---- trk2als: buscar por Bluetooth ---------------------------------------
+static pthread_mutex_t btLock = PTHREAD_MUTEX_INITIALIZER ;
+static std::vector<MidiKeys::BtDev> btFound_ ;
+static bool btBusy_ = false ;
+static unsigned long btUntil_ = 0 ;
+static std::string btMsg_ ;
+static std::vector<std::string> btQueue_ ;   // los que hay que dar de alta
+
+// una orden de bluetoothctl (con sudo si se puede, y con tope de tiempo):
+// lo que respondió. TRK_BTCTL: otro programa, para probar sin Bluetooth
+static std::string btRun(const std::string &args, int secs) {
+	static int sudo = -1 ;
+	if (sudo < 0) sudo = system("sudo -n true >/dev/null 2>&1") == 0 ? 1 : 0 ;
+	const char *alt = getenv("TRK_BTCTL") ;
+	char t[16] ;
+	snprintf(t,sizeof(t),"%d",secs) ;
+	// (aquí FILE es el del FileSystem de Chancho: la respuesta va a un
+	// archivo y se lee con open/read)
+	const char *tmp = "/tmp/chancho-bt.txt" ;
+	std::string cmd = std::string("timeout ") + t + " " + (sudo && !alt ? "sudo -n " : "") + (alt ? alt : "bluetoothctl") + " " + args + " >" + tmp + " 2>&1" ;
+	std::string out ;
+	int r = system(cmd.c_str()) ;
+	(void)r ;
+	int fd = open(tmp,O_RDONLY) ;
+	if (fd < 0) return out ;
+	char b[1024] ;
+	int n ;
+	while ((n = read(fd,b,sizeof(b))) > 0 && out.size() < 65536) out.append(b,n) ;
+	close(fd) ;
+	return out ;
+}
+
+static std::string btField(const std::string &info, const char *key) {   // "Name: SHS-300" -> SHS-300
+	size_t k = info.find(key) ;
+	if (k == std::string::npos) return "" ;
+	k += strlen(key) ;
+	size_t e = info.find('\n',k) ;
+	std::string v = info.substr(k,e == std::string::npos ? std::string::npos : e-k) ;
+	while (!v.empty() && (v[0] == ' ' || v[0] == '\t')) v.erase(0,1) ;
+	while (!v.empty() && (v[v.size()-1] == '\r' || v[v.size()-1] == ' ')) v.erase(v.size()-1) ;
+	return v ;
+}
+
+static bool btIsMidi(const std::string &info) {
+	if (info.find("03b80e5a") != std::string::npos) return true ;   // el servicio MIDI por Bluetooth
+	std::string n = btField(info,"Name:") ;
+	for (size_t i = 0; i < n.size(); i++) n[i] = (char)tolower((unsigned char)n[i]) ;
+	static const char *w[] = {"akai","lpd8","lightpad","block","roli","widi","shs","yamaha","sonogenic","midi",0} ;
+	for (int i = 0; w[i]; i++) if (n.find(w[i]) != std::string::npos) return true ;
+	return false ;
+}
+
+static void btLook() {   // lo que ve el Bluetooth ahora: los MIDI, a la lista
+	std::string all = btRun("devices",8) ;
+	size_t a = 0 ;
+	while (a < all.size()) {
+		size_t e = all.find('\n',a) ;
+		if (e == std::string::npos) e = all.size() ;
+		std::string line = all.substr(a,e-a) ;
+		a = e + 1 ;
+		size_t d = line.find("Device ") ;
+		if (d == std::string::npos || line.size() < d + 24) continue ;
+		std::string mac = line.substr(d+7,17) ;
+		bool had = false ;
+		pthread_mutex_lock(&btLock) ;
+		for (size_t k = 0; k < btFound_.size(); k++) if (btFound_[k].mac == mac) had = true ;
+		pthread_mutex_unlock(&btLock) ;
+		if (had) continue ;
+		std::string info = btRun("info " + mac,8) ;
+		if (!btIsMidi(info)) continue ;
+		MidiKeys::BtDev dv ;
+		dv.mac = mac ;
+		dv.name = btField(info,"Name:") ;
+		if (dv.name.empty()) dv.name = mac ;
+		dv.state = btField(info,"Trusted:") == "yes" ? MidiKeys::BT_KNOWN : MidiKeys::BT_NEW ;
+		pthread_mutex_lock(&btLock) ;
+		btFound_.push_back(dv) ;
+		pthread_mutex_unlock(&btLock) ;
+		Trace::Log("MIDI","bluetooth: encontrado %s (%s)%s",dv.name.c_str(),mac.c_str(),dv.state == MidiKeys::BT_KNOWN ? " ya de confianza" : "") ;
+	}
+}
+
+static void btSetState(const std::string &mac, int st) {
+	pthread_mutex_lock(&btLock) ;
+	for (size_t k = 0; k < btFound_.size(); k++) if (btFound_[k].mac == mac) btFound_[k].state = st ;
+	pthread_mutex_unlock(&btLock) ;
+}
+
+static void *btThread(void *) {
+	// el servicio, por si está apagado (sin él, bluetoothctl espera para siempre)
+	if (!getenv("TRK_BTCTL")) {
+		if (system("command -v bluetoothctl >/dev/null 2>&1") != 0) {
+			pthread_mutex_lock(&btLock) ;
+			btMsg_ = "esta consola no tiene Bluetooth" ;
+			btBusy_ = false ;
+			pthread_mutex_unlock(&btLock) ;
+			return 0 ;
+		}
+		if (system("systemctl is-active --quiet bluetooth 2>/dev/null") != 0) {
+			Trace::Log("MIDI","bluetooth: el servicio estaba apagado; se prende") ;
+			int r = system("sudo -n systemctl start bluetooth >/dev/null 2>&1; sleep 3") ;
+			(void)r ;
+		}
+	}
+	btRun("power on",8) ;
+	// la búsqueda corre aparte (20 s); mientras, cada 3 s se mira qué hay
+	std::string cmd = std::string("timeout 22 ") + (getenv("TRK_BTCTL") ? getenv("TRK_BTCTL") : "bluetoothctl") + " --timeout 20 scan on >/dev/null 2>&1 &" ;
+	if (!getenv("TRK_BTCTL") && system("sudo -n true >/dev/null 2>&1") == 0) cmd = "timeout 22 sudo -n bluetoothctl --timeout 20 scan on >/dev/null 2>&1 &" ;
+	int r = system(cmd.c_str()) ;
+	(void)r ;
+	for (;;) {
+		btLook() ;
+		std::vector<std::string> q ;
+		pthread_mutex_lock(&btLock) ;
+		q.swap(btQueue_) ;
+		bool over = nowMs() > btUntil_ ;
+		pthread_mutex_unlock(&btLock) ;
+		for (size_t k = 0; k < q.size(); k++) {   // dar de alta (como el guion)
+			const std::string &mac = q[k] ;
+			Trace::Log("MIDI","bluetooth: dando de alta %s",mac.c_str()) ;
+			btRun("pair " + mac,20) ;   // (con el Akai y el keytar falla, y no importa)
+			btRun("trust " + mac,8) ;
+			btRun("connect " + mac,20) ;
+			std::string info = btRun("info " + mac,8) ;
+			bool ok = btField(info,"Connected:") == "yes" ;
+			btSetState(mac,ok ? MidiKeys::BT_DONE : MidiKeys::BT_FAILED) ;
+			Trace::Log("MIDI","bluetooth: %s %s",mac.c_str(),ok ? "conectado y de confianza" : "no se pudo conectar") ;
+		}
+		pthread_mutex_lock(&btLock) ;
+		bool more = !btQueue_.empty() ;
+		if (over && !more) { btBusy_ = false ; pthread_mutex_unlock(&btLock) ; break ; }
+		pthread_mutex_unlock(&btLock) ;
+		usleep(over ? 300000 : 3000000) ;
+	}
+	return 0 ;
+}
+
+void MidiKeys::BtSearch() {
+	pthread_mutex_lock(&btLock) ;
+	if (btBusy_) { pthread_mutex_unlock(&btLock) ; return ; }
+	btBusy_ = true ;
+	btFound_.clear() ;
+	btQueue_.clear() ;
+	btMsg_.clear() ;
+	btUntil_ = nowMs() + 21000 ;
+	pthread_mutex_unlock(&btLock) ;
+	pthread_t t ;
+	if (pthread_create(&t,0,btThread,0) == 0) pthread_detach(t) ;
+	else { pthread_mutex_lock(&btLock) ; btBusy_ = false ; pthread_mutex_unlock(&btLock) ; }
+}
+
+void MidiKeys::BtAdd(const std::string &mac) {
+	pthread_mutex_lock(&btLock) ;
+	for (size_t k = 0; k < btFound_.size(); k++)
+		if (btFound_[k].mac == mac && btFound_[k].state != BT_ADDING) { btFound_[k].state = BT_ADDING ; btQueue_.push_back(mac) ; }
+	bool idle = !btBusy_ ;
+	if (idle) btBusy_ = true ;
+	pthread_mutex_unlock(&btLock) ;
+	if (idle) {   // (ya había terminado de buscar: un hilo solo para dar de alta)
+		pthread_mutex_lock(&btLock) ;
+		btUntil_ = 0 ;
+		pthread_mutex_unlock(&btLock) ;
+		pthread_t t ;
+		if (pthread_create(&t,0,btThread,0) == 0) pthread_detach(t) ;
+	}
+}
+
+bool MidiKeys::BtStatus(std::vector<BtDev> &out, int &secsLeft, std::string &msg) {
+	pthread_mutex_lock(&btLock) ;
+	out = btFound_ ;
+	unsigned long n = nowMs() ;
+	secsLeft = btBusy_ && btUntil_ > n ? int((btUntil_ - n + 999) / 1000) : 0 ;
+	msg = btMsg_ ;
+	bool busy = btBusy_ ;
+	pthread_mutex_unlock(&btLock) ;
+	return busy ;
+}
+
 void MidiKeys::push(unsigned char status, unsigned char d1, unsigned char d2, unsigned char dev) {
 	MidiKeyEvent e ;
 	e.status = status ;
@@ -707,6 +886,9 @@ void MidiKeys::SetOutOpen(const std::string &, bool) {}
 void MidiKeys::InputNames(std::vector<std::string> &o) { o.clear() ; }
 void MidiKeys::SavePorts() {}
 void MidiKeys::LoadPorts() {}
+void MidiKeys::BtSearch() {}
+void MidiKeys::BtAdd(const std::string &) {}
+bool MidiKeys::BtStatus(std::vector<BtDev> &o, int &s, std::string &m) { o.clear() ; s = 0 ; m = "sin Bluetooth" ; return false ; }
 bool MidiKeys::AnySync() { return false ; }
 std::string MidiKeys::CardName(const std::string &) { return "" ; }
 bool MidiKeys::TakeAutoPick(std::string &) { return false ; }

@@ -275,6 +275,8 @@ ProjectView::ProjectView(GUIWindow &w,ViewData *data):FieldView(w,data) {
     ctlOpen_ = false;
     portsOpen_ = false;
     portRow_ = portCol_ = 0;
+    btOpen_ = false;
+    btRow_ = 0;
     ctlRow_ = 0;
     ctlFlash_ = -1;
     ctlFlashAt_ = 0;
@@ -293,7 +295,7 @@ void ProjectView::ProcessButtonMask(unsigned short mask,bool pressed) {
     bool menu = SupportsShapes() && !(mask & (EPBM_R | EPBM_L | EPBM_SELECT | EPBM_START));
     if (menu && ctlOpen_) { ctlInput(mask); return; }
     if (menu && portsOpen_) { portsInput(mask); return; }
-    if (!menu && portsOpen_) portsOpen_ = false;
+    if (!menu && portsOpen_) { portsOpen_ = false; btOpen_ = false; }
     if (!menu && ctlOpen_) { ctlOpen_ = false; MidiMap::Learn(-1); }
     if (menu) menuInput(mask);
     else FieldView::ProcessButtonMask(mask);
@@ -1084,7 +1086,7 @@ bool ProjectView::menuInput(unsigned short mask) {
         if (d) menuChange(it, d);
         else if (mask == EPBM_A) {
             if (it.kind == MK_CTRL) { ctlOpen_ = true; ctlRow_ = 0; MidiMap::Learn(-1); isDirty_ = true; }
-            else if (it.kind == MK_PORTS) { portsOpen_ = true; portRow_ = 0; portCol_ = 0; isDirty_ = true; }
+            else if (it.kind == MK_PORTS) { portsOpen_ = true; btOpen_ = false; portRow_ = 0; portCol_ = 0; isDirty_ = true; }
             else if (it.kind == MK_ACTION || it.kind == MK_WEB) menuAction(it.action);
             else if (it.kind == MK_WARP || it.kind == MK_SCENENEXT || it.kind == MK_HINTS || it.kind == MK_STICKS || it.kind == MK_CLOCK || it.kind == MK_MIDIIN || it.kind == MK_LPSCREEN || it.kind == MK_AUDIOIN || it.kind == MK_AUDIOOUT || it.kind == MK_MONITOR || it.kind == MK_LIMITER) menuChange(it, 1);
         }
@@ -1161,20 +1163,27 @@ static int portBit(bool out, int col) {
 
 void ProjectView::portsInput(unsigned short mask) {
     isDirty_ = true;
+    if (btOpen_) { btInput(mask); return; }
     std::vector<PortRow> rows;
     portRows(rows);
-    int n = (int)rows.size();
-    if (portRow_ >= n) portRow_ = n ? n - 1 : 0;
+    int n = (int)rows.size();   // (el renglón n: + Buscar por Bluetooth)
+    if (portRow_ > n) portRow_ = n;
     if (mask == EPBM_B) { portsOpen_ = false; return; }
-    if (!n) { if (mask == EPBM_LEFT) portsOpen_ = false; return; }
+    if (portRow_ == n) {
+        if (mask == EPBM_UP && n) portRow_ = n - 1;
+        else if (mask == EPBM_DOWN) portRow_ = 0;
+        else if (mask == EPBM_LEFT) portsOpen_ = false;
+        else if (mask == EPBM_A) { btOpen_ = true; btRow_ = 0; MidiKeys::BtSearch(); }
+        return;
+    }
     const PortRow &r = rows[portRow_];
     if ((mask & EPBM_B) && (mask & EPBM_A)) {
         if (MidiKeys::ForgetPort(r.name)) notify((r.name + " olvidado").c_str());
         else notify("está conectado: desconéctalo primero");
         return;
     }
-    if (mask == EPBM_UP) portRow_ = (portRow_ + n - 1) % n;
-    else if (mask == EPBM_DOWN) portRow_ = (portRow_ + 1) % n;
+    if (mask == EPBM_UP) portRow_ = (portRow_ + n) % (n + 1);
+    else if (mask == EPBM_DOWN) portRow_ = portRow_ + 1;
     else if (mask == EPBM_LEFT || mask == EPBM_RIGHT) {
         int c = portCol_, d = mask == EPBM_RIGHT ? 1 : -1;
         for (;;) {   // la siguiente casilla que aplica
@@ -1192,7 +1201,7 @@ void ProjectView::portsInput(unsigned short mask) {
         MidiKeys::SavePorts();
         return;
     }
-    if (!portBit(rows[portRow_].out, portCol_)) portCol_ = 0;   // (en el renglón nuevo, una que aplique)
+    if (portRow_ < n && !portBit(rows[portRow_].out, portCol_)) portCol_ = 0;   // (en el renglón nuevo, una que aplique)
 }
 
 void ProjectView::drawPorts() {
@@ -1242,8 +1251,72 @@ void ProjectView::drawPorts() {
         }
         y += 30;
     }
+    {   // + Buscar por Bluetooth (el último renglón)
+        bool here = portRow_ == (int)rows.size();
+        y += 6;
+        if (y > 400) y = 400;
+        if (here) FillRect(X, y, W, 28, card, 6);
+        if (here) FrameRect(X, y, W, 28, acc, 6, 2);
+        DrawText(X + 14, y + 6, "+ Buscar por Bluetooth", acc, 1);
+    }
     FillRect(12, 432, 616, 2, rule);
-    DrawText(16, 446, "A prende/apaga  B+A olvida  B sale", dim, 1);
+    DrawText(16, 446, portRow_ == (int)rows.size() ? "A busca aparatos nuevos  B sale" : "A prende/apaga  B+A olvida  B sale", dim, 1);
+}
+
+// trk2als: buscar por Bluetooth: lo que encuentra (solo aparatos MIDI);
+// A da de alta el elegido, B regresa a la lista
+void ProjectView::btInput(unsigned short mask) {
+    std::vector<MidiKeys::BtDev> l;
+    int secs = 0;
+    std::string msg;
+    MidiKeys::BtStatus(l, secs, msg);
+    int n = (int)l.size();
+    if (mask == EPBM_B || mask == EPBM_LEFT) { btOpen_ = false; return; }
+    if (!n) { if (mask == EPBM_A) MidiKeys::BtSearch(); return; }   // (ya terminó sin nada: A busca otra vez)
+    if (btRow_ >= n) btRow_ = n - 1;
+    if (mask == EPBM_UP) btRow_ = (btRow_ + n - 1) % n;
+    else if (mask == EPBM_DOWN) btRow_ = (btRow_ + 1) % n;
+    else if (mask == EPBM_A) {
+        const MidiKeys::BtDev &d = l[btRow_];
+        if (d.state == MidiKeys::BT_ADDING) return;
+        MidiKeys::BtAdd(d.mac);
+    }
+}
+
+void ProjectView::drawBt() {
+    GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL);
+    GUIColor acc = ColorOf(CD_HILITE2);
+    GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));
+    GUIColor dim = Mix(bg, fg, 50);
+    GUIColor green(29, 219, 109), red(255, 90, 90);
+    const int X = 12, W = 616;
+    std::vector<MidiKeys::BtDev> l;
+    int secs = 0;
+    std::string msg;
+    bool busy = MidiKeys::BtStatus(l, secs, msg);
+    DrawText(X + 8, 44, "BUSCAR POR BLUETOOTH", dim, 1);
+    char b[64];
+    if (!msg.empty()) snprintf(b, sizeof(b), "%s", msg.c_str());
+    else if (secs > 0) snprintf(b, sizeof(b), "Buscando... %d s", secs);
+    else if (busy) snprintf(b, sizeof(b), "Dando de alta...");
+    else snprintf(b, sizeof(b), l.empty() ? "No encontré aparatos MIDI" : "Listo");
+    DrawText(X + 8, 72, b, acc, 1);
+    if (l.empty() && !busy) DrawText(X + 8, 110, "Prende el aparato en modo Bluetooth", dim, 1);
+    if (l.empty() && !busy) DrawText(X + 8, 134, "y A busca otra vez", dim, 1);
+    for (int i = 0; i < (int)l.size() && i < 9; i++) {
+        int y = 104 + i * 34;
+        bool here = i == btRow_;
+        if (here) { FillRect(X, y, W, 30, card, 6); FrameRect(X, y, W, 30, acc, 6, 2); }
+        std::string nm = l[i].name;
+        if (nm.size() > 22) nm = nm.substr(0, 22);
+        DrawText(X + 14, y + 7, nm.c_str(), fg, 1);
+        static const char *st[5] = {"nuevo", "ya está", "conectando...", "listo", "no se pudo"};
+        int s = l[i].state < 0 || l[i].state > 4 ? 0 : l[i].state;
+        GUIColor sc = s == MidiKeys::BT_DONE || s == MidiKeys::BT_KNOWN ? green : s == MidiKeys::BT_FAILED ? red : acc;
+        DrawText(X + W - 12 - 16 * TextLen(st[s]), y + 7, st[s], sc, 1);
+    }
+    FillRect(12, 432, 616, 2, rule);
+    DrawText(16, 446, "A da de alta   B regresa", dim, 1);
 }
 
 void ProjectView::CtlFlash(int action) {
@@ -1289,7 +1362,7 @@ void ProjectView::drawCtl() {
 
 void ProjectView::drawMenu() {
     if (ctlOpen_) { drawCtl(); return; }
-    if (portsOpen_) { drawPorts(); return; }
+    if (portsOpen_) { if (btOpen_) drawBt(); else drawPorts(); return; }
     GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL);
     GUIColor acc = ColorOf(CD_HILITE2);
     GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));

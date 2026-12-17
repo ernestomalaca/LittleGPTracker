@@ -84,6 +84,10 @@ private:
   // PISTA, SYNC y MAPEO al entrar y al salir
   bool portsOpen_;
   int portRow_, portCol_;
+  bool btOpen_;   // trk2als: buscando por Bluetooth (dentro de Puertos MIDI)
+  int btRow_;
+  void btInput(unsigned short mask);
+  void drawBt();
   void portsInput(unsigned short mask);
   void drawPorts();
   UIField *btnField_[7];

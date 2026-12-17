@@ -66,6 +66,16 @@ public:
 	static void SavePorts() ;   // (la interfaz) a config.xml, si algo cambió
 	static void LoadPorts() ;   // (la interfaz, al arrancar)
 	static std::string CardName(const std::string &path) ;   // /dev/snd/midiC2D0 -> "Minilab3"
+	// trk2als: buscar y dar de alta un aparato MIDI por Bluetooth desde
+	// Chancho (Puertos MIDI > + Buscar por Bluetooth), como el guion "Probar
+	// Bluetooth": prende el servicio, busca unos 20 s y enseña solo aparatos
+	// MIDI; dar de alta = emparejar (puede fallar, no importa), confianza y
+	// conectar. Todo en un hilo aparte (bluetoothctl tarda)
+	struct BtDev { std::string mac, name ; int state ; } ;   // state: BT_*
+	enum { BT_NEW = 0, BT_KNOWN, BT_ADDING, BT_DONE, BT_FAILED } ;
+	static void BtSearch() ;            // empieza a buscar (si no está buscando)
+	static void BtAdd(const std::string &mac) ;
+	static bool BtStatus(std::vector<BtDev> &out, int &secsLeft, std::string &msg) ;   // true: sigue buscando
 	enum { EVENT_CODE = 0x4D49 } ;
 	// en la cola: se desconectó el MIDI in (se callan sus notas)
 	enum { GONE = 0xFF } ;    // SDL_USEREVENT: hay MIDI en la cola

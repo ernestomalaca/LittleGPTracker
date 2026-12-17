@@ -194,3 +194,5 @@ Que una rola hecha en Chancho suene igual en Live.
   que el complex nunca se quede sin margen. Entra al 1.0 solo si en las
   pruebas vuelve a callarse un loop al mover el tempo; hoy solo pasó con
   cambios exagerados.
+
+- Puertos MIDI parte 2: renglón "+ Buscar por Bluetooth" al final de Puertos MIDI; busca ~20 s, enseña solo aparatos MIDI (ya está / nuevo), A da de alta (emparejar, confianza, conectar). Probado en simulador con un Bluetooth de mentira; falta en la consola.
