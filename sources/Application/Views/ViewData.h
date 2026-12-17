@@ -79,6 +79,7 @@ public:
 	int curveListN_ ;
 	unsigned int curveFocus_ ;  // al volver al instrumento: el foco ahí
 	bool fxFromMixer_ ;         // trk2als: se llegó a FX desde la mixer: R + ← regresa a ella
+	int fxChainOverride_ ;      // trk2als: FX de otra cadena (8 = el master), abiertos desde la mixer
 	int fxOpenSlot_ ;           // trk2als: la mixer abre el instrumento directo en FX 1 / FX 2 (-1 nada)
 	unsigned int curveLastID_ ; // la última curva (Select tocado en el clip vuelve a ella)
 	int kitPitch_, kitPitchCh_ ; // trk2als: kit: el pad en el que estabas (clip <-> instrumento), y de qué pista

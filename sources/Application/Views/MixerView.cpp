@@ -47,7 +47,7 @@ MixerView::MixerView(GUIWindow &w,ViewData *viewData):View(w,viewData) {
     mixerRow_ = 1; // start on volume row
     for (int i = 0; i < 9; i++) vuL_[i] = vuR_[i] = 0;
     for (int i = 0; i < 18; i++) vuShown_[i] = 0;
-    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = ROW_VOL; aSnapOn_ = false; mapState_ = 0; mapAxis_ = -1;
+    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = ROW_VOL; aSnapOn_ = false; masterPrevCol_ = -1; backToMaster_ = false; mapState_ = 0; mapAxis_ = -1;
     previousViewType_ = VT_SONG; // Default to SongView
     for (int i = 0; i < 9; i++) {
         vuBarHeightsL_[i] = 0;
@@ -77,7 +77,14 @@ void MixerView::onStop() {
 }
 
 // Stay on the same column as SongView
-void MixerView::OnFocus() { viewData_->mixerCol_ = viewData_->songX_; }
+void MixerView::OnFocus() {
+    viewData_->mixerCol_ = viewData_->songX_;
+    if (backToMaster_) {   // trk2als: de vuelta de los FX del master: en el master
+        backToMaster_ = false;
+        masterOn_ = true;
+        viewData_->mixerCol_ = stripCols() - 1;
+    }
+}
 
 void MixerView::updateCursor(int dx,int dy) {
     if (dy != 0) {
@@ -205,7 +212,21 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
         }
         if (pressed) tapKey_ = (p == EPBM_R || p == EPBM_L) ? p : 0;
         else {
-            if (p == 0 && tapKey_) { masterOn_ = (tapKey_ == EPBM_R); isDirty_ = true; }
+            if (p == 0 && tapKey_) {
+                // trk2als: R: el master a la vista y el cursor en él (sus FX,
+                // su ECO y su REV); L: de vuelta a la pista donde estabas
+                if (tapKey_ == EPBM_R) {
+                    int last = stripCols() - 1;
+                    if (viewData_->mixerCol_ != last || !masterShown()) masterPrevCol_ = viewData_->mixerCol_;
+                    masterOn_ = true;
+                    viewData_->mixerCol_ = last;
+                    if (fxRow_ == ROW_VOL) fxRow_ = ROW_FX1;   // (el master no tiene fader que mover)
+                } else {
+                    masterOn_ = false;
+                    if (masterPrevCol_ >= 0) { viewData_->mixerCol_ = masterPrevCol_; masterPrevCol_ = -1; }
+                }
+                isDirty_ = true;
+            }
             if (p == 0) tapKey_ = 0;
             return;
         }
@@ -1197,9 +1218,15 @@ void MixerView::fxDelete() {
 void MixerView::fxOpen() {
     int c = fxCol(), s = fxRow_;
     if (c < 0 || s < 0 || s > 1) return;
-    if (c == InsertFx::MASTER) { View::SetNotification("FX del master: muy pronto"); return; }
     Project *pj = viewData_->project_;
-    int ii = pj->GetTrackInstrument(c);
+    int track = c;
+    if (c == InsertFx::MASTER) {   // el master no tiene instrumento: sus tarjetas se ven desde el de una pista
+        track = -1;
+        if (masterPrevCol_ >= 0 && pj->GetTrackInstrument(masterPrevCol_) >= 0) track = masterPrevCol_;
+        for (int t = 0; t < 8 && track < 0; t++) if (pj->GetTrackInstrument(t) >= 0) track = t;
+        if (track < 0) { View::SetNotification("hace falta una pista MIDI para abrir los FX del master"); return; }
+    }
+    int ii = pj->GetTrackInstrument(track);
     if (ii < 0 && pj->IsAudioChannel(c)) {   // pista de audio: el loop del cursor, o el primero que haya
         Song *song = viewData_->song_;
         int row = viewData_->songY_ + viewData_->songOffset_;
@@ -1210,9 +1237,11 @@ void MixerView::fxOpen() {
     if (ii < 0) { View::SetNotification("esta pista no tiene dónde abrir sus FX"); return; }
     viewData_->currentInstrument_ = ii;
     viewData_->instrumentFromSong_ = true;
-    viewData_->songX_ = c;
+    viewData_->songX_ = track;
+    viewData_->fxChainOverride_ = (c == InsertFx::MASTER) ? InsertFx::MASTER : -1;
     viewData_->fxOpenSlot_ = s;
     viewData_->fxFromMixer_ = true;
+    backToMaster_ = (c == InsertFx::MASTER);
     ViewType vt = VT_INSTRUMENT;
     ViewEvent ve(VET_SWITCH_VIEW, &vt);
     SetChanged();

@@ -56,8 +56,11 @@ de 2027.
    rehace (efectos, envíos y volúmenes). ★ graba y Select + ★ captura lo
    que se mueve en la mixer en el clip que suena. El master con sus dos FX.
    Parte 1 hecha (16 dic, probada en el simulador): renglones, apagar,
-   borrar, abrir y deshacer. Falta: grabar / capturar (y el volumen como
-   curva), y abrir los FX del master.
+   borrar, abrir y deshacer. B + A en ECO / REV con curva sonando borra
+   la curva del clip. R lleva el cursor al master y L regresa a la pista
+   donde estabas; A abre los FX del master (sin curvas por ahora).
+   Falta: grabar / capturar (y el volumen como curva) y editar las
+   curvas desde la mixer.
 3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
    disparado por los golpes del kit.
 4. **Afinar la grabación de audio.** Grabar con la interfaz es parte de

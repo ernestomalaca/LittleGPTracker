@@ -58,6 +58,8 @@ private:
     float vuL_[9], vuR_[9];
     int vuShown_[18];           // lo que se pintó (para no repintar de más)
     unsigned long lastVu_;
+    bool backToMaster_;         // trk2als: se fue a los FX del master: al volver, el cursor en él
+    int masterPrevCol_;         // trk2als: la pista donde estabas antes de ir al master (L regresa)
     bool masterOn_;             // con todas las pistas ocupadas: el master encima de la última (R / L)
     int tapKey_;
     unsigned short gesture_;

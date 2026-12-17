@@ -3120,6 +3120,10 @@ void InstrumentView::drawWaveform() {
 
 // trk2als: FX: la pista de este instrumento (sus efectos son de la pista)
 int InstrumentView::fxChain() {
+	if (fxMode_ && viewData_->fxChainOverride_>=0) {   // trk2als: los FX del master (desde la mixer)
+		g_fxNameChain=viewData_->fxChainOverride_ ;
+		return viewData_->fxChainOverride_ ;
+	}
 	int tr=ownerTrack(viewData_) ;
 	if (tr<0) tr=viewData_->songX_ ;
 	if (tr<0 || tr>=SONG_CHANNEL_COUNT) tr=0 ;
@@ -3185,6 +3189,7 @@ void InstrumentView::fxSync() {
 // significan nada; se borran de una vez y Select + L las regresa con el tipo
 void InstrumentView::fxDropLanes(int slot,int oldType,const short *oldPar) {
 	int c=fxChain() ;
+	if (c<0 || c>=SONG_CHANNEL_COUNT) return ;   // (el master no tiene clips con curvas)
 	Song *song=viewData_->song_ ;
 	std::vector<int> clips ;
 	bool audio=viewData_->project_->IsAudioChannel(c) ;
@@ -3232,7 +3237,7 @@ void InstrumentView::fxDropLanes(int slot,int oldType,const short *oldPar) {
 // entrar / salir de FX (Select + → / Select + ←)
 void InstrumentView::setFxMode(bool on) {
 	if (on==fxMode_) return ;
-	if (!on) InsertFx::Watch(-1) ;   // (las gráficas: el audio ya no guarda nada)
+	if (!on) { InsertFx::Watch(-1) ; viewData_->fxChainOverride_=-1 ; if (g_fxNameChain>=SONG_CHANNEL_COUNT) g_fxNameChain=0 ; }   // (los del master solo mientras se ven)   // (las gráficas: el audio ya no guarda nada)
 	if (on) { fxInstrPage_=page_[1] ; page_[1]=0 ; }
 	else page_[1]=fxInstrPage_ ;
 	fxMode_=on ;
@@ -4732,7 +4737,7 @@ void InstrumentView::OnFocus() {
 	} else if (back>=10 && envEdit_) envSel_=back-10 ;
 	else if (back==2 && filtEdit_ && (lastFocusID_==SIP_S_FQ || lastFocusID_==SIP_S_FTYPE)) filtBox_=lastFocusID_ ;
 	// trk2als: desde la mixer (A en FX 1 / FX 2): directo a esa tarjeta
-	if (viewData_->fxOpenSlot_<0) viewData_->fxFromMixer_=false ;   // (se llegó de otro lado)
+	if (viewData_->fxOpenSlot_<0) { viewData_->fxFromMixer_=false ; viewData_->fxChainOverride_=-1 ; if (g_fxNameChain>=SONG_CHANNEL_COUNT) g_fxNameChain=0 ; }   // (se llegó de otro lado)
 	if (viewData_->fxOpenSlot_>=0) {
 		int s=viewData_->fxOpenSlot_>1?1:viewData_->fxOpenSlot_ ;
 		viewData_->fxOpenSlot_=-1 ;
@@ -4742,6 +4747,7 @@ void InstrumentView::OnFocus() {
 			lastFocusID_=FX_TYPE_ID(s) ;
 			onInstrumentChange() ;
 			isDirty_=true ;
+			if (viewData_->fxChainOverride_>=0) View::SetNotification("FX del MASTER · R+< regresa") ;
 		} else View::SetNotification("este instrumento no tiene FX") ;
 	}
 }
@@ -8484,6 +8490,7 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 
 // los parámetros del Sampler que suenan en vivo (los lee GetSimpler)
 bool InstrumentView::automatable(FourCC id) {
+	if (g_fxNameChain>=SONG_CHANNEL_COUNT) return false ;   // trk2als: los FX del master no llevan curvas (por ahora)
 	switch (id) {
 		case SIP_S_START: case SIP_S_END: case SIP_S_LLEN:
 		case SIP_S_TRANSP: case SIP_S_DETUNE: case SIP_S_GLIDE:
