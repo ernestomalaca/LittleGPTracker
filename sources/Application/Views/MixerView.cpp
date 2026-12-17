@@ -242,7 +242,9 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
         if (sendRow() && !(mask & (EPBM_R | EPBM_L))) {
             if ((mask & EPBM_B) && (mask & EPBM_A)) {
                 int col = viewData_->mixerCol_;
-                if (!(col == stripCols() - 1 && masterShown()))
+                // trk2als: con una curva sonando, B + A borra la curva (del
+                // clip que suena); sin curva, el envío a cero como siempre
+                if (!(col == stripCols() - 1 && masterShown()) && !sendCurveDelete(col, fxRow_ == ROW_ECO ? 0 : 1))
                     Mixer::GetInstance()->SetSend(fxRow_ == ROW_ECO ? Mixer::SEND_ECO : Mixer::SEND_REV, col, 0);
                 isDirty_ = true;
                 return;
@@ -1276,5 +1278,36 @@ bool MixerView::Undo(bool redo) {
     to.push_back(now);
     View::SetNotification(redo ? "rehecho" : "deshecho");
     isDirty_ = true;
+    return true;
+}
+
+// trk2als: la curva del envío w (0 ECO, 1 REV) en el clip que suena en la
+// pista col: se borra (Select + L la regresa). false si no había
+bool MixerView::sendCurveDelete(int col, int w) {
+    int v;
+    if (col < 0 || col > 7 || !InsertFx::GetSendAuto(col, w, v)) return false;
+    unsigned char clip = viewData_->currentPlayChain_[col];
+    if (clip >= CLIP_COUNT) return false;
+    int id = clip;
+    if (viewData_->project_->IsAudioChannel(col)) id += AUDIO_LANE_BASE;
+    Song *song = viewData_->song_;
+    unsigned int target = w ? (unsigned int)SIP_P_SEND1 : (unsigned int)SIP_P_SEND0;
+    std::vector<AutoLane> &ls = song->LaneClip(id).lanes;
+    bool has = false;
+    for (size_t l = 0; l < ls.size() && !has; l++) has = (ls[l].pad < 0 && ls[l].target == target);
+    if (!has) return false;
+    MixSnap before;
+    takeSnap(before);
+    before.lanes.push_back(std::make_pair(id, ls));
+    aSnapOn_ = false;   // (este paso ya va solo)
+    pushUndo(before);
+    MixerService::GetInstance()->Lock();
+    for (size_t l = 0; l < ls.size();) {
+        if (ls[l].pad < 0 && ls[l].target == target) ls.erase(ls.begin() + l);
+        else l++;
+    }
+    InsertFx::ClearSendAuto(col, w);
+    MixerService::GetInstance()->Unlock();
+    View::SetNotification(w ? "curva de REV borrada · SEL+L la regresa" : "curva de ECO borrada · SEL+L la regresa");
     return true;
 }
