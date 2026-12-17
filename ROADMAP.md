@@ -65,8 +65,10 @@ de 2027.
    ese renglón en el clip (en un FX, la de su primera perilla) y A + L
    regresa a la mixer. El volumen de la pista ya es una curva (PVOL).
    Decidido (17 dic): los FX del master NO llevan curvas, como en la
-   Session de Live (el master no tiene clips). Queda pendiente: prender /
-   apagar FX como curva.
+   Session de Live (el master no tiene clips). Descartado (17 dic):
+   prender / apagar FX como curva; cada efecto tiene su punto neutro
+   (FILTRO corte 0, EQ en 0 dB, SATURA mezcla 0 y techo 0 dB, DUCK techo
+   0 dB, CRUSH y CHORUS mezcla 0) y se automatiza esa perilla.
 3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
    disparado por los golpes del kit.
 4. **Afinar la grabación de audio.** Grabar con la interfaz es parte de
