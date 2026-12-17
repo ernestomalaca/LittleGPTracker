@@ -104,15 +104,15 @@ de 2027.
    notas / manda lo de las pistas), SYNC (sale el reloj) y MAPEO (sus
    controles aprenden acciones). Se quitan "MIDI in" y "Sync out": todas
    las entradas con PISTA tocan, y "Recibir MIDI de" lista solo esas.
-   Probado en el simulador (la página, PISTA apagado no toca, el reloj
-   sale solo con SYNC). Falta en la consola.
+   Probado por Ernesto en la consola (16 dic) con el keytar, el Akai y el
+   MiniLab por USB a la vez.
    Parte 2: buscar y dar de alta por Bluetooth desde esa página.
    Controlador (16 dic), como Ableton Note: 8 botones (Start, Stop,
    Record, Captura, Limpiar captura, Quantize, Undo, Redo) y 8 perillas
    (Pad 1 X/Y, Pad 2 X/Y, y de la pista del cursor: Volumen, Envío 1,
    Envío 2, FX 1). Se quitan pistas, escenas, lanzar y metrónomo. El mapeo
-   de antes pasa solo a lo que sigue existiendo. Probado en el simulador
-   (la página y que el mapeo viejo se conserva); falta en la consola.
+   de antes pasa solo a lo que sigue existiendo. Probado por Ernesto en
+   la consola con el MiniLab (16 dic): «todo perfecto».
    Parte 3: arriba, las superficies de control (Mikro, Captain).
    Falta probar dos controladores a la vez.
    Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el
