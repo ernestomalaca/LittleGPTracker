@@ -968,6 +968,7 @@ void MixerView::drawStrips() {
                 // trk2als: con una curva sonando: el valor que va y su puntito
                 int av = 0;
                 bool autoOn = InsertFx::GetSendAuto(i, r, av);
+                if (!autoOn && !Player::GetInstance()->IsRunning()) autoOn = laneValue(i, r ? (unsigned int)SIP_P_SEND1 : (unsigned int)SIP_P_SEND0, av);   // (detenido: la curva del clip)
                 if (autoOn) { v = av; FillRect(x + w - 14, cy + 6, 8, 8, ColorOf(CD_HILITE1), 4); }
                 char t[8];
                 if (v > 0) snprintf(t, sizeof(t), "%d", v); else strcpy(t, "--");
@@ -997,7 +998,9 @@ void MixerView::drawStrips() {
         int vol = mixer->GetChannelVolume(i);
         {   // trk2als: con una curva sonando: el volumen que va, y su puntito
             int av;
-            if (exists && InsertFx::GetSendAuto(i, 2, av)) { vol = av; FillRect(x + w - 14, PY + 36, 8, 8, ColorOf(CD_HILITE1), 4); }
+            bool on = exists && InsertFx::GetSendAuto(i, 2, av);
+            if (exists && !on && !Player::GetInstance()->IsRunning()) on = laneValue(i, (unsigned int)SIP_P_VOL, av);
+            if (on) { vol = av; FillRect(x + w - 14, PY + 36, 8, 8, ColorOf(CD_HILITE1), 4); }
         }
         float db = (vol > 0) ? 20.0f * log10f(vol / 255.0f) : -99.0f;
         float fr = (db + 48.0f) / 48.0f;
@@ -1328,12 +1331,9 @@ bool MixerView::Undo(bool redo) {
 // trk2als: la curva del envío w (0 ECO, 1 REV) en el clip que suena en la
 // pista col: se borra (Select + L la regresa). false si no había
 bool MixerView::sendCurveDelete(int col, int w) {
-    int v;
-    if (col < 0 || col > 7 || !InsertFx::GetSendAuto(col, w, v)) return false;
-    unsigned char clip = viewData_->currentPlayChain_[col];
-    if (clip >= CLIP_COUNT) return false;
-    int id = clip;
-    if (viewData_->project_->IsAudioChannel(col)) id += AUDIO_LANE_BASE;
+    if (col < 0 || col > 7) return false;
+    int id = curveLaneId(col);   // (sonando o detenido: el clip de la pista)
+    if (id < 0) return false;
     Song *song = viewData_->song_;
     unsigned int target = w ? (unsigned int)SIP_P_SEND1 : (unsigned int)SIP_P_SEND0;
     std::vector<AutoLane> &ls = song->LaneClip(id).lanes;
@@ -1351,8 +1351,9 @@ bool MixerView::sendCurveDelete(int col, int w) {
         else l++;
     }
     InsertFx::ClearSendAuto(col, w);
+    Mixer::GetInstance()->SetSend(w ? Mixer::SEND_REV : Mixer::SEND_ECO, col, 0);   // (y el envío queda en nada)
     MixerService::GetInstance()->Unlock();
-    View::SetNotification(w ? "curva de REV borrada · SEL+L la regresa" : "curva de ECO borrada · SEL+L la regresa");
+    View::SetNotification(w ? "curva de REV borrada" : "curva de ECO borrada");
     return true;
 }
 
@@ -1585,15 +1586,8 @@ bool MixerView::openCurve() {
         mxv = 255; st = 1; bg = 16;
         snprintf(name, sizeof(name), "volumen");
     } else snprintf(name, sizeof(name), "%s", fxRow_ == ROW_ECO ? "ECO" : "REV");
-    // el clip: el que suena, o el de la celda del cursor, o el primero de la pista
-    Song *song = viewData_->song_;
-    int cell = viewData_->currentPlayChain_[col];
-    if (cell >= CLIP_COUNT || !Player::GetInstance()->IsRunning()) {
-        int row = viewData_->songY_ + viewData_->songOffset_;
-        cell = song->data_[col + SONG_CHANNEL_COUNT * row];
-        for (int r = 0; r < SONG_ROW_COUNT && cell == 0xFF; r++) cell = song->data_[col + SONG_CHANNEL_COUNT * r];
-    }
-    if (cell == 0xFF || cell >= CLIP_COUNT) { View::SetNotification("sin clip en esta pista"); return false; }
+    int cell = curveCell(col);
+    if (cell < 0) { View::SetNotification("sin clip en esta pista"); return false; }
     bool audio = pj->IsAudioChannel(col);
     int instr = audio ? cell : pj->GetTrackInstrument(col);
     if (instr < 0) { View::SetNotification("esta pista no lleva curvas"); return false; }
@@ -1615,4 +1609,29 @@ bool MixerView::openCurve() {
     SetChanged();
     NotifyObservers(&ve);
     return true;
+}
+
+int MixerView::curveCell(int col) {
+    if (col < 0 || col >= SONG_CHANNEL_COUNT) return -1;
+    Song *song = viewData_->song_;
+    int cell = viewData_->currentPlayChain_[col];
+    if (cell >= CLIP_COUNT || !Player::GetInstance()->IsRunning()) {
+        int row = viewData_->songY_ + viewData_->songOffset_;
+        cell = (row >= 0 && row < SONG_ROW_COUNT) ? song->data_[col + SONG_CHANNEL_COUNT * row] : 0xFF;
+        for (int r = 0; r < SONG_ROW_COUNT && cell == 0xFF; r++) cell = song->data_[col + SONG_CHANNEL_COUNT * r];
+    }
+    return (cell == 0xFF || cell >= CLIP_COUNT) ? -1 : cell;
+}
+
+int MixerView::curveLaneId(int col) {
+    int cell = curveCell(col);
+    if (cell < 0) return -1;
+    return viewData_->project_->IsAudioChannel(col) ? cell + AUDIO_LANE_BASE : cell;
+}
+
+bool MixerView::laneValue(int col, unsigned int id, int &v) {
+    int lid = curveLaneId(col);
+    if (lid < 0) return false;
+    AutoLane *l = viewData_->song_->LaneClip(lid).FindLane(id, -1);
+    return l && !l->points.empty() && l->ValueAt(0, v);
 }

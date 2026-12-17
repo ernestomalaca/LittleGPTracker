@@ -100,6 +100,9 @@ private:
     void moveTick();            // A sostenida: grabar o anotar para capturar
     void moveEnd();
     bool openCurve();           // A + L / Select + A: la curva en el clip
+    int curveCell(int col);     // el clip de la pista para las curvas: el que suena, o el del cursor, o el primero
+    int curveLaneId(int col);   // el mismo, como id de curvas (los loops de audio van aparte)
+    bool laneValue(int col, unsigned int id, int &v);   // detenido: lo que marca la curva al empezar
     bool touching_, capping_;
     int touchCh_, touchClip_, touchLast_, touchBase_;
     unsigned int touchId_;
