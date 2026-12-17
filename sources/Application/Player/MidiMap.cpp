@@ -34,29 +34,33 @@ void MidiMap::Load() {
 	for (int a=0;a<COUNT;a++) { map_[a].type=0 ; map_[a].ch=map_[a].num=map_[a].mode=0 ; map_[a].last=-1 ; }
 	const char *v=Config::GetInstance()->GetValue("MIDIMAP") ;
 	if (!v) return ;
+	// trk2als: el de antes (12 acciones) se pasa a las nuevas: grabar, detener,
+	// tocar, capturar y los 4 pads; lo demás (pistas, escenas, lanzar,
+	// metrónomo) ya no existe
+	int entries=0 ;
+	for (const char *c=v;*c;c++) if (*c==';') entries++ ;
+	static const int from12[12]={REC,STOP,START,CAPTURE,-1,-1,-1,PAD0,PAD1,PAD2,PAD3,-1} ;
+	bool old=entries==12 ;
 	const char *p=v ;
-	for (int a=0;a<COUNT && *p;a++) {
+	for (int i=0;i<(old?12:COUNT) && *p;i++) {
+		int a=old?from12[i]:i ;
 		int t,c,n,m ;
-		if (sscanf(p,"%d,%d,%d,%d",&t,&c,&n,&m)==4 && t>=0 && t<=2) {
+		if (a>=0 && sscanf(p,"%d,%d,%d,%d",&t,&c,&n,&m)==4 && t>=0 && t<=2) {
 			map_[a].type=t ; map_[a].ch=c&15 ; map_[a].num=n&127 ; map_[a].mode=m ;
 		}
 		const char *q=strchr(p,';') ;
 		if (!q) break ;
 		p=q+1 ;
 	}
+	if (old) save() ;
 }
 
-static const int order_[MidiMap::COUNT]={MidiMap::REC,MidiMap::STOP,MidiMap::PLAY,MidiMap::METRO,MidiMap::CAPTURE,
-	MidiMap::TRACKS,MidiMap::SCENES,MidiMap::LAUNCH,MidiMap::PAD0,MidiMap::PAD1,MidiMap::PAD2,MidiMap::PAD3} ;
-int MidiMap::Order(int row) { return (row>=0 && row<COUNT) ? order_[row] : 0 ; }
-int MidiMap::RowOf(int action) {
-	for (int r=0;r<COUNT;r++) if (order_[r]==action) return r ;
-	return 0 ;
-}
+int MidiMap::Order(int row) { return (row>=0 && row<COUNT) ? row : 0 ; }
+int MidiMap::RowOf(int action) { return (action>=0 && action<COUNT) ? action : 0 ; }
 
 const char *MidiMap::Name(int a) {
-	static const char *n[COUNT]={"Grabar","Detener","Tocar","Capturar","Pistas","Escenas","Lanzar",
-	                             "Pad izq X","Pad izq Y","Pad der X","Pad der Y","Metrónomo"} ;
+	static const char *n[COUNT]={"Start","Stop","Record","Captura","Limpiar cap.","Quantize","Undo","Redo",
+	                             "Pad 1 X","Pad 1 Y","Pad 2 X","Pad 2 Y","Volumen","Envío 1","Envío 2","FX 1"} ;
 	return (a>=0 && a<COUNT) ? n[a] : "" ;
 }
 

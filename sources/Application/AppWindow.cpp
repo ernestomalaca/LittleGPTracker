@@ -42,6 +42,8 @@
 #include "Application/Views/MidiCapture.h"
 #include "Application/Player/SysVolume.h"
 #include "Application/Player/MidiMap.h"
+#include "Application/Mixer/InsertFx.h"
+#include "Application/Model/Mixer.h"
 #include "Application/Player/MidiOut.h"
 #include "Application/Surfaces/ControlSurface.h"
 #include "Application/Instruments/Sticks.h"
@@ -335,38 +337,58 @@ void AppWindow::midiAction(int action, int value) {
     case MidiMap::STOP:
         if (player->IsRunning()) player->Transport();
         break;
-    case MidiMap::PLAY:
+    case MidiMap::START:
         if (!player->IsRunning()) player->Transport();
         break;
     case MidiMap::CAPTURE:
         if (!_overlayOn) captureNow();
         break;
-    case MidiMap::METRO: {   // prende / apaga el metrónomo (el del Proyecto)
-        Variable *mv = _viewData->project_->FindVariable(VAR_METRONOME);
-        if (mv) {
-            mv->SetInt(mv->GetInt() ? 0 : 1);
-            _currentView->SetNotification(mv->GetInt() ? "Metrónomo: sí" : "Metrónomo: no");
-            _currentView->SetDirty(true);
-        }
+    case MidiMap::CLEARCAP:   // olvida lo tocado en la pista del cursor (como B en el clip)
+        _currentView->SetNotification(MidiCapture::Forget(_viewData->songX_) ? "Captura borrada" : "No había nada que capturar");
+        _currentView->SetDirty(true);
+        break;
+    case MidiMap::UNDO:
+    case MidiMap::REDO:   // lo de la pantalla donde estás (Session o clip)
+        if (!_currentView->Undo(action == MidiMap::REDO))
+            _currentView->SetNotification(action == MidiMap::REDO ? "aquí no hay rehacer" : "aquí no hay deshacer");
+        _currentView->SetDirty(true);
+        break;
+    case MidiMap::QUANT: {   // el clip abierto, o en la Session el de la celda del cursor
+        if (!_clipView) break;
+        if (_currentView == (View *)_clipView) { _clipView->MidiQuantize(); break; }
+        ViewData *d = _viewData;
+        int x = d->songX_, y = d->songY_ + d->songOffset_;
+        if (x < 0 || x >= SONG_CHANNEL_COUNT || d->project_->IsAudioChannel(x)) { _currentView->SetNotification("Quantize: solo clips de notas"); break; }
+        unsigned char cell = d->song_->data_[x + SONG_CHANNEL_COUNT * y];
+        if (cell == 0xFF) { _currentView->SetNotification("Quantize: no hay clip aquí"); break; }
+        int was = d->currentChain_;
+        d->currentChain_ = cell;
+        _clipView->MidiQuantize();
+        d->currentChain_ = was;
+        _currentView->SetDirty(true);
         break;
     }
-    case MidiMap::TRACKS:
-    case MidiMap::SCENES:
-    case MidiMap::LAUNCH:
-        // moverse y lanzar es en la Session (en otra pantalla, te lleva a ella)
-        if (!_songView) break;
-        if (!inSession) {
-            ViewType vt = VT_SONG;
-            ViewEvent ve(VET_SWITCH_VIEW, &vt);
-            Update(*_currentView, &ve);
-            if (action == MidiMap::LAUNCH) break;
+    case MidiMap::VOL:
+    case MidiMap::SEND1:
+    case MidiMap::SEND2:
+    case MidiMap::FX1: {   // la pista del cursor (en la mixer, la columna donde estás)
+        int ch = (_currentView == (View *)_mixerView) ? _viewData->mixerCol_ : _viewData->songX_;
+        if (ch < 0 || ch >= SONG_CHANNEL_COUNT) break;
+        Mixer *mx = Mixer::GetInstance();
+        if (action == MidiMap::VOL) mx->SetChannelVolume(ch, value * 255 / 127);
+        else if (action == MidiMap::SEND1) mx->SetSend(Mixer::SEND_ECO, ch, value * 100 / 127);
+        else if (action == MidiMap::SEND2) mx->SetSend(Mixer::SEND_REV, ch, value * 100 / 127);
+        else {   // FX 1: su primera perilla, de punta a punta
+            int t = mx->GetFxType(ch, 0);
+            if (!t) break;
+            int lo = InsertFx::ParamMin(t, 0), hi = InsertFx::ParamMax(t, 0);
+            mx->SetFxPar(ch, 0, 0, lo + (hi - lo) * value / 127);
         }
-        if (action == MidiMap::LAUNCH) _songView->MidiLaunch();
-        else if (action == MidiMap::TRACKS) _songView->MidiMove(value, 0);
-        else _songView->MidiMove(0, value);
+        _currentView->SetDirty(true);
         break;
+    }
     default:
-        if (MidiMap::IsFader(action)) {   // como las palancas: el centro no mueve nada
+        if (action >= MidiMap::PAD0 && action <= MidiMap::PAD3) {   // como las palancas: el centro no mueve nada
             float f = (value - 63.5f) / 63.5f;
             if (f > -0.03f && f < 0.03f) f = 0;
             chanchoStick[action - MidiMap::PAD0] = f;

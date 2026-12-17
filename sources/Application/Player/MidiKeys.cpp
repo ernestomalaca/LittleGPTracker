@@ -322,7 +322,7 @@ static void portOpened(int dev) {
 	if (!scanning_ && dev >= 0 && dev < (int)names_.size()) notice_ = names_[dev] + " conectado" ;
 	std::string nm = (dev >= 0 && dev < (int)names_.size() && !surface_[dev]) ? names_[dev] : std::string() ;
 	pthread_mutex_unlock(&qLock) ;
-	if (!nm.empty()) MidiKeys::NotePort(nm,MidiKeys::P_HAS_IN) ;   // trk2als: se da de alta (ya no hay MIDI in único)
+	if (!nm.empty()) MidiKeys::NotePort(nm,MidiKeys::P_HAS_IN) ;   // trk2als: se da de alta (ya no hay MIDI in Ãºnico)
 }
 static void portClosed(int dev) {
 	bool tell = false ;

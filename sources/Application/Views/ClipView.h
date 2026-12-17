@@ -39,6 +39,9 @@ class ClipView : public View {
     int pages();                    // filas de la chain con phrase (desde la 0)
     int total() { return pages() * 16; }
     Clip &clip();
+  public:
+    void MidiQuantize() { quantize(); }   // trk2als: el controlador (Quantize)
+  private:
     const char *StickBA(int p);
     void readNotes(std::vector<Note> &out);
     void writeNotes(std::vector<Note> &notes);

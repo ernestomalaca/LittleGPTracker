@@ -107,6 +107,12 @@ de 2027.
    Probado en el simulador (la página, PISTA apagado no toca, el reloj
    sale solo con SYNC). Falta en la consola.
    Parte 2: buscar y dar de alta por Bluetooth desde esa página.
+   Controlador (16 dic), como Ableton Note: 8 botones (Start, Stop,
+   Record, Captura, Limpiar captura, Quantize, Undo, Redo) y 8 perillas
+   (Pad 1 X/Y, Pad 2 X/Y, y de la pista del cursor: Volumen, Envío 1,
+   Envío 2, FX 1). Se quitan pistas, escenas, lanzar y metrónomo. El mapeo
+   de antes pasa solo a lo que sigue existiendo. Probado en el simulador
+   (la página y que el mapeo viejo se conserva); falta en la consola.
    Parte 3: arriba, las superficies de control (Mikro, Captain).
    Falta probar dos controladores a la vez.
    Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el

@@ -1108,8 +1108,14 @@ void ProjectView::ctlInput(unsigned short mask) {
         notify("borrado");
         return;
     }
-    if (mask == EPBM_UP) { ctlRow_ = (ctlRow_ + MidiMap::COUNT - 1) % MidiMap::COUNT; MidiMap::Learn(-1); }
-    else if (mask == EPBM_DOWN) { ctlRow_ = (ctlRow_ + 1) % MidiMap::COUNT; MidiMap::Learn(-1); }
+    // trk2als: dos columnas de 8 (botones | perillas): arriba / abajo dentro
+    // de la columna, izquierda / derecha cambia de columna
+    const int B = MidiMap::BUTTONS;
+    int col = ctlRow_ / B, row = ctlRow_ % B;
+    if (mask == EPBM_UP) { ctlRow_ = col * B + (row + B - 1) % B; MidiMap::Learn(-1); }
+    else if (mask == EPBM_DOWN) { ctlRow_ = col * B + (row + 1) % B; MidiMap::Learn(-1); }
+    else if (mask == EPBM_RIGHT) { if (col == 0) ctlRow_ = B + row; MidiMap::Learn(-1); }
+    else if (mask == EPBM_LEFT && col == 1 && MidiMap::Learning() < 0) { ctlRow_ = row; }
     else if (mask == EPBM_A) {
         int a = MidiMap::Order(ctlRow_);
         MidiMap::Learn(MidiMap::Learning() == a ? -1 : a);
@@ -1252,31 +1258,33 @@ void ProjectView::drawCtl() {
     GUIColor acc = ColorOf(CD_HILITE2);
     GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));
     GUIColor dim = Mix(bg, fg, 50);
-    const int X = 12, W = 616;
-    DrawText(X + 8, 44, "CONTROLADOR MIDI", dim, 1);
+    DrawText(20, 44, "CONTROLADOR MIDI", dim, 1);
     int learn = MidiMap::Learning();
     bool blink = (SDL_GetTicks() / 250) % 2 == 0;
-    for (int r = 0; r < MidiMap::COUNT; r++) {
-        int a = MidiMap::Order(r);
-        // botones, perillas y faders, con un respiro entre grupos
-        int y = 70 + r * 28 + (r >= 5 ? 8 : 0) + (r >= 8 ? 8 : 0);
-        bool here = r == ctlRow_;
-        if (here) FillRect(X, y, W, 26, card, 6);
-        if (here) FrameRect(X, y, W, 26, acc, 6, 2);
-        if (a == ctlFlash_) FillRect(X + 4, y + 4, 6, 18, acc, 2);   // lo que acabas de tocar
-        DrawText(X + 16, y + 5, MidiMap::Name(a), here ? fg : dim, 1);
-        std::string v;
-        GUIColor vc = fg;
-        if (a == learn) { v = "toca un control"; vc = blink ? acc : dim; }
-        else {
-            v = MidiMap::Describe(a);
-            if (v.empty()) { v = "-"; vc = dim; }
+    // trk2als: dos columnas, como en el mockup: botones | perillas
+    const int B = MidiMap::BUTTONS, CW = 302;
+    for (int c = 0; c < 2; c++) {
+        int X = 12 + c * (CW + 12);
+        DrawText(X + 8, 70, c ? "PERILLAS" : "BOTONES", dim, 1);
+        for (int r = 0; r < B; r++) {
+            int a = MidiMap::Order(c * B + r);
+            int y = 94 + r * 40;
+            bool here = c * B + r == ctlRow_;
+            if (here) { FillRect(X, y, CW, 36, card, 6); FrameRect(X, y, CW, 36, acc, 6, 2); }
+            if (a == ctlFlash_) FillRect(X + 4, y + 9, 6, 18, acc, 2);   // lo que acabas de tocar
+            DrawText(X + 14, y + 10, MidiMap::Name(a), fg, 1);
+            std::string v;
+            GUIColor vc = fg;
+            if (a == learn) { v = "toca"; vc = blink ? acc : dim; }
+            else {
+                v = MidiMap::Describe(a);
+                if (v.empty()) { v = "-"; vc = dim; }
+            }
+            DrawText(X + CW - 10 - 16 * TextLen(v.c_str()), y + 10, v.c_str(), vc, 1);
         }
-        int vx = X + W - 12 - 16 * TextLen(v.c_str());
-        DrawText(vx, y + 5, v.c_str(), vc, 1);
     }
     FillRect(12, 432, 616, 2, rule);
-    DrawText(16, 446, learn >= 0 ? "toca el control  B cancela" : "A aprende  B+A borra  < sale", dim, 1);
+    DrawText(16, 446, learn >= 0 ? "toca el control  B cancela" : "A aprende  B+A borra  B sale", dim, 1);
 }
 
 void ProjectView::drawMenu() {

@@ -9,20 +9,21 @@
 // (config.xml, MIDIMAP)
 class MidiMap {
 public:
+	// trk2als (16 dic): como Ableton Note, lo de tocar en vivo y nada de
+	// navegar: 8 botones y 8 perillas. config.xml guarda en este orden
 	enum Action {
-		REC, STOP, PLAY, CAPTURE,   // botones
-		TRACKS, SCENES,             // perillas (de un paso por vez)
-		LAUNCH,                     // botón
-		PAD0, PAD1, PAD2, PAD3,     // faders: las 4 direcciones de los pads XY (como las palancas)
-		METRO,                      // botón (va al final: config.xml guarda en este orden)
-		COUNT
+		START, STOP, REC, CAPTURE, CLEARCAP, QUANT, UNDO, REDO,   // botones
+		PAD0, PAD1, PAD2, PAD3,     // perillas: los pads XY (como las palancas)
+		VOL, SEND1, SEND2, FX1,     // perillas: la pista del cursor
+		COUNT,
+		BUTTONS = 8                 // (los primeros 8 son botones: la columna izquierda)
 	} ;
-	// en la pantalla: botones, perillas, faders
+	// en la pantalla: botones a la izquierda, perillas a la derecha
 	static int Order(int row) ;   // la acción de ese renglón
 	static int RowOf(int action) ;
 	static const char *Name(int a) ;
-	static bool IsKnob(int a) { return a==TRACKS || a==SCENES ; }
-	static bool IsFader(int a) { return a>=PAD0 && a<=PAD3 ; }
+	static bool IsKnob(int) { return false ; }   // (perillas de un paso: ya no hay)
+	static bool IsFader(int a) { return a>=PAD0 && a<=FX1 ; }   // valor de 0 a 127
 	// el control asignado, para la pantalla ("CC 28", "nota 36", "" sin nada)
 	static std::string Describe(int a) ;
 	static int Count() ;          // cuántas acciones tienen control
