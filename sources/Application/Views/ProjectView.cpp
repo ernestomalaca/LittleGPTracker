@@ -810,9 +810,10 @@ void ProjectView::buildMenu() {
     add(4, "Desfase", p->FindVariable(VAR_LINKOFS), MK_VAR, -250, 250, 5, 25);
     add(5, "Transponer", p->FindVariable(VAR_TRANSPOSE), MK_VAR, -48, 48, 1, 12);
     add(5, "Grabar MIDI", 0, MK_RECBARS, 0, 4, 1, 1);   // trk2als: Y + Start en la Session: cuántos compases (o libre)
-    add(5, "Controlador", 0, MK_CTRL, 0, 0, 0, 0);   // trk2als: grabar, play, pistas... desde el MIDI
     add(5, "Puertos MIDI", 0, MK_PORTS, 0, 0, 0, 0);   // trk2als: los aparatos dados de alta: qué entra y qué sale (como en Live)
-    add(5, "LP + pantalla", 0, MK_LPSCREEN, 0, 1, 1, 1);   // trk2als: el Launchpad y la pantalla cambian juntos de modo
+    add(5, "MIDI Map", 0, MK_CTRL, 0, 0, 0, 0);   // trk2als: grabar, play, perillas... desde el MIDI
+    // (LP + pantalla salió del menú: se queda como esté en config.xml; vuelve
+    // con las superficies, dentro de Puertos MIDI, después de la 1.0)
     add(5, "Palancas", 0, MK_STICKS, 0, 1, 1, 1);   // trk2als: regresan (Kaoss) o se quedan
     add(5, "Sensibilidad", 0, MK_STICKSENS, 10, 100, 5, 25);   // trk2als: de las palancas
 #ifdef WEBSERVER
@@ -1331,7 +1332,7 @@ void ProjectView::drawCtl() {
     GUIColor acc = ColorOf(CD_HILITE2);
     GUIColor card = Mix(bg, fg, GridPct(8)), rule = Mix(bg, fg, GridPct(20));
     GUIColor dim = Mix(bg, fg, 50);
-    DrawText(20, 44, "CONTROLADOR MIDI", dim, 1);
+    DrawText(20, 44, "MIDI MAP", dim, 1);
     int learn = MidiMap::Learning();
     bool blink = (SDL_GetTicks() / 250) % 2 == 0;
     // trk2als: dos columnas, como en el mockup: botones | perillas

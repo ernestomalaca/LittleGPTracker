@@ -195,4 +195,5 @@ Que una rola hecha en Chancho suene igual en Live.
   pruebas vuelve a callarse un loop al mover el tempo; hoy solo pasó con
   cambios exagerados.
 
-- Puertos MIDI parte 2: renglón "+ Buscar por Bluetooth" al final de Puertos MIDI; busca ~20 s, enseña solo aparatos MIDI (ya está / nuevo), A da de alta (emparejar, confianza, conectar). Probado en simulador con un Bluetooth de mentira; falta en la consola.
+- Puertos MIDI parte 2: renglón "+ Buscar por Bluetooth" al final de Puertos MIDI; busca ~20 s, enseña solo aparatos MIDI (ya está / nuevo), A da de alta (emparejar, confianza, conectar). Probado en la consola: funciona.
+- Menú Tempo y MIDI: "Controlador" ahora se llama "MIDI Map", con Puertos MIDI arriba. "LP + pantalla" salió del menú; regresa dentro de Puertos MIDI con las superficies de control (después de la 1.0).
