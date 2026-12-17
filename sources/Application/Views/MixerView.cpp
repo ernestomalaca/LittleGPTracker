@@ -1567,7 +1567,7 @@ const char *MixerView::Capture() {
 // en el clip que suena (si no suena, el de la celda del cursor). A + L regresa
 bool MixerView::openCurve() {
     int col = fxCol();
-    if (col < 0 || col >= 8) { View::SetNotification("el master no lleva curvas (por ahora)"); return false; }
+    if (col < 0 || col >= 8) { View::SetNotification("el master no lleva curvas (como en Live)"); return false; }
     Project *pj = viewData_->project_;
     Mixer *mx = Mixer::GetInstance();
     unsigned int id = rowParam();

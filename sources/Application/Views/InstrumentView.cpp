@@ -8490,7 +8490,7 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 
 // los parámetros del Sampler que suenan en vivo (los lee GetSimpler)
 bool InstrumentView::automatable(FourCC id) {
-	if (g_fxNameChain>=SONG_CHANNEL_COUNT) return false ;   // trk2als: los FX del master no llevan curvas (por ahora)
+	if (g_fxNameChain>=SONG_CHANNEL_COUNT) return false ;   // trk2als: los FX del master no llevan curvas (como en la Session de Live)
 	switch (id) {
 		case SIP_S_START: case SIP_S_END: case SIP_S_LLEN:
 		case SIP_S_TRANSP: case SIP_S_DETUNE: case SIP_S_GLIDE:

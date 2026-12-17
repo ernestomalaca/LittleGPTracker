@@ -64,7 +64,9 @@ de 2027.
    captura lo último que se movió; A + L (o Select + A) abre la curva de
    ese renglón en el clip (en un FX, la de su primera perilla) y A + L
    regresa a la mixer. El volumen de la pista ya es una curva (PVOL).
-   Falta: curvas para los FX del master y prender / apagar FX como curva.
+   Decidido (17 dic): los FX del master NO llevan curvas, como en la
+   Session de Live (el master no tiene clips). Queda pendiente: prender /
+   apagar FX como curva.
 3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
    disparado por los golpes del kit.
 4. **Afinar la grabación de audio.** Grabar con la interfaz es parte de
