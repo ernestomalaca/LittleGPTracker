@@ -144,6 +144,7 @@ enum SampleInstrumentLoopMode {
 #define SIP_P_MAP MAKE_FOURCC('P', 'M', 'A', 'P')
 #define SIP_P_SEND0 MAKE_FOURCC('P', 'S', 'E', '0')   // (destinos que no son del instrumento: los envíos de su pista)
 #define SIP_P_SEND1 MAKE_FOURCC('P', 'S', 'E', '1')
+#define SIP_P_VOL MAKE_FOURCC('P', 'V', 'O', 'L')   // trk2als: el volumen de la pista (0..255, el fader de la mixer)
 // los destinos: 0 nada, 1..3 las macros, 4 afinación, 5 corte, 6 resonancia, 7 volumen, 8 paneo
 enum { MD_NONE=0, MD_M1, MD_M2, MD_M3, MD_PITCH, MD_CUT, MD_RES, MD_VOL, MD_PAN, MD_COUNT } ;   // trk2als: COLOR: la envolvente de volumen también cierra el brillo
 #define SIP_S_POLY MAKE_FOURCC('S', 'P', 'L', 'Y') // voces: notas a la vez (1 = mono, con glide)

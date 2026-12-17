@@ -78,6 +78,7 @@ public:
 	char **curveList_ ;         // parámetros de lista ("LP","BP","HP"): sus nombres
 	int curveListN_ ;
 	unsigned int curveFocus_ ;  // al volver al instrumento: el foco ahí
+	bool curveFromMixer_ ;      // trk2als: la curva se abrió desde la mixer: A + L regresa a ella
 	bool fxFromMixer_ ;         // trk2als: se llegó a FX desde la mixer: R + ← regresa a ella
 	int fxChainOverride_ ;      // trk2als: FX de otra cadena (8 = el master), abiertos desde la mixer
 	int fxOpenSlot_ ;           // trk2als: la mixer abre el instrumento directo en FX 1 / FX 2 (-1 nada)

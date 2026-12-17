@@ -161,7 +161,7 @@ void PlayerMixer::Update(Observable &o,I_ObservableData *d) {
       PlayerChannel *pc=channel_[map_[i]] ;   // la pista i suena en su canal
       pc->SetMixBus(mixer->GetBus(i));
       pc->SetFxChain(i);
-      pc->SetVolume(fl2fp(mixer->GetChannelVolume(i) / 255.0f));
+      pc->SetVolume(fl2fp(InsertFx::SendBase(i, 2) / 255.0f));   // trk2als: (con su curva)
       pc->SetHPFMode((unsigned char)mixer->GetChannelHPF(i));
       pc->SetLPFFreq(mixer->GetChannelLPF(i));
       pc->SetSends(InsertFx::SendBase(i, Mixer::SEND_ECO) / 100.0f, InsertFx::SendBase(i, Mixer::SEND_REV) / 100.0f);   // (con sus curvas)

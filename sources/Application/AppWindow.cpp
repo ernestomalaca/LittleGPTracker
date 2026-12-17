@@ -1754,6 +1754,7 @@ void AppWindow::recordNow() {
     if (!_currentView || _currentView->HasModal() || _overlayOn) return;
     const char *m = 0;
     if (_currentView == (View *)_instrumentView) _instrumentView->ToggleAutoRec();
+    else if (_currentView == (View *)_mixerView) _mixerView->ToggleAutoRec();   // trk2als: la mixer graba sus movimientos
     else if (_songView) m = _songView->RecToggleMsg();
     if (m) _currentView->SetNotification(m);
     _currentView->SetDirty(true);
@@ -1986,6 +1987,14 @@ bool AppWindow::tocarButton(unsigned short v, bool pressed, bool repeat) {
 void AppWindow::captureNow() {
     if (!_instrumentView || !_currentView) return;
     const char *m = 0;
+    // trk2als: en la mixer: lo último que se movió ahí (si fue después de las notas)
+    if (_currentView == (View *)_mixerView && _mixerView->LastMoveMs() > MidiCapture::LastNoteMs()) {
+        m = _mixerView->Capture();
+        _currentView->SetNotification(m);
+        _currentView->SetDirty(true);
+        _isDirty = true;
+        return;
+    }
     if (MidiCapture::LastNoteMs() > _instrumentView->LastCaptureMove()) {
         int bc, playRow;
         bool closed;

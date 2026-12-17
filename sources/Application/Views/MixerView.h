@@ -88,7 +88,28 @@ private:
     void pushUndo(const MixSnap &s);
 public:
     virtual bool Undo(bool redo);
+    // trk2als: la estrella graba lo que se mueve en la mixer (envíos y volumen)
+    // en el clip que suena; Select + estrella captura lo último que se movió
+    void ToggleAutoRec();
+    const char *Capture();
+    unsigned long LastMoveMs() { return lastMoveMs_; }
 private:
+    unsigned int rowParam();    // la curva del renglón (envío o volumen); 0 si no lleva
+    int rowValue(int col);      // lo que vale ahora (sin curva)
+    int laneIdNow(int ch);      // las curvas del clip que suena en la pista (-1 nada)
+    void moveTick();            // A sostenida: grabar o anotar para capturar
+    void moveEnd();
+    bool openCurve();           // A + L / Select + A: la curva en el clip
+    bool touching_, capping_;
+    int touchCh_, touchClip_, touchLast_, touchBase_;
+    unsigned int touchId_;
+    AutoLane touchOld_;
+    bool touchHadOld_;
+    struct CapSeg { int ch, clip; unsigned int id; int base; std::vector<AutoPoint> pts; };
+    CapSeg cap_, lastCap_;
+    bool hasCap_;
+    int capLast_;
+    unsigned long lastMoveMs_;
     int stripCols();            // cuántas columnas (las de la Session)
     bool masterShown();         // el master a la vista (última columna libre, o encima con R)
     void editSend(unsigned short mask);    // el gesto de mute / solo ya hecho (no se repite al sostener)

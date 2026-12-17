@@ -59,8 +59,12 @@ de 2027.
    borrar, abrir y deshacer. B + A en ECO / REV con curva sonando borra
    la curva del clip. R lleva el cursor al master y L regresa a la pista
    donde estabas; A abre los FX del master (sin curvas por ahora).
-   Falta: grabar / capturar (y el volumen como curva) y editar las
-   curvas desde la mixer.
+   Parte 2 hecha (16 dic, probada en el simulador): ★ graba lo que se
+   mueve con A en ECO, REV y volumen en el clip que suena; Select + ★
+   captura lo último que se movió; A + L (o Select + A) abre la curva de
+   ese renglón en el clip (en un FX, la de su primera perilla) y A + L
+   regresa a la mixer. El volumen de la pista ya es una curva (PVOL).
+   Falta: curvas para los FX del master y prender / apagar FX como curva.
 3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
    disparado por los golpes del kit.
 4. **Afinar la grabación de audio.** Grabar con la interfaz es parte de

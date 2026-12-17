@@ -47,7 +47,8 @@ MixerView::MixerView(GUIWindow &w,ViewData *viewData):View(w,viewData) {
     mixerRow_ = 1; // start on volume row
     for (int i = 0; i < 9; i++) vuL_[i] = vuR_[i] = 0;
     for (int i = 0; i < 18; i++) vuShown_[i] = 0;
-    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = ROW_VOL; aSnapOn_ = false; masterPrevCol_ = -1; backToMaster_ = false; mapState_ = 0; mapAxis_ = -1;
+    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = ROW_VOL; aSnapOn_ = false; masterPrevCol_ = -1; backToMaster_ = false;
+    touching_ = capping_ = hasCap_ = false; touchCh_ = touchClip_ = touchLast_ = touchBase_ = capLast_ = -1; touchId_ = 0; touchHadOld_ = false; lastMoveMs_ = 0; mapState_ = 0; mapAxis_ = -1;
     previousViewType_ = VT_SONG; // Default to SongView
     for (int i = 0; i < 9; i++) {
         vuBarHeightsL_[i] = 0;
@@ -204,6 +205,7 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
         // trk2als: lo que se hace con A sostenida (envíos, volumen, borrar)
         // es un paso de deshacer: la foto al apretar A, y al soltarla si cambió
         if (pressed && (p & EPBM_A) && !aSnapOn_) { takeSnap(aSnap_); aSnapOn_ = true; }
+        if (!(p & EPBM_A) && (touching_ || capping_)) moveEnd();
         if (!(p & EPBM_A) && aSnapOn_) {
             aSnapOn_ = false;
             MixSnap now;
@@ -228,6 +230,14 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
                 isDirty_ = true;
             }
             if (p == 0) tapKey_ = 0;
+            return;
+        }
+        // trk2als: A + L (como en el instrumento) o Select + A: la curva de
+        // ese renglón en el clip que suena
+        if (p == (EPBM_A | EPBM_L) || p == (EPBM_SELECT | EPBM_A)) {
+            aSnapOn_ = false;
+            if (touching_ || capping_) moveEnd();
+            openCurve();
             return;
         }
         // trk2als: en FX 1 / FX 2: B + Select apaga / prende el efecto (el
@@ -848,6 +858,7 @@ void MixerView::DrawVuBars() {
 }
 
 void MixerView::AnimationUpdate() {
+    if (View::physMask_ & EPBM_A) moveTick();   // trk2als: lo que se mueve con A: grabar / capturar
     if (mapState_) {   // trk2als: mapeando: la palanca que se mueva
         int best = InstrumentView::StickPickAxis();
         if (best >= 0 && (best != mapAxis_ || mapState_ != 2)) { mapAxis_ = best; mapState_ = 2; isDirty_ = true; ClearShapes(); DrawView(); }
@@ -984,6 +995,10 @@ void MixerView::drawStrips() {
         } else DrawText(x + (w - 48) / 2, PY + 10, nm, Mix(bg, fg, 18), 1);
         // el volumen (en dB: 48 dB de recorrido) y, al lado, el medidor
         int vol = mixer->GetChannelVolume(i);
+        {   // trk2als: con una curva sonando: el volumen que va, y su puntito
+            int av;
+            if (exists && InsertFx::GetSendAuto(i, 2, av)) { vol = av; FillRect(x + w - 14, PY + 36, 8, 8, ColorOf(CD_HILITE1), 4); }
+        }
         float db = (vol > 0) ? 20.0f * log10f(vol / 255.0f) : -99.0f;
         float fr = (db + 48.0f) / 48.0f;
         if (fr < 0) fr = 0;
@@ -1338,5 +1353,266 @@ bool MixerView::sendCurveDelete(int col, int w) {
     InsertFx::ClearSendAuto(col, w);
     MixerService::GetInstance()->Unlock();
     View::SetNotification(w ? "curva de REV borrada · SEL+L la regresa" : "curva de ECO borrada · SEL+L la regresa");
+    return true;
+}
+
+/************************************************************
+ trk2als: grabar y capturar en la mixer (envíos y volumen), y abrir su curva
+ ************************************************************/
+
+unsigned int MixerView::rowParam() {
+    if (fxRow_ == ROW_ECO) return (unsigned int)SIP_P_SEND0;
+    if (fxRow_ == ROW_REV) return (unsigned int)SIP_P_SEND1;
+    if (fxRow_ == ROW_VOL) return (unsigned int)SIP_P_VOL;
+    return 0;
+}
+
+int MixerView::rowValue(int col) {
+    Mixer *mx = Mixer::GetInstance();
+    if (fxRow_ == ROW_ECO) return mx->GetSend(Mixer::SEND_ECO, col);
+    if (fxRow_ == ROW_REV) return mx->GetSend(Mixer::SEND_REV, col);
+    return mx->GetChannelVolume(col);
+}
+
+int MixerView::laneIdNow(int ch) {
+    if (ch < 0 || ch >= SONG_CHANNEL_COUNT) return -1;
+    unsigned char c = viewData_->currentPlayChain_[ch];
+    if (c >= CLIP_COUNT) return -1;
+    if (viewData_->project_->IsAudioChannel(ch)) {
+        viewData_->project_->AudioLaneClip(c);
+        return c + AUDIO_LANE_BASE;
+    }
+    if (viewData_->song_->clips_->Get(c).IsEmpty()) return -1;
+    return c;
+}
+
+void MixerView::ToggleAutoRec() {
+    Player *player = Player::GetInstance();
+    if (player->AutoRecState() != 0) {
+        if (touching_) moveEnd();
+        player->SetAutoRec(false);
+        View::SetNotification("automatización: grabación apagada");
+        isDirty_ = true;
+        return;
+    }
+    int ch = viewData_->mixerCol_;
+    if (fxCol() < 0 || fxCol() >= 8) { View::SetNotification("ponte en una pista para grabar"); return; }
+    int row = viewData_->songY_ + viewData_->songOffset_;
+    if (laneIdNow(ch) < 0 && viewData_->song_->data_[ch + SONG_CHANNEL_COUNT * row] == 0xFF) {
+        View::SetNotification("no hay clip en la pista para grabar");
+        return;
+    }
+    viewData_->songX_ = ch;
+    if (!player->IsRunning()) {
+        player->RequestCountIn();
+        player->LaunchClip(ch, row);
+        View::SetNotification("precuenta: 4 tiempos y graba");
+    } else {
+        if (player->ClipTickPos(ch) < 0) player->LaunchClip(ch, row);
+        player->ArmAutoRec();
+        View::SetNotification("graba desde el siguiente compás");
+    }
+    isDirty_ = true;
+}
+
+// A sostenida en ECO, REV o el volumen de una pista: grabando, se escribe
+// en la curva (como en el instrumento: lo de antes se sobrescribe y al soltar
+// vuelve a lo que había); sin grabar, se anota para capturar con Select + ★
+void MixerView::moveTick() {
+    unsigned int id = rowParam();
+    int col = fxCol();
+    if (!id || col < 0 || col >= 8) return;
+    Player *player = Player::GetInstance();
+    int pos = player->ClipTickPos(col);
+    int clip = laneIdNow(col);
+    int value = rowValue(col);
+    bool moved = aSnapOn_ && (touching_ || capping_ || value != (fxRow_ == ROW_ECO ? aSnap_.send[0][col] : fxRow_ == ROW_REV ? aSnap_.send[1][col] : aSnap_.vol[col]));
+    if (!moved) return;
+    lastMoveMs_ = System::GetInstance()->GetClock();
+    if (pos < 0 || clip < 0) { if (touching_ || capping_) moveEnd(); return; }
+    Song *song = viewData_->song_;
+    if (player->IsAutoRec()) {
+        if (capping_) moveEnd();
+        if (!touching_) {
+            touching_ = true;
+            touchId_ = id; touchCh_ = col; touchClip_ = clip; touchLast_ = -1;
+            Clip &c = song->LaneClip(clip);
+            AutoLane *l = c.FindLane(id, -1);
+            touchHadOld_ = (l != 0);
+            if (l) touchOld_ = *l;
+            MixSnap before;   // un toque grabado se deshace de una vez
+            takeSnap(before);
+            before.lanes.push_back(std::make_pair(clip, c.lanes));
+            pushUndo(before);
+        }
+        if (clip != touchClip_ || id != touchId_) { moveEnd(); return; }
+        MixerService::GetInstance()->Lock();   // el audio lee las lanes
+        Clip &c = song->LaneClip(touchClip_);
+        AutoLane &lane = c.GetLane(touchId_, -1);
+        std::vector<AutoPoint> &p = lane.points;
+        int from = touchLast_ < 0 ? pos : touchLast_ + 1;
+        int loopFrom = (c.loopStart >= 0 ? c.loopStart : 0) * CLIP_STEPS_PER_PAGE * CLIP_TICKS;
+        bool wrapped = (touchLast_ >= 0 && pos < touchLast_);
+        for (size_t k = 0; k < p.size();) {
+            bool gone = wrapped ? (p[k].pos >= from || (p[k].pos >= loopFrom && p[k].pos <= pos)) : (p[k].pos >= from && p[k].pos <= pos);
+            if (gone) p.erase(p.begin() + k); else k++;
+        }
+        if (wrapped) p.push_back(AutoPoint(loopFrom, value, false));
+        p.push_back(AutoPoint(pos, value, false));
+        lane.Sort();
+        MixerService::GetInstance()->Unlock();
+        touchLast_ = pos;
+        player->OverrideAutomation(col, id);   // (lo que suena es la mano)
+        return;
+    }
+    // sin grabar: la mano manda sobre la curva, y se anota
+    player->OverrideAutomation(col, id);
+    if (capping_ && (cap_.clip != clip || cap_.id != id)) moveEnd();
+    if (!capping_) {
+        capping_ = true;
+        cap_.ch = col; cap_.clip = clip; cap_.id = id;
+        cap_.base = fxRow_ == ROW_ECO ? aSnap_.send[0][col] : fxRow_ == ROW_REV ? aSnap_.send[1][col] : aSnap_.vol[col];
+        cap_.pts.clear();
+        capLast_ = -1;
+    }
+    if (capLast_ >= 0 && pos < capLast_) {   // el clip dio la vuelta: lo que va de este tramo
+        cap_.pts.clear();
+        Clip &c = song->LaneClip(clip);
+        capLast_ = (c.loopStart >= 0 ? c.loopStart : 0) * CLIP_STEPS_PER_PAGE * CLIP_TICKS;
+    }
+    std::vector<AutoPoint> &p = cap_.pts;
+    if (!p.empty() && p.back().pos == pos) p.back().value = value;
+    else if (p.empty() || p.back().value != value) p.push_back(AutoPoint(pos, value, false));
+    capLast_ = pos;
+}
+
+void MixerView::moveEnd() {
+    if (touching_) {
+        touching_ = false;
+        MixerService::GetInstance()->Lock();
+        Clip &c = viewData_->song_->LaneClip(touchClip_);
+        AutoLane *lane = c.FindLane(touchId_, -1);
+        if (lane) {
+            int v;
+            if (touchHadOld_ && touchLast_ >= 0 && touchOld_.ValueAt(touchLast_ + 1, v) && touchLast_ + 1 < c.Steps() * CLIP_TICKS) {
+                lane->points.push_back(AutoPoint(touchLast_ + 1, v, false));
+                lane->Sort();
+            }
+            std::vector<AutoPoint> out;
+            for (size_t k = 0; k < lane->points.size(); k++) {
+                const AutoPoint &a = lane->points[k];
+                if (!out.empty() && !out.back().ramp && !a.ramp && out.back().value == a.value) continue;
+                out.push_back(a);
+            }
+            lane->points = out;
+        }
+        MixerService::GetInstance()->Unlock();
+        Player::GetInstance()->ReleaseOverride(touchCh_, touchId_);
+    }
+    if (capping_) {
+        capping_ = false;
+        if (!cap_.pts.empty()) {
+            if (capLast_ > cap_.pts.back().pos) cap_.pts.push_back(AutoPoint(capLast_, cap_.pts.back().value, false));
+            lastCap_ = cap_;
+            hasCap_ = true;
+        }
+    }
+    isDirty_ = true;
+}
+
+// Select + ★: lo último que se movió queda en la curva de su clip, en su
+// lugar; antes y después la curva sigue como estaba (o con el valor de antes)
+const char *MixerView::Capture() {
+    if (capping_) moveEnd();
+    if (!hasCap_ || lastCap_.pts.empty()) return "nada que capturar: mueve un envío o un volumen";
+    const CapSeg &s = lastCap_;
+    Song *song = viewData_->song_;
+    Clip &c = song->LaneClip(s.clip);
+    if (c.IsEmpty()) return "el clip ya no está";
+    int total = c.Steps() * CLIP_TICKS;
+    int from = s.pts.front().pos, to = s.pts.back().pos;
+    if (from >= total) return "nada que capturar";
+    if (to >= total) to = total - 1;
+    MixSnap before;
+    takeSnap(before);
+    before.lanes.push_back(std::make_pair(s.clip, c.lanes));
+    pushUndo(before);
+    MixerService::GetInstance()->Lock();
+    AutoLane *ol = c.FindLane(s.id, -1);
+    bool had = ol && !ol->points.empty();
+    AutoLane old;
+    if (had) old = *ol;
+    AutoLane &lane = c.GetLane(s.id, -1);
+    std::vector<AutoPoint> &p = lane.points;
+    for (size_t k = 0; k < p.size();) {
+        if (p[k].pos >= from && p[k].pos <= to) p.erase(p.begin() + k); else k++;
+    }
+    if (!had && from > 0) p.push_back(AutoPoint(0, s.base, false));
+    for (size_t k = 0; k < s.pts.size(); k++) if (s.pts[k].pos <= to) p.push_back(s.pts[k]);
+    int after;
+    if (to + 1 < total) {
+        if (had && old.ValueAt(to + 1, after)) p.push_back(AutoPoint(to + 1, after, false));
+        else if (!had) p.push_back(AutoPoint(to + 1, s.base, false));
+    }
+    lane.Sort();
+    MixerService::GetInstance()->Unlock();
+    Player::GetInstance()->ReleaseOverride(s.ch, s.id);
+    hasCap_ = false;
+    isDirty_ = true;
+    return s.id == (unsigned int)SIP_P_VOL ? "volumen capturado · SEL+L lo quita"
+         : s.id == (unsigned int)SIP_P_SEND0 ? "ECO capturado · SEL+L lo quita" : "REV capturado · SEL+L lo quita";
+}
+
+// A + L o Select + A: la curva del renglón (o la primera perilla del efecto)
+// en el clip que suena (si no suena, el de la celda del cursor). A + L regresa
+bool MixerView::openCurve() {
+    int col = fxCol();
+    if (col < 0 || col >= 8) { View::SetNotification("el master no lleva curvas (por ahora)"); return false; }
+    Project *pj = viewData_->project_;
+    Mixer *mx = Mixer::GetInstance();
+    unsigned int id = rowParam();
+    int mn = 0, mxv = 100, st = 1, bg = 10;
+    char name[24], fmt[24];
+    snprintf(fmt, sizeof(fmt), "%%d");
+    if (fxRow_ == ROW_FX1 || fxRow_ == ROW_FX2) {
+        int t = mx->GetFxType(col, fxRow_);
+        if (t <= 0) { View::SetNotification("aquí no hay efecto"); return false; }
+        id = InsertFx::ParamId(fxRow_, 0);
+        mn = InsertFx::ParamMin(t, 0); mxv = InsertFx::ParamMax(t, 0);
+        st = InsertFx::ParamStep(t, 0); bg = InsertFx::ParamBigStep(t, 0);
+        snprintf(name, sizeof(name), "%s", InsertFx::ParamName(t, 0));
+    } else if (fxRow_ == ROW_VOL) {
+        mxv = 255; st = 1; bg = 16;
+        snprintf(name, sizeof(name), "volumen");
+    } else snprintf(name, sizeof(name), "%s", fxRow_ == ROW_ECO ? "ECO" : "REV");
+    // el clip: el que suena, o el de la celda del cursor, o el primero de la pista
+    Song *song = viewData_->song_;
+    int cell = viewData_->currentPlayChain_[col];
+    if (cell >= CLIP_COUNT || !Player::GetInstance()->IsRunning()) {
+        int row = viewData_->songY_ + viewData_->songOffset_;
+        cell = song->data_[col + SONG_CHANNEL_COUNT * row];
+        for (int r = 0; r < SONG_ROW_COUNT && cell == 0xFF; r++) cell = song->data_[col + SONG_CHANNEL_COUNT * r];
+    }
+    if (cell == 0xFF || cell >= CLIP_COUNT) { View::SetNotification("sin clip en esta pista"); return false; }
+    bool audio = pj->IsAudioChannel(col);
+    int instr = audio ? cell : pj->GetTrackInstrument(col);
+    if (instr < 0) { View::SetNotification("esta pista no lleva curvas"); return false; }
+    ViewData *vd = viewData_;
+    vd->curveInstr_ = instr;
+    vd->curveMin_ = mn; vd->curveMax_ = mxv; vd->curveStep_ = st; vd->curveBig_ = bg; vd->curveDisp_ = 0;
+    vd->curveLog_ = false; vd->curveTime_ = false;
+    snprintf(vd->curveName_, sizeof(vd->curveName_), "%s", name);
+    snprintf(vd->curveFmt_, sizeof(vd->curveFmt_), "%s", fmt);
+    vd->curveList_ = 0; vd->curveListN_ = 0;
+    vd->curveID_ = id;
+    vd->curveLastID_ = id;
+    vd->curveFromMixer_ = true;
+    if (audio) { vd->currentInstrument_ = cell; vd->instrumentFromSong_ = true; }
+    else vd->currentChain_ = cell;
+    vd->songX_ = col;
+    ViewType vt = VT_CLIP;
+    ViewEvent ve(VET_SWITCH_VIEW, &vt);
+    SetChanged();
+    NotifyObservers(&ve);
     return true;
 }

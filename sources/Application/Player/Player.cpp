@@ -2064,6 +2064,7 @@ static void autoSet(SampleInstrument *si, int ch, unsigned int id, int v) {
     if (InsertFx::IsParamId(id, s, p)) InsertFx::SetAuto(ch, s, p, v);
     else if (id == (unsigned int)SIP_P_SEND0 || id == (unsigned int)SIP_P_SEND1)
         InsertFx::SetSendAuto(ch, id == (unsigned int)SIP_P_SEND1 ? 1 : 0, v);   // los envíos de la pista
+    else if (id == (unsigned int)SIP_P_VOL) InsertFx::SetSendAuto(ch, 2, v);   // el volumen de la pista
     else if (si) si->SetAutomated(id, v);
 }
 
@@ -2072,6 +2073,7 @@ static void autoClear(SampleInstrument *si, int ch, unsigned int id) {
     if (InsertFx::IsParamId(id, s, p)) InsertFx::ClearAuto(ch, s, p);
     else if (id == (unsigned int)SIP_P_SEND0 || id == (unsigned int)SIP_P_SEND1)
         InsertFx::ClearSendAuto(ch, id == (unsigned int)SIP_P_SEND1 ? 1 : 0);
+    else if (id == (unsigned int)SIP_P_VOL) InsertFx::ClearSendAuto(ch, 2);
     else if (si) si->ClearAutomated(id);
 }
 

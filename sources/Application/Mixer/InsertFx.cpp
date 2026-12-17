@@ -389,8 +389,8 @@ bool InsertFx::GetAuto(int chain,int slot,int p,int &v) {
 
 static volatile int g_stickVal[InsertFx::CHAINS][InsertFx::SLOTS][InsertFx::PARAMS] ;
 static volatile bool g_stickOn[InsertFx::CHAINS][InsertFx::SLOTS][InsertFx::PARAMS] ;
-static volatile int g_sendAuto[InsertFx::CHAINS][2] ;
-static volatile bool g_sendAutoOn[InsertFx::CHAINS][2] ;
+static volatile int g_sendAuto[InsertFx::CHAINS][3] ;      // (2: el volumen de la pista)
+static volatile bool g_sendAutoOn[InsertFx::CHAINS][3] ;
 
 int InsertFx::BaseValue(int chain,int slot,int p) {
 	int v ;
@@ -421,17 +421,17 @@ bool InsertFx::GetStick(int chain,int slot,int p,int &v) {
 }
 
 void InsertFx::SetSendAuto(int chain,int w,int v) {
-	if (chain<0 || chain>=CHAINS || w<0 || w>1) return ;
+	if (chain<0 || chain>=CHAINS || w<0 || w>2) return ;
 	g_sendAuto[chain][w]=v ;
 	g_sendAutoOn[chain][w]=true ;
 }
 
 void InsertFx::ClearSendAuto(int chain,int w) {
-	if (chain>=0 && chain<CHAINS && w>=0 && w<2) g_sendAutoOn[chain][w]=false ;
+	if (chain>=0 && chain<CHAINS && w>=0 && w<3) g_sendAutoOn[chain][w]=false ;
 }
 
 bool InsertFx::GetSendAuto(int chain,int w,int &v) {
-	if (chain<0 || chain>=CHAINS || w<0 || w>1 || !g_sendAutoOn[chain][w]) return false ;
+	if (chain<0 || chain>=CHAINS || w<0 || w>2 || !g_sendAutoOn[chain][w]) return false ;
 	v=g_sendAuto[chain][w] ;
 	return true ;
 }
@@ -439,12 +439,13 @@ bool InsertFx::GetSendAuto(int chain,int w,int &v) {
 int InsertFx::SendBase(int chain,int w) {
 	int v ;
 	if (GetSendAuto(chain,w,v)) return v ;
+	if (w==2) return Mixer::GetInstance()->GetChannelVolume(chain) ;
 	return Mixer::GetInstance()->GetSend(w,chain) ;
 }
 
 bool InsertFx::IsTrackParam(unsigned int id) {
 	int s,p ;
-	return IsParamId(id,s,p) || id==MAKE_FOURCC('P','S','E','0') || id==MAKE_FOURCC('P','S','E','1') ;
+	return IsParamId(id,s,p) || id==MAKE_FOURCC('P','S','E','0') || id==MAKE_FOURCC('P','S','E','1') || id==MAKE_FOURCC('P','V','O','L') ;
 }
 
 void InsertFx::Process(int chain,fixed *buffer,int frames) {

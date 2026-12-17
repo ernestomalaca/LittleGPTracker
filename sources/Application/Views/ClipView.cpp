@@ -1979,6 +1979,7 @@ int ClipView::curveInstrValue() {
         if (ch >= 0 && ch < SONG_CHANNEL_COUNT) {
             if (InsertFx::IsParamId(id, fs, fp)) return Mixer::GetInstance()->GetFxPar(ch, fs, fp);
             if (id == (unsigned int)SIP_P_SEND0 || id == (unsigned int)SIP_P_SEND1) return Mixer::GetInstance()->GetSend(id == (unsigned int)SIP_P_SEND1 ? 1 : 0, ch);
+            if (id == (unsigned int)SIP_P_VOL) return Mixer::GetInstance()->GetChannelVolume(ch);
         }
     }
     I_Instrument *in = viewData_->project_->GetInstrumentBank()->GetInstrument(viewData_->curveInstr_);
@@ -2552,7 +2553,8 @@ bool ClipView::curveButton(unsigned short mask, unsigned short v) {
         d->instrumentFromSong_ = false;
         d->curveID_ = 0;
         curveGrab_ = curveMarking_ = curveStand_ = false;
-        switchView(VT_INSTRUMENT);   // (cuando la mixer tenga curvas: a la mixer si se vino de ahí)
+        if (d->curveFromMixer_) { d->curveFromMixer_ = false; d->curveFocus_ = 0; switchView(VT_MIXER); return true; }   // trk2als: se vino de la mixer
+        switchView(VT_INSTRUMENT);
         return true;
     }
     if (curvePasting_) {   // Select + A sostenido: se acomoda con las flechas; B cancela

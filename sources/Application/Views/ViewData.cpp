@@ -32,6 +32,7 @@ ViewData::ViewData(Project *project) {
 	fxOpenSlot_=-1 ;
 	fxChainOverride_=-1 ;
 	fxFromMixer_=false ;
+	curveFromMixer_=false ;
 	curveLastID_=0 ;
 	kitPitch_=-1 ; kitPitchCh_=-1 ; kitStep_=-1 ;
 	currentGroove_=0 ;
