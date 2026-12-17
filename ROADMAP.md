@@ -106,7 +106,9 @@ de 2027.
    las entradas con PISTA tocan, y "Recibir MIDI de" lista solo esas.
    Probado por Ernesto en la consola (16 dic) con el keytar, el Akai y el
    MiniLab por USB a la vez.
-   Parte 2: buscar y dar de alta por Bluetooth desde esa página.
+   Parte 2 hecha (16 dic): "+ Buscar por Bluetooth" al final de esa
+   página; da de alta sin salir de Chancho. Probada por Ernesto en la
+   consola: funciona.
    Controlador (16 dic), como Ableton Note: 8 botones (Start, Stop,
    Record, Captura, Limpiar captura, Quantize, Undo, Redo) y 8 perillas
    (Pad 1 X/Y, Pad 2 X/Y, y de la pista del cursor: Volumen, Envío 1,
@@ -114,7 +116,7 @@ de 2027.
    de antes pasa solo a lo que sigue existiendo. Probado por Ernesto en
    la consola con el MiniLab (16 dic): «todo perfecto».
    Parte 3: arriba, las superficies de control (Mikro, Captain).
-   Falta probar dos controladores a la vez.
+   Dos controladores a la vez: probado (16 dic, keytar y Akai).
    Reconexión (14 dic): al apagar y prender el Akai a veces volvía con el
    mismo puerto antes de que Chancho notara la caída, y se quedaba sin
    recibir. Ahora la suscripción se vuelve a pedir cada segundo. Visto en
