@@ -5,6 +5,8 @@
 #include "ViewData.h"
 
 #include <string>
+#include <vector>
+#include "Application/Model/Clip.h"
 class SampleInstrument ;
 class MixerView: public View {
 public:
@@ -59,7 +61,31 @@ private:
     bool masterOn_;             // con todas las pistas ocupadas: el master encima de la última (R / L)
     int tapKey_;
     unsigned short gesture_;
-    int fxRow_;                 // trk2als: 0 = envío al ECO, 1 = a la REVERB, 2 = el volumen
+    int fxRow_;                 // trk2als: 0 = FX 1, 1 = FX 2, 2 = envío al ECO, 3 = a la REVERB, 4 = el volumen
+    enum { ROW_FX1 = 0, ROW_FX2, ROW_ECO, ROW_REV, ROW_VOL };
+    bool sendRow() { return fxRow_ == ROW_ECO || fxRow_ == ROW_REV; }
+    int fxCol();                // la cadena de efectos donde está el cursor (0..7, 8 = master; -1 nada)
+    void fxToggleOff();
+    void fxDelete();
+    void fxOpen();
+    void drawFxSlot(int x, int y, int w, int h, int chain, int slot, GUIColor bgc);
+    // trk2als: deshacer / rehacer de la mixer (efectos, envíos y volúmenes)
+    struct MixSnap {
+        unsigned char type[9][2], off[9][2];
+        short par[9][2][6];
+        unsigned char send[2][8], vol[8];
+        std::vector<std::pair<int, std::vector<AutoLane> > > lanes;   // las curvas que se borraron con un efecto
+        bool sameMix(const MixSnap &o) const;
+    };
+    std::vector<MixSnap> undo_, redo_;
+    MixSnap aSnap_;             // al apretar A: cómo estaba (al soltar, si cambió, es un paso)
+    bool aSnapOn_;
+    void takeSnap(MixSnap &s);
+    void putSnap(const MixSnap &s);
+    void pushUndo(const MixSnap &s);
+public:
+    virtual bool Undo(bool redo);
+private:
     int stripCols();            // cuántas columnas (las de la Session)
     bool masterShown();         // el master a la vista (última columna libre, o encima con R)
     void editSend(unsigned short mask);    // el gesto de mute / solo ya hecho (no se repite al sostener)

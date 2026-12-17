@@ -47,7 +47,7 @@ MixerView::MixerView(GUIWindow &w,ViewData *viewData):View(w,viewData) {
     mixerRow_ = 1; // start on volume row
     for (int i = 0; i < 9; i++) vuL_[i] = vuR_[i] = 0;
     for (int i = 0; i < 18; i++) vuShown_[i] = 0;
-    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = 2; mapState_ = 0; mapAxis_ = -1;
+    lastVu_ = 0; masterOn_ = false; tapKey_ = 0; gesture_ = 0; fxRow_ = ROW_VOL; aSnapOn_ = false; mapState_ = 0; mapAxis_ = -1;
     previousViewType_ = VT_SONG; // Default to SongView
     for (int i = 0; i < 9; i++) {
         vuBarHeightsL_[i] = 0;
@@ -122,12 +122,12 @@ bool MixerView::masterShown() {
 void MixerView::editSend(unsigned short mask) {
     Mixer *m = Mixer::GetInstance();
     int col = viewData_->mixerCol_;
-    int which = (fxRow_ == 0) ? Mixer::SEND_ECO : Mixer::SEND_REV;
+    int which = (fxRow_ == ROW_ECO) ? Mixer::SEND_ECO : Mixer::SEND_REV;
     int dv = (mask & EPBM_UP) ? 1 : (mask & EPBM_DOWN) ? -1 : 0;
     int dh = (mask & EPBM_RIGHT) ? 1 : (mask & EPBM_LEFT) ? -1 : 0;
     if (!dv && !dh) return;
     if (col == stripCols() - 1 && masterShown()) {
-        if (fxRow_ == 0) {
+        if (fxRow_ == ROW_ECO) {
             if (dh) {
                 int t = m->GetFx(Mixer::FX_ECO_TIME) + dh;
                 if (t < 0) t = 0;
@@ -184,7 +184,7 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
         if (mask & EPBM_B) { mapState_ = 0; chanchoStickPaused = false; isDirty_ = true; }
         else if (mask == EPBM_A && mapState_ == 2) {
             SampleInstrument *si = stickTarget();
-            if (si) InstrumentView::StickAddMap(*this, si, mapAxis_, fxRow_ == 0 ? SIP_P_SEND0 : SIP_P_SEND1, 0, 100);
+            if (si) InstrumentView::StickAddMap(*this, si, mapAxis_, fxRow_ == ROW_ECO ? SIP_P_SEND0 : SIP_P_SEND1, 0, 100);
             mapState_ = 0; chanchoStickPaused = false; isDirty_ = true;
         }
         return;
@@ -194,11 +194,31 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
         // pista; L sola: de vuelta. Y al soltar una tecla no se hace nada más
         unsigned short p = View::physMask_;
         if (!(p & EPBM_B)) gesture_ = 0;
+        // trk2als: lo que se hace con A sostenida (envíos, volumen, borrar)
+        // es un paso de deshacer: la foto al apretar A, y al soltarla si cambió
+        if (pressed && (p & EPBM_A) && !aSnapOn_) { takeSnap(aSnap_); aSnapOn_ = true; }
+        if (!(p & EPBM_A) && aSnapOn_) {
+            aSnapOn_ = false;
+            MixSnap now;
+            takeSnap(now);
+            if (!now.sameMix(aSnap_)) pushUndo(aSnap_);
+        }
         if (pressed) tapKey_ = (p == EPBM_R || p == EPBM_L) ? p : 0;
         else {
             if (p == 0 && tapKey_) { masterOn_ = (tapKey_ == EPBM_R); isDirty_ = true; }
             if (p == 0) tapKey_ = 0;
             return;
+        }
+        // trk2als: en FX 1 / FX 2: B + Select apaga / prende el efecto (el
+        // gesto de mutear, como en sus tarjetas), B + A lo borra, A lo abre
+        if (fxRow_ == ROW_FX1 || fxRow_ == ROW_FX2) {
+            if (p == (EPBM_B | EPBM_SELECT)) {
+                if (gesture_ != p) { gesture_ = p; fxToggleOff(); }
+                return;
+            }
+            if ((mask & EPBM_B) && (mask & EPBM_A)) { aSnapOn_ = false; fxDelete(); return; }
+            if (mask == EPBM_A) { aSnapOn_ = false; fxOpen(); return; }
+            if (mask & EPBM_A) return;   // (A + flechas: nada aquí)
         }
         // mute y solo como en la Session (el gesto de LSDJ): B + Select mutea
         // la pista elegida, B + Start la deja sola; B sola quita lo que haya
@@ -219,11 +239,11 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
         // cambiar de pantalla)
         if ((mask & (EPBM_R | EPBM_L)) && !(mask & (EPBM_UP | EPBM_DOWN | EPBM_LEFT | EPBM_RIGHT))) return;
         // las filas de los envíos: A + flechas (B + A: lo deja en cero)
-        if (fxRow_ < 2 && !(mask & (EPBM_R | EPBM_L))) {
+        if (sendRow() && !(mask & (EPBM_R | EPBM_L))) {
             if ((mask & EPBM_B) && (mask & EPBM_A)) {
                 int col = viewData_->mixerCol_;
                 if (!(col == stripCols() - 1 && masterShown()))
-                    Mixer::GetInstance()->SetSend(fxRow_ == 0 ? Mixer::SEND_ECO : Mixer::SEND_REV, col, 0);
+                    Mixer::GetInstance()->SetSend(fxRow_ == ROW_ECO ? Mixer::SEND_ECO : Mixer::SEND_REV, col, 0);
                 isDirty_ = true;
                 return;
             }
@@ -420,7 +440,7 @@ void MixerView::processNormalButtonMask(unsigned int mask) {
 			updateCursor(0, 1);
 		// trk2als: arriba del volumen, los envíos: REVERB y, más arriba, ECO
 		if ((mask & EPBM_UP) && strips && fxRow_ > 0) { fxRow_--; isDirty_ = true; }
-		if ((mask & EPBM_DOWN) && strips && fxRow_ < 2) { fxRow_++; isDirty_ = true; }
+		if ((mask & EPBM_DOWN) && strips && fxRow_ < ROW_VOL) { fxRow_++; isDirty_ = true; }
 		if (mask & EPBM_LEFT)
 			updateCursor(-1, 0);
 		if (mask & EPBM_RIGHT)
@@ -498,13 +518,14 @@ void MixerView::DrawView() {
     else {   // trk2als: con figuras, la mixer es otra: tiras de volumen
         mixerRow_ = 1;
         drawStrips();
-        drawHelpBar(fxRow_ == 2 ? "<>:elegir pista;^:sus envíos (REV, ECO);A+^v:volumen;A+<>:volumen, fino;B+A:volumen a tope;B+SEL:mute;B+START:solo;B:quitar mutes y solos;R:ver el master;L:quitarlo;START:play / stop;SEL+^:a la Session"
-                               : "<>:elegir pista;^v:ECO, REV, volumen;A+^v:cuánto manda;A+<>:de 1 en 1;B+A:no manda nada;SEL+clic de palanca:mapear el envío;clic con la palanca empujada:fijar;master, ECO:A+<> cada cuánto;master, ECO:A+^v cuánto regresa;master, REV:A+^v tamaño;master, REV:A+<> brillo;START:play / stop;SEL+^:a la Session");
+        drawHelpBar(fxRow_ <= ROW_FX2 ? "A:abrir el efecto;B+SEL:apagar / prender;B+A:borrarlo;SEL+L:deshacer;SEL+R:rehacer;^v:FX, envíos, volumen;<>:elegir pista;START:play / stop"
+                    : fxRow_ == ROW_VOL ? "<>:elegir pista;^:sus envíos y efectos;A+^v:volumen;A+<>:volumen, fino;B+A:volumen a tope;B+SEL:mute;B+START:solo;B:quitar mutes y solos;R:ver el master;L:quitarlo;START:play / stop;SEL+^:a la Session"
+                               : "<>:elegir pista;^v:FX, envíos, volumen;A+^v:cuánto manda;A+<>:de 1 en 1;B+A:no manda nada;SEL+clic de palanca:mapear el envío;clic con la palanca empujada:fijar;master, ECO:A+<> cada cuánto;master, ECO:A+^v cuánto regresa;master, REV:A+^v tamaño;master, REV:A+<> brillo;START:play / stop;SEL+^:a la Session");
         if (mapState_) {   // trk2als: mapear el envío
             std::string name, line;
             stickMapLine(name, line);
             SampleInstrument *si = stickTarget();
-            std::string warn = (si && mapState_ == 2) ? InstrumentView::StickAlready(si, mapAxis_, fxRow_ == 0 ? SIP_P_SEND0 : SIP_P_SEND1) : "";
+            std::string warn = (si && mapState_ == 2) ? InstrumentView::StickAlready(si, mapAxis_, fxRow_ == ROW_ECO ? SIP_P_SEND0 : SIP_P_SEND1) : "";
             InstrumentView::DrawStickDialog(*this, mapState_, mapAxis_, name.c_str(), line.c_str(), warn.c_str());
         }
         return;
@@ -876,8 +897,9 @@ void MixerView::drawStrips() {
     Mixer *mixer = Mixer::GetInstance();
     Project *project = viewData_->project_;
     for (int i = 0; i < 9; i++) { vuShown_[i * 2] = int(vuL_[i] * 10 + 0.5f); vuShown_[i * 2 + 1] = int(vuR_[i] * 10 + 0.5f); }
-    // (la parte de arriba de la pantalla queda libre: ahí irán los envíos)
-    const int PY = 200, PH = 272, TOP = PY + 40, HT = PH - 78;
+    // trk2als: arriba cuatro renglones iguales (FX 1, FX 2, ECO, REV) y abajo los faders
+    const int RY = 44, RH = 54, RS = 58;   // (renglón r: RY + r * RS)
+    const int PY = RY + 4 * RS, PH = 474 - PY, TOP = PY + 36, HT = PH - 70;
     // las mismas columnas que la Session (su columna de escenas queda libre)
     const int GAP = 4, X0 = 6 + 60 + GAP + 2;
     int trackCount = project->TrackCount();
@@ -896,24 +918,30 @@ void MixerView::drawStrips() {
         bool muted = player->IsChannelMuted(i);
         GUIColor tc = TrackColor(i);
         FillRect(x, PY, w, PH, exists ? panel : Mix(bg, fg, 4), 8);
-        if (i == viewData_->mixerCol_ && fxRow_ == 2 && !surfCursorHidden_) FrameRect(x - 3, PY - 3, w + 6, PH + 6, fg, 10, 3);
+        if (i == viewData_->mixerCol_ && fxRow_ == ROW_VOL && !surfCursorHidden_) FrameRect(x - 3, PY - 3, w + 6, PH + 6, fg, 10, 3);
+        // sus dos efectos, como los lugares de Live: cuadrito amarillo = prendido
+        for (int s = 0; s < 2; s++) {
+            int cy = RY + s * RS;
+            drawFxSlot(x, cy, w, RH, exists ? i : -1, s, exists ? panel : Mix(bg, fg, 4));
+            if (i == viewData_->mixerCol_ && fxRow_ == s && !surfCursorHidden_) FrameRect(x - 3, cy - 3, w + 6, RH + 6, fg, 8, 3);
+        }
         // sus envíos: cuánto manda al ECO y a la REVERB
         for (int r = 0; r < 2; r++) {
-            int cy = 44 + r * 76;
-            FillRect(x, cy, w, 70, exists ? panel : Mix(bg, fg, 4), 6);
+            int cy = RY + (2 + r) * RS;
+            FillRect(x, cy, w, RH, exists ? panel : Mix(bg, fg, 4), 6);
             if (exists) {
                 int v = mixer->GetSend(r == 0 ? Mixer::SEND_ECO : Mixer::SEND_REV, i);
                 // trk2als: con una curva sonando: el valor que va y su puntito
                 int av = 0;
                 bool autoOn = InsertFx::GetSendAuto(i, r, av);
-                if (autoOn) { v = av; FillRect(x + w - 16, cy + 8, 8, 8, ColorOf(CD_HILITE1), 4); }
+                if (autoOn) { v = av; FillRect(x + w - 14, cy + 6, 8, 8, ColorOf(CD_HILITE1), 4); }
                 char t[8];
                 if (v > 0) snprintf(t, sizeof(t), "%d", v); else strcpy(t, "--");
-                DrawText(x + (w - 24 * int(strlen(t))) / 2, cy + 10, t, v > 0 ? fg : Mix(bg, fg, 18), 2);
-                FillRect(x + 10, cy + 54, w - 20, 6, slot, 3);
-                if (v > 0) FillRect(x + 10, cy + 54, 6 + (w - 26) * v / 100, 6, tc, 3);
+                DrawText(x + (w - 16 * int(strlen(t))) / 2, cy + 12, t, v > 0 ? fg : Mix(bg, fg, 18), 1);
+                FillRect(x + 10, cy + 40, w - 20, 6, slot, 3);
+                if (v > 0) FillRect(x + 10, cy + 40, 6 + (w - 26) * v / 100, 6, tc, 3);
             }
-            if (i == viewData_->mixerCol_ && fxRow_ == r && !surfCursorHidden_) FrameRect(x - 3, cy - 3, w + 6, 76, fg, 8, 3);
+            if (i == viewData_->mixerCol_ && fxRow_ == ROW_ECO + r && !surfCursorHidden_) FrameRect(x - 3, cy - 3, w + 6, RH + 6, fg, 8, 3);
         }
         // el nombre: tres letras, en el color de la pista
         char nm[4] = "---";
@@ -980,15 +1008,23 @@ void MixerView::drawStrips() {
                  (clip || load >= 80) ? ColorOf(CD_MUTE) : dim, 1);
     }
     // las filas, con su nombre (donde la Session pone las escenas)
-    FillRect(6, 44, 60, 70, panel, 5);
-    DrawText(12, 71, "ECO", fxRow_ == 0 ? fg : dim, 1);
-    FillRect(6, 120, 60, 70, panel, 5);
-    DrawText(12, 147, "REV", fxRow_ == 1 ? fg : dim, 1);
-    if (master) {   // el master: arriba los dos efectos, abajo sus dos medidores
+    {
+        static const char *rn[4] = {"FX1", "FX2", "ECO", "REV"};
+        for (int r = 0; r < 4; r++) {
+            FillRect(6, RY + r * RS, 60, RH, panel, 5);
+            DrawText(12, RY + r * RS + 19, rn[r], fxRow_ == r ? fg : dim, 1);
+        }
+    }
+    if (master) {   // el master: sus dos efectos, el ECO y la REV, y abajo sus dos medidores
         int x = X0 + (NCOL - 1) * COLW;
+        for (int s = 0; s < 2; s++) {
+            int cy = RY + s * RS;
+            drawFxSlot(x, cy, w, RH, InsertFx::MASTER, s, Mix(bg, fg, 14));
+            if (viewData_->mixerCol_ == NCOL - 1 && fxRow_ == s) FrameRect(x - 3, cy - 3, w + 6, RH + 6, fg, 8, 3);
+        }
         for (int r = 0; r < 2; r++) {
-            int cy = 44 + r * 76;
-            FillRect(x, cy, w, 70, Mix(bg, fg, 14), 6);
+            int cy = RY + (2 + r) * RS;
+            FillRect(x, cy, w, RH, Mix(bg, fg, 14), 6);
             char t[12];
             int bar;
             if (r == 0) {
@@ -999,10 +1035,10 @@ void MixerView::drawStrips() {
                 if (secs < 9.95f) snprintf(t, sizeof(t), "%.1fs", secs); else snprintf(t, sizeof(t), "%ds", int(secs + 0.5f));
                 bar = mixer->GetFx(Mixer::FX_REV_TONE);   // el brillo
             }
-            DrawText(x + (w - 16 * int(strlen(t))) / 2, cy + 14, t, fg, 1);
-            FillRect(x + 10, cy + 46, w - 20, 6, Mix(bg, fg, 24), 3);
-            if (bar > 0) FillRect(x + 10, cy + 46, 6 + (w - 26) * bar / 100, 6, fg, 3);
-            if (viewData_->mixerCol_ == NCOL - 1 && fxRow_ == r) FrameRect(x - 3, cy - 3, w + 6, 76, fg, 8, 3);
+            DrawText(x + (w - 16 * int(strlen(t))) / 2, cy + 12, t, fg, 1);
+            FillRect(x + 10, cy + 40, w - 20, 6, Mix(bg, fg, 24), 3);
+            if (bar > 0) FillRect(x + 10, cy + 40, 6 + (w - 26) * bar / 100, 6, fg, 3);
+            if (viewData_->mixerCol_ == NCOL - 1 && fxRow_ == ROW_ECO + r) FrameRect(x - 3, cy - 3, w + 6, RH + 6, fg, 8, 3);
         }
         FillRect(x, PY, w, PH, panel, 8);
         if (!lastFree) FrameRect(x, PY, w, PH, dim, 8, 2);   // encima de una pista: se nota que es otra cosa
@@ -1031,7 +1067,7 @@ SampleInstrument *MixerView::stickTarget() {
 // el clic de una palanca parado en ECO o REV de una pista: a qué palanca va
 void MixerView::StickClick(int p) {
     (void)p;
-    if (mapState_ || fxRow_ > 1) return;
+    if (mapState_ || !sendRow()) return;
     if (masterShown() && viewData_->mixerCol_ >= stripCols() - 1) return;   // (el master no tiene instrumento)
     if (!stickTarget()) { View::SetNotification("esa pista no tiene instrumento"); return; }
     mapAxis_ = -1;
@@ -1043,11 +1079,11 @@ void MixerView::StickClick(int p) {
 }
 
 void MixerView::stickMapLine(std::string &name, std::string &line) {
-    name = fxRow_ == 0 ? "ENVIO 1" : "ENVIO 2";   // (por su lugar, no por el efecto: algún día pueden ser otros)
+    name = fxRow_ == ROW_ECO ? "ENVIO 1" : "ENVIO 2";   // (por su lugar, no por el efecto: algún día pueden ser otros)
     line = name;
     SampleInstrument *si = stickTarget();
     if (!si || mapState_ != 2) return;
-    FourCC id = fxRow_ == 0 ? SIP_P_SEND0 : SIP_P_SEND1;
+    FourCC id = fxRow_ == ROW_ECO ? SIP_P_SEND0 : SIP_P_SEND1;
     const SampleInstrument::StickMap *mp;
     int n = si->StickMaps(mp);
     std::string have;
@@ -1055,4 +1091,190 @@ void MixerView::stickMapLine(std::string &name, std::string &line) {
     for (int i = 0; i < n; i++)
         if (mp[i].axis == mapAxis_ && mp[i].id != id) { if (cnt++) have += " "; have += InstrumentView::StickNameOf(si, mp[i].id); }
     if (!have.empty()) line = have + " + " + name;
+}
+
+/************************************************************
+ trk2als: los efectos de cada pista en la mixer (como los lugares de Live)
+ ************************************************************/
+
+static const char *fxShort(int t) {   // los nombres caben en la cajita
+    static const char *n[InsertFx::TYPES] = {"", "FILT", "EQ", "SAT", "DUCK", "CRSH", "CHOR"};
+    return (t > 0 && t < InsertFx::TYPES) ? n[t] : "";
+}
+
+void MixerView::drawFxSlot(int x, int y, int w, int h, int chain, int slot, GUIColor bgc) {
+    GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL);
+    FillRect(x, y, w, h, bgc, 6);
+    if (chain < 0) return;
+    Mixer *mx = Mixer::GetInstance();
+    int t = mx->GetFxType(chain, slot);
+    if (t <= 0) {
+        const char *e = (w >= 88) ? "vacío" : "--";
+        DrawText(x + (w - 16 * 5 * (w >= 88) - 32 * (w < 88)) / 2, y + (h - 16) / 2, e, Mix(bg, fg, 22), 1);
+        return;
+    }
+    bool off = mx->GetFxOff(chain, slot);
+    // el cuadrito: amarillo prendido, oscuro apagado
+    FillRect(x + 6, y + 6, 12, 12, off ? Mix(bg, fg, 22) : GUIColor(0xFF, 0xCC, 0x00), 3);
+    const char *nm = fxShort(t);
+    int n = int(strlen(nm));
+    DrawText(x + (w - 16 * n) / 2 + 1, y + (h - 16) / 2 + 4, nm, off ? Mix(bg, fg, 40) : fg, 1);
+}
+
+int MixerView::fxCol() {
+    int col = viewData_->mixerCol_;
+    if (col == stripCols() - 1 && masterShown()) return InsertFx::MASTER;
+    if (col < 0 || col > 7 || !viewData_->project_->TrackExists(col)) return -1;
+    return col;
+}
+
+void MixerView::fxToggleOff() {
+    int c = fxCol(), s = fxRow_;
+    if (c < 0 || s < 0 || s > 1) return;
+    Mixer *mx = Mixer::GetInstance();
+    if (mx->GetFxType(c, s) <= 0) { View::SetNotification("aquí no hay efecto"); return; }
+    MixSnap before;
+    takeSnap(before);
+    pushUndo(before);
+    bool off = !mx->GetFxOff(c, s);
+    mx->SetFxOff(c, s, off);
+    View::SetNotification(off ? "FX apagado" : "FX prendido");
+    isDirty_ = true;
+}
+
+// las curvas de ese lugar en los clips de la pista (se van con el efecto)
+static void fxLaneClips(ViewData *vd, int c, int slot, std::vector<int> &out) {
+    out.clear();
+    if (c < 0 || c >= 8) return;
+    Song *song = vd->song_;
+    bool audio = vd->project_->IsAudioChannel(c);
+    for (int row = 0; row < SONG_ROW_COUNT; row++) {
+        int id = song->data_[c + SONG_CHANNEL_COUNT * row];
+        if (id >= CLIP_COUNT) continue;
+        if (audio) id += AUDIO_LANE_BASE;
+        bool seen = false;
+        for (size_t k = 0; k < out.size() && !seen; k++) seen = (out[k] == id);
+        if (seen) continue;
+        Clip &cl = song->LaneClip(id);
+        for (size_t l = 0; l < cl.lanes.size(); l++) {
+            int fs, fp;
+            if (cl.lanes[l].pad < 0 && InsertFx::IsParamId(cl.lanes[l].target, fs, fp) && fs == slot) { out.push_back(id); break; }
+        }
+    }
+}
+
+void MixerView::fxDelete() {
+    int c = fxCol(), s = fxRow_;
+    if (c < 0 || s < 0 || s > 1) return;
+    Mixer *mx = Mixer::GetInstance();
+    if (mx->GetFxType(c, s) <= 0) { View::SetNotification("ya está vacío"); return; }
+    MixSnap before;
+    takeSnap(before);
+    std::vector<int> ids;
+    fxLaneClips(viewData_, c, s, ids);
+    Song *song = viewData_->song_;
+    for (size_t k = 0; k < ids.size(); k++) before.lanes.push_back(std::make_pair(ids[k], song->LaneClip(ids[k]).lanes));
+    pushUndo(before);
+    MixerService::GetInstance()->Lock();
+    mx->SetFxType(c, s, InsertFx::NONE);
+    mx->SetFxOff(c, s, false);
+    for (size_t k = 0; k < ids.size(); k++) {
+        std::vector<AutoLane> &ls = song->LaneClip(ids[k]).lanes;
+        for (size_t l = 0; l < ls.size();) {
+            int fs, fp;
+            if (ls[l].pad < 0 && InsertFx::IsParamId(ls[l].target, fs, fp) && fs == s) ls.erase(ls.begin() + l);
+            else l++;
+        }
+    }
+    MixerService::GetInstance()->Unlock();
+    View::SetNotification("FX borrado · SEL+L lo regresa");
+    isDirty_ = true;
+}
+
+// A en FX 1 / FX 2: el instrumento de esa pista, directo en sus tarjetas de FX
+void MixerView::fxOpen() {
+    int c = fxCol(), s = fxRow_;
+    if (c < 0 || s < 0 || s > 1) return;
+    if (c == InsertFx::MASTER) { View::SetNotification("FX del master: muy pronto"); return; }
+    Project *pj = viewData_->project_;
+    int ii = pj->GetTrackInstrument(c);
+    if (ii < 0 && pj->IsAudioChannel(c)) {   // pista de audio: el loop del cursor, o el primero que haya
+        Song *song = viewData_->song_;
+        int row = viewData_->songY_ + viewData_->songOffset_;
+        int v = (row >= 0 && row < SONG_ROW_COUNT) ? song->data_[c + SONG_CHANNEL_COUNT * row] : 0xFF;
+        for (int r = 0; r < SONG_ROW_COUNT && v == 0xFF; r++) v = song->data_[c + SONG_CHANNEL_COUNT * r];
+        ii = (v == 0xFF) ? -1 : v;
+    }
+    if (ii < 0) { View::SetNotification("esta pista no tiene dónde abrir sus FX"); return; }
+    viewData_->currentInstrument_ = ii;
+    viewData_->instrumentFromSong_ = true;
+    viewData_->songX_ = c;
+    viewData_->fxOpenSlot_ = s;
+    viewData_->fxFromMixer_ = true;
+    ViewType vt = VT_INSTRUMENT;
+    ViewEvent ve(VET_SWITCH_VIEW, &vt);
+    SetChanged();
+    NotifyObservers(&ve);
+}
+
+bool MixerView::MixSnap::sameMix(const MixSnap &o) const {
+    return !memcmp(type, o.type, sizeof(type)) && !memcmp(off, o.off, sizeof(off)) && !memcmp(par, o.par, sizeof(par)) &&
+           !memcmp(send, o.send, sizeof(send)) && !memcmp(vol, o.vol, sizeof(vol));
+}
+
+void MixerView::takeSnap(MixSnap &s) {
+    Mixer *mx = Mixer::GetInstance();
+    for (int c = 0; c < 9; c++)
+        for (int k = 0; k < 2; k++) {
+            s.type[c][k] = (unsigned char)mx->GetFxType(c, k);
+            s.off[c][k] = mx->GetFxOff(c, k) ? 1 : 0;
+            for (int p = 0; p < 6; p++) s.par[c][k][p] = (short)mx->GetFxPar(c, k, p);
+        }
+    for (int i = 0; i < 8; i++) {
+        s.send[0][i] = (unsigned char)mx->GetSend(Mixer::SEND_ECO, i);
+        s.send[1][i] = (unsigned char)mx->GetSend(Mixer::SEND_REV, i);
+        s.vol[i] = (unsigned char)mx->GetChannelVolume(i);
+    }
+    s.lanes.clear();
+}
+
+void MixerView::putSnap(const MixSnap &s) {
+    Mixer *mx = Mixer::GetInstance();
+    MixerService::GetInstance()->Lock();
+    for (int c = 0; c < 9; c++)
+        for (int k = 0; k < 2; k++) {
+            if (mx->GetFxType(c, k) != s.type[c][k]) mx->SetFxType(c, k, s.type[c][k]);
+            mx->SetFxOff(c, k, s.off[c][k] != 0);
+            for (int p = 0; p < 6; p++) mx->SetFxPar(c, k, p, s.par[c][k][p]);
+        }
+    for (int i = 0; i < 8; i++) {
+        mx->SetSend(Mixer::SEND_ECO, i, s.send[0][i]);
+        mx->SetSend(Mixer::SEND_REV, i, s.send[1][i]);
+        mx->SetChannelVolume(i, s.vol[i]);
+    }
+    for (size_t k = 0; k < s.lanes.size(); k++) viewData_->song_->LaneClip(s.lanes[k].first).lanes = s.lanes[k].second;
+    MixerService::GetInstance()->Unlock();
+}
+
+void MixerView::pushUndo(const MixSnap &s) {
+    undo_.push_back(s);
+    if (undo_.size() > 48) undo_.erase(undo_.begin());
+    redo_.clear();
+}
+
+bool MixerView::Undo(bool redo) {
+    std::vector<MixSnap> &from = redo ? redo_ : undo_;
+    std::vector<MixSnap> &to = redo ? undo_ : redo_;
+    if (from.empty()) { View::SetNotification(redo ? "nada que rehacer" : "nada que deshacer"); return true; }
+    MixSnap s = from.back();
+    from.pop_back();
+    MixSnap now;
+    takeSnap(now);
+    for (size_t k = 0; k < s.lanes.size(); k++)   // (las mismas curvas, como están ahora)
+        now.lanes.push_back(std::make_pair(s.lanes[k].first, viewData_->song_->LaneClip(s.lanes[k].first).lanes));
+    putSnap(s);
+    to.push_back(now);
+    View::SetNotification(redo ? "rehecho" : "deshecho");
+    isDirty_ = true;
+    return true;
 }

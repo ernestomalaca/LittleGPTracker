@@ -2141,6 +2141,15 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
             // R Modifier
 
             if (mask & EPBM_R) {
+                if ((mask & EPBM_LEFT) && fxMode_ && viewData_->fxFromMixer_) {   // trk2als: se vino de la mixer: de vuelta a ella
+                    viewData_->fxFromMixer_=false ;
+                    setFxMode(false) ;
+                    ViewType vt=VT_MIXER ;
+                    ViewEvent ve(VET_SWITCH_VIEW,&vt) ;
+                    SetChanged() ;
+                    NotifyObservers(&ve) ;
+                    return ;
+                }
                 if ((mask & EPBM_LEFT) && fxMode_) { setFxMode(false) ; return ; }   // trk2als: de FX al instrumento
                 if ((mask & EPBM_RIGHT) && !fxMode_ && (simplerView_ || audioMode_)) { setFxMode(true) ; return ; }   // trk2als: a FX
                 if (mask & EPBM_LEFT) {
@@ -4722,6 +4731,19 @@ void InstrumentView::OnFocus() {
 		envEdit_=true ; envFilter_=true ; envSel_=back-10 ;
 	} else if (back>=10 && envEdit_) envSel_=back-10 ;
 	else if (back==2 && filtEdit_ && (lastFocusID_==SIP_S_FQ || lastFocusID_==SIP_S_FTYPE)) filtBox_=lastFocusID_ ;
+	// trk2als: desde la mixer (A en FX 1 / FX 2): directo a esa tarjeta
+	if (viewData_->fxOpenSlot_<0) viewData_->fxFromMixer_=false ;   // (se llegó de otro lado)
+	if (viewData_->fxOpenSlot_>=0) {
+		int s=viewData_->fxOpenSlot_>1?1:viewData_->fxOpenSlot_ ;
+		viewData_->fxOpenSlot_=-1 ;
+		if (simplerView_ || audioMode_) {
+			setFxMode(true) ;
+			page_[1]=s ;
+			lastFocusID_=FX_TYPE_ID(s) ;
+			onInstrumentChange() ;
+			isDirty_=true ;
+		} else View::SetNotification("este instrumento no tiene FX") ;
+	}
 }
 
 void InstrumentView::autoDraw() {

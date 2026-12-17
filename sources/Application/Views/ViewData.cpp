@@ -29,6 +29,8 @@ ViewData::ViewData(Project *project) {
 	curveName_[0]=0 ;
 	curveFmt_[0]=0 ;
 	curveFocus_=0 ;
+	fxOpenSlot_=-1 ;
+	fxFromMixer_=false ;
 	curveLastID_=0 ;
 	kitPitch_=-1 ; kitPitchCh_=-1 ; kitStep_=-1 ;
 	currentGroove_=0 ;

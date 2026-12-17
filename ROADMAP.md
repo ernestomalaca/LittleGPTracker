@@ -48,6 +48,16 @@ de 2027.
 2. **Pulir la mixer.** Ver ahí los efectos de cada pista, efectos del
    master, abrir y editar la curva de un envío. Los envíos se quedan como
    están.
+   Diseño aprobado (16 dic, mockup-mixer-3): arriba FX 1 y FX 2 como los
+   lugares de Live (cuadrito amarillo prendido, oscuro apagado), luego ECO
+   y REV, cuatro renglones iguales; faders más bajitos. A abre las
+   tarjetas de FX de esa pista (R + ← regresa a la mixer); B + Select
+   apaga / prende; B + A borra (con sus curvas); Select + L / R deshace y
+   rehace (efectos, envíos y volúmenes). ★ graba y Select + ★ captura lo
+   que se mueve en la mixer en el clip que suena. El master con sus dos FX.
+   Parte 1 hecha (16 dic, probada en el simulador): renglones, apagar,
+   borrar, abrir y deshacer. Falta: grabar / capturar (y el volumen como
+   curva), y abrir los FX del master.
 3. **Cerrar efectos.** Envíos por pad del kit (R + flechas) y DUCK
    disparado por los golpes del kit.
 4. **Afinar la grabación de audio.** Grabar con la interfaz es parte de
