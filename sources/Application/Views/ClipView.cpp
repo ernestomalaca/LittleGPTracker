@@ -3505,7 +3505,8 @@ void ClipView::audioSetLoop(int s, int e) {
     int oldBars = lb->GetInt();
     fb->SetInt(s + 1);
     lb->SetInt(e - s + 1);
-    if (cb && cb->GetInt() == oldBars) cb->SetInt(e - s + 1);   // la celda duraba lo mismo que el loop: sigue igual
+    (void)oldBars;
+    if (cb) cb->SetInt(e - s + 1);   // (la celda dura lo que el loop)
     if (si->LockBar() >= 0) si->SetLockBar(-1);   // (el loop nuevo manda)
     si->ApplyBarRegion();
     clip();   // (sus compases y su loop, al día)

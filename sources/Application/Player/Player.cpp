@@ -516,14 +516,9 @@ int Player::audioBars(uchar clip) {
     if (clip >= MAX_SAMPLEINSTRUMENT_COUNT) return 0;
     I_Instrument *instr = project_->GetInstrumentBank()->GetInstrument(clip);
     if (!instr || instr->GetType() != IT_SAMPLE) return 0;
-    // la celda dura 'length' compases (el loop se repite adentro); si no
-    // está puesto, lo mismo que el loop
-    Variable *v = instr->FindVariable(SIP_CLIPBARS);
-    int bars = v ? v->GetInt() : 0;
-    if (bars <= 0) {
-        v = instr->FindVariable(SIP_LOOPBARS);
-        bars = v ? v->GetInt() : 1;
-    }
+    // la celda dura lo que el loop (DESDE..HASTA; LARGO es ese largo)
+    Variable *v = instr->FindVariable(SIP_LOOPBARS);
+    int bars = v ? v->GetInt() : 1;
     return (bars < 1) ? 1 : ((bars > 16) ? 16 : bars);
 }
 

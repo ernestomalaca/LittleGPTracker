@@ -1369,8 +1369,9 @@ void InstrumentView::fillSampleParameters() {
 			ADD(new UIIntVarField(GAT(0),*v,"DESDE: %d.1.1",1,64,1,4)) ;
 			hastaVar_.SetInt(v->GetInt()+instrument->FindVariable(SIP_LOOPBARS)->GetInt()-1,false) ;
 			ADD(new UIIntVarField(GAT(1),hastaVar_,"HASTA: %d.4.4",1,64,1,4)) ;
-			v=instrument->FindVariable(SIP_CLIPBARS) ;
-			if (v->GetInt()<=0) v->SetInt(instrument->FindVariable(SIP_LOOPBARS)->GetInt()) ;
+			// LARGO: el largo del loop (HASTA - DESDE + 1); moverlo corre HASTA
+			// (y DESDE, si el loop ya no cabe antes del final del archivo)
+			v=instrument->FindVariable(SIP_LOOPBARS) ;
 			ADD(new UIIntVarField(GAT(2),*v,"LARGO: %dcomp",1,16,1,4)) ;
 			v=instrument->FindVariable(SIP_WARP) ;
 			{ UIIntVarField *wf=new UIIntVarField(GAT(3),*v,"WARP: %s",0,3,1,1) ; wf->SetOrder(g_warpOrder,4) ; ADD(wf) ; }
@@ -1402,11 +1403,6 @@ void InstrumentView::fillSampleParameters() {
 		ADD(new UIIntVarField(AT(L),*v,"from bar: %d",1,64,1,4)) ;
 		v=instrument->FindVariable(SIP_LOOPBARS) ;
 		ADD(new UIIntVarField(AT(R),*v,"loop: %d bars",1,16,1,4)) ;
-		row++ ;
-		// cuánto dura la celda en la Song (el loop se repite adentro)
-		v=instrument->FindVariable(SIP_CLIPBARS) ;
-		if (v->GetInt()<=0) v->SetInt(instrument->FindVariable(SIP_LOOPBARS)->GetInt()) ;
-		ADD(new UIIntVarField(AT(L),*v,"length: %d bars",1,16,1,4)) ;
 		row++ ;
 
 		LABEL("WARP") ;
@@ -2029,20 +2025,25 @@ void InstrumentView::processButtonMask(unsigned short mask,bool pressed) {
 		int oldBars=lb->GetInt() ;
 		fb->SetInt(from) ;
 		lb->SetInt(to-from+1) ;
-		if (len->GetInt()==oldBars) len->SetInt(to-from+1) ;   // la celda duraba lo mismo que el loop: sigue igual
+		(void)oldBars ;
+		len->SetInt(to-from+1) ;   // (la celda dura lo que el loop)
 		si->ApplyBarRegion() ;
 		hastaVar_.SetInt(fb->GetInt()+lb->GetInt()-1,false) ;
 		isDirty_=true ;
 	}
 	if (audioMode_ && (editedID==SIP_FROMBAR || editedID==SIP_LOOPBARS) &&
 	    current_->FindVariable(editedID)->GetInt()!=editedBefore) {
-		Variable *len=current_->FindVariable(SIP_CLIPBARS) ;
-		int lenBefore=len->GetInt() ;
-		((SampleInstrument *)current_)->ApplyBarRegion() ;
-		// si la celda duraba lo mismo que el loop, sigue durando lo mismo
-		if (editedID==SIP_LOOPBARS && lenBefore==editedBefore) {
-			len->SetInt(current_->FindVariable(SIP_LOOPBARS)->GetInt()) ;
+		SampleInstrument *si=(SampleInstrument *)current_ ;
+		Variable *fb=si->FindVariable(SIP_FROMBAR), *lb=si->FindVariable(SIP_LOOPBARS) ;
+		if (editedID==SIP_LOOPBARS) {   // LARGO: si ya no cabe, DESDE se recorre hacia atrás
+			int total=si->FileBars() ;
+			int bars=lb->GetInt() ;
+			if (total>0 && bars>total) { bars=total ; lb->SetInt(bars) ; }
+			if (total>0 && fb->GetInt()-1+bars>total) fb->SetInt(total-bars+1) ;
 		}
+		si->ApplyBarRegion() ;
+		si->FindVariable(SIP_CLIPBARS)->SetInt(lb->GetInt()) ;   // (la celda dura lo que el loop)
+		hastaVar_.SetInt(fb->GetInt()+lb->GetInt()-1,false) ;
 		isDirty_=true ;
 	}
 	// trk2als: complex apagado: la caja WARP se lo salta (re-pitch <-> beats)
