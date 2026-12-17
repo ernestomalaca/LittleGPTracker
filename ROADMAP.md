@@ -199,3 +199,4 @@ Que una rola hecha en Chancho suene igual en Live.
 - Menú Tempo y MIDI: "Controlador" ahora se llama "MIDI Map", con Puertos MIDI arriba. "LP + pantalla" salió del menú; regresa dentro de Puertos MIDI con las superficies de control (después de la 1.0).
 - Vista de loop: LARGO ahora es el largo del loop (HASTA - DESDE + 1). Mover LARGO corre HASTA (y DESDE hacia atrás si no cabe); mover DESDE/HASTA cambia LARGO. La celda dura lo que el loop (ya no se repite adentro). Pedido al hacer canción (16 dic). Falta probar en la consola.
 - Session: A mantenida medio segundo sobre un clip MIDI = "clip clonado": la celda queda con una copia nueva e independiente (variación); A rápida sigue lanzando. Probado en simulador (16 dic); falta en la consola.
+- Loops de batería nuevos entran en re-pitch (antes beats; beats dio pops/clicks con un loop de la librería, 16 dic). Revisar los clicks de beats después.

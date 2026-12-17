@@ -1368,7 +1368,7 @@ void SampleInstrument::InitAudioClip() {
 	// y no calientan la consola); lo demás con lo de config.xml
 	int idx=GetSampleIndex() ;
 	bool drums=idx>=0 && IsDrumLoop(SamplePool::GetInstance()->SourcePath(idx).c_str()) ;
-	if (drums) warp_->SetInt(2) ;   // beats: cada golpe en su lugar, sin estirar
+	if (drums) warp_->SetInt(0) ;   // re-pitch: lo más ligero y sin clicks (beats se elige a mano)
 	else if (lw && !strcasecmp(lw,"complex")) warp_->SetInt(1) ;
 }
 
@@ -4346,7 +4346,7 @@ int SampleInstrument::DefaultWarp(int *bpm) {
 	}
 	if (bpm) *bpm=found ;
 	if (mode>=0) return mode ;
-	if (found && IsDrumLoop(SamplePool::GetInstance()->SourcePath(index).c_str())) return SW_BEATS ;   // trk2als: la batería, en beats
+	if (found && IsDrumLoop(SamplePool::GetInstance()->SourcePath(index).c_str())) return SW_REPITCH ;   // trk2als: la batería, en re-pitch (lo más ligero)
 	return found?SW_COMPLEX:SW_OFF ;
 }
 
