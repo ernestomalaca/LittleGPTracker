@@ -46,6 +46,10 @@ class SDLAudioDriver : public AudioDriver {
     int fragSize_; // Actual fragsize used by the driver
   public:
     virtual int BlockFrames() { return fragSize_ / 4; }   // trk2als: lo que de verdad pide SDL
+    // trk2als: la fila con SUS bufferPos_ / bufferSize_ (las de AudioDriver
+    // quedan tapadas por estas y nunca se llenan: la fila salía en millones
+    // y Link calculaba con horas de latencia)
+    virtual int QueuedFrames();
   protected:
     char *unalignedMain_;
     char *mainBuffer_;

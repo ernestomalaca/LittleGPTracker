@@ -2279,6 +2279,7 @@ double Player::linkLatency() {
     AudioDriver *d = AudioDriver::Current();
     if (d) {
         double q = d->QueuedFrames();
+        if (q < 0 || q > sr) q = linkQueue_ > 0 ? linkQueue_ : 0;   // (un valor absurdo no entra: más de 1 s de fila no existe)
         if (linkQueue_ < 0) linkQueue_ = q;
         linkQueue_ += 0.3 * (q - linkQueue_);   // apenas suavizada
     }

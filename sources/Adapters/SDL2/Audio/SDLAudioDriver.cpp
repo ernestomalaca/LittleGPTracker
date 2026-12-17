@@ -345,6 +345,20 @@ void SDLAudioDriver::StopDriver() {
     };
 };
 
+int SDLAudioDriver::QueuedFrames() {
+    int bytes = 0;
+    int p = poolPlayPosition_;
+    for (int i = 0; i < SOUND_BUFFER_COUNT; i++) {
+        char *b = pool_[p].buffer_;
+        if (!b) break;
+        bytes += pool_[p].size_;
+        p = (p + 1) % SOUND_BUFFER_COUNT;
+    }
+    int rest = bufferSize_ - bufferPos_;
+    if (rest > 0) bytes += rest;
+    return bytes / 4;
+}
+
 double SDLAudioDriver::GetStreamTime() {
     return (SDL_GetTicks() - startTime_) / 1000.0;
 }
