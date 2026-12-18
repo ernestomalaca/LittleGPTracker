@@ -77,6 +77,7 @@ namespace InstrumentPresets {
 	// los presets (de cualquier carpeta, menos los kits y la samplelib) con esa
 	// etiqueta (-1: todos); kind >= 0: solo de ese tipo. En orden por nombre
 	void ListByTag(int tag, int kind, std::vector<std::string> &out) ;
+	void ListKits(std::vector<std::string> &out) ;   // trk2als: todos los kits (Select + ↑ ↓ en el kit)
 	// trk2als: borrar un preset (su carpeta entera). Los de fábrica (DX) no
 	bool CanRemove(const std::string &name) ;
 	bool Remove(const std::string &name) ;

@@ -130,7 +130,8 @@ struct Slot {
 	float lp[2], peakEnv ;
 	// DUCK
 	int seq ; bool attacking ; float env, target ;
-	float cmpEnv, cmpGr ;           // trk2als: como compresor (sin pad de sidechain): el nivel y lo que baja (dB)
+	float cmpEnv, cmpGr ;
+	float gS ;                      // trk2als: la ganancia del DUCK, deslizada (~3 ms): mover el TECHO o cambiar de modo no truena           // trk2als: como compresor (sin pad de sidechain): el nivel y lo que baja (dB)
 	// CRUSH
 	float hold[2], phase ;
 	// CHORUS
@@ -155,7 +156,7 @@ struct Slot {
 		for (int i=0;i<4;i++) { bq[i].clear() ; bq[i].flat() ; bq[i].snap() ; bq[i].first=true ; }
 		fade=0.0f ;
 		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ; cmpEnv=cmpGr=0.0f ;
-		attacking=false ; env=target=0.0f ;
+		attacking=false ; env=target=0.0f ; gS=1.0f ;
 		hold[0]=hold[1]=0.0f ; phase=1.0f ;
 		if (t==InsertFx::CHORUS) {
 			if (dl[0]) for (int c=0;c<2;c++) memset(dl[c],0,4096*sizeof(float)) ;
@@ -327,6 +328,7 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 		float slope=1.0f-1.0f/float(p[3]<0?2:p[3]>0?10:4) ;   // trk2als: el RATIO (de lo que pasa del TECHO, cuánto se quita)
 		float mk=powf(10.0f,p[4]/20.0f) ;                      // el MAKEUP
 		bool clip=p[5]!=0 ;                                   // el CLIPPER (suaviza los picos al final)
+		const float ks=1.0f-expf(-1.0f/(0.003f*SR)) ;          // (la ganancia se desliza: sin escalones)
 		if (!g_duckSrcOn) {
 			// trk2als: sin pad de sidechain: un compresor de su propia pista
 			// (TECHO = desde dónde comprime, con su RATIO; ATAQUE y REGRESO, los mismos)
@@ -344,7 +346,8 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 				}
 				float gr=-20.0f*log10f(g) ;
 				g*=mk ;
-				L[i]*=g ; R[i]*=g ;
+				s.gS+=(g-s.gS)*ks ;
+				L[i]*=s.gS ; R[i]*=s.gS ;
 				if (clip) { L[i]=duckClip(L[i]) ; R[i]=duckClip(R[i]) ; }
 				if (gr>grMax) grMax=gr ;
 			}
@@ -370,7 +373,8 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 				if (s.env>=s.target) { s.env=s.target ; s.attacking=false ; }
 			} else s.env*=rel ;
 			float g=powf(10.0f,-s.env/20.0f)*mk ;
-			L[i]*=g ; R[i]*=g ;
+			s.gS+=(g-s.gS)*ks ;
+			L[i]*=s.gS ; R[i]*=s.gS ;
 			if (clip) { L[i]=duckClip(L[i]) ; R[i]=duckClip(R[i]) ; }
 		}
 		s.cmpGr=0.0f ;

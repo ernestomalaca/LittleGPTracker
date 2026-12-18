@@ -175,6 +175,19 @@ void InstrumentPresets::ListByTag(int tag, int kind, std::vector<std::string> &o
 	std::stable_sort(out.begin(), out.end(), byLeaf) ;
 }
 
+static void listKitsIn(const std::string &folder, std::vector<std::string> &out, int depth) {
+	std::vector<std::string> folders, presets ;
+	InstrumentPresets::ListFolder(folder, folders, presets) ;
+	for (size_t i = 0; i < presets.size(); i++) out.push_back(folder + "/" + presets[i]) ;
+	if (depth < 3) for (size_t i = 0; i < folders.size(); i++) listKitsIn(folder + "/" + folders[i], out, depth + 1) ;
+}
+
+void InstrumentPresets::ListKits(std::vector<std::string> &out) {
+	out.clear() ;
+	listKitsIn(KindFolder(PK_KIT), out, 0) ;
+	std::stable_sort(out.begin(), out.end(), byLeaf) ;
+}
+
 bool InstrumentPresets::CanRemove(const std::string &name) {
 	if (name.empty() || IsLib(name) || !Exists(name)) return false ;
 	return sortKey(name).find("sintes/dx/") != 0 ;   // (los de fábrica)

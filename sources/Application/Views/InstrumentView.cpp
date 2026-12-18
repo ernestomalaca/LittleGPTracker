@@ -1633,7 +1633,8 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	}
 	// trk2als: Select + ↑ ↓ (llega como R + ↑ ↓) en la primera pantalla: el
 	// sonido parecido de antes / de después (en el dibujo o en las cajas)
-	if (pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !kitRec_ && !kitTrim_ && firstScreen()) {
+	if (pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !kitRec_ && !kitTrim_
+	    && (firstScreen() || (kitMode_ && gridMode_ && !fxMode_ && !HasModal()))) {   // (el kit: otros kits)
 		selTap_=false ;   // (al soltar Select no cambia entre dibujo y cajas)
 		browseSimilar((mask&EPBM_DOWN)?1:-1) ;
 		return ;
@@ -2811,7 +2812,9 @@ void InstrumentView::drawGrid() {
 			if (off) { ink=Mix(bg,fg,45) ; soft=Mix(bg,fg,32) ; }   // se leen, pero en gris (como las del kit)
 		}
 		// kit, pestaña PAD sin desbloquear (Select): se leen, pero en gris
-		if (kitMode_ && page_[1]<2 && !padEdit_ && !moving) { ink=Mix(bg,fg,45) ; soft=Mix(bg,fg,32) ; }
+		// (las que tienen atajo se mueven desde la rejilla: se ven vivas)
+		if (kitMode_ && page_[1]==0 && !padEdit_ && !moving
+		    && (f.IsStatic() || !boxGesture(((UIIntVarField &)f).GetVariableID()))) { ink=Mix(bg,fg,45) ; soft=Mix(bg,fg,32) ; }
 		if (moving) FillRect(cx,cy,cw,ch,box,7) ;
 		if (here && !moving) FrameRect(cx,cy,cw,ch,fg,7,3) ;
 		DrawText(cx+12,cy+10,name.c_str(),soft,1) ;
@@ -3552,6 +3555,16 @@ void InstrumentView::drawWaveformBody() {
 		if (!envFilter_ && isAcidSynth()) drawAcidEnv(si,X,Y,W,H) ;   // trk2als: el acid
 		else drawSynthEnv(si,X,Y,W,H,envFilter_) ;
 		return ;
+	}
+	// trk2als: en las cajas, en la fila de una envolvente (AMP, o la del
+	// FILTRO): esa envolvente, no la onda
+	if (isSynth() && gridMode_ && !drawEditing() && shownRow()>=1) {   // (AMP: también su COLOR, abajo)
+		bool fp=!strcmp(pageName_[page_[1]],"FILTRO") ;
+		if ((fp && shownRow()==1) || !strcmp(pageName_[page_[1]],"SAMPLER")) {
+			if (!fp && isAcidSynth()) drawAcidEnv(si,X,Y,W,H) ;
+			else drawSynthEnv(si,X,Y,W,H,fp) ;
+			return ;
+		}
 	}
 	if (isSynth() && gridMode_ && outEdit_) {
 		drawSynthOut(si,X,Y,W,H) ;
@@ -4875,7 +4888,7 @@ void InstrumentView::browseSimilar(int dir) {
 	if (!si || !l) return ;
 	SinCandado libre ;   // (la lista se lee de la tarjeta: el audio sigue mientras)
 	gesturePending_=false ;   // (el cambio entra después: no es un gesto de cajas)
-	int kind=isSynth()?InstrumentPresets::PK_SYNTH:(si->IsZoned()?InstrumentPresets::PK_MULTI:InstrumentPresets::PK_SAMPLE) ;
+	int kind=isSynth()?InstrumentPresets::PK_SYNTH:si->IsKit()?InstrumentPresets::PK_KIT:(si->IsZoned()?InstrumentPresets::PK_MULTI:InstrumentPresets::PK_SAMPLE) ;
 	l->Open(viewData_->currentInstrument_,this) ;
 	bool racha=(browseSeq_>=0 && browseSeq_==undoSeq_ && !soundUndo_.empty() && soundUndo_.back().instr==current_) ;
 	std::string cur=racha?browseName_:l->LaunchCurrent() ;
@@ -4884,12 +4897,13 @@ void InstrumentView::browseSimilar(int dir) {
 	// solo los de su misma etiqueta. Se lee la tarjeta una sola vez por racha
 	// (leerla en cada salto trababa el audio) y la lista no cambia mientras se busca
 	if (!racha || browseList_.empty()) {
-		InstrumentPresets::ListByTag(tag,kind,browseList_) ;
+		if (kind==InstrumentPresets::PK_KIT) InstrumentPresets::ListKits(browseList_) ;   // (los kits: todos, sin etiqueta)
+		else InstrumentPresets::ListByTag(tag,kind,browseList_) ;
 		browseTagN_=(int)browseList_.size() ;
 	}
 	std::vector<std::string> &all=browseList_ ;
 	int nTag=browseTagN_ ;
-	if (all.empty()) { std::string m=std::string("no hay sonidos ")+InstrumentPresets::TagName(tag) ; View::SetNotification(m.c_str()) ; return ; }
+	if (all.empty()) { std::string m=kind==InstrumentPresets::PK_KIT?std::string("no hay kits"):std::string("no hay sonidos ")+InstrumentPresets::TagName(tag) ; View::SetNotification(m.c_str()) ; return ; }
 	int n=(int)all.size(), pos=-1 ;
 	for (int i=0;i<n;i++) if (all[i]==cur) { pos=i ; break ; }
 	if (pos<0 && !cur.empty()) {
@@ -4920,7 +4934,8 @@ void InstrumentView::browseSimilar(int dir) {
 	int tg=InstrumentPresets::TagOf(all[t]) ;
 	int k=(t<nTag)?t+1:0, of=(t<nTag)?nTag:0 ;
 	char msg[96] ;
-	if (of) snprintf(msg,sizeof(msg),"%s · %s · %d de %d",InstrumentPresets::TagName(tg<0?InstrumentPresets::TAG_OTHER:tg),
+	if (kind==InstrumentPresets::PK_KIT) snprintf(msg,sizeof(msg),"kit · %s · %d de %d",SoundLauncher::DisplayName(all[t]).c_str(),t+1,n) ;
+	else if (of) snprintf(msg,sizeof(msg),"%s · %s · %d de %d",InstrumentPresets::TagName(tg<0?InstrumentPresets::TAG_OTHER:tg),
 	                 SoundLauncher::DisplayName(all[t]).c_str(),k,of) ;
 	else snprintf(msg,sizeof(msg),"%s · %s",InstrumentPresets::TagName(tg<0?InstrumentPresets::TAG_OTHER:tg),
 	              SoundLauncher::DisplayName(all[t]).c_str()) ;
