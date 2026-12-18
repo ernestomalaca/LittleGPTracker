@@ -64,6 +64,9 @@ de 2027.
    captura lo último que se movió; A + L (o Select + A) abre la curva de
    ese renglón en el clip (en un FX, la de su primera perilla) y A + L
    regresa a la mixer. El volumen de la pista ya es una curva (PVOL).
+   Probada por Ernesto en la consola (17 dic): «al millón». También
+   las curvas se ven y se borran con la música detenida (borrar deja el
+   envío en nada).
    Decidido (17 dic): los FX del master NO llevan curvas, como en la
    Session de Live (el master no tiene clips). Descartado (17 dic):
    prender / apagar FX como curva; cada efecto tiene su punto neutro
