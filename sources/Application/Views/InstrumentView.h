@@ -363,6 +363,7 @@ private:
 	Variable padSelVar_, padSmpVar_, padGainVar_, padTuneVar_, padPanVar_,
 	         padDecayVar_, padChokeVar_, padStartVar_, padDuckVar_ ;
 	void setPadDuck(int note,bool on) ;
+	bool padGridFocus() ;
 public:
 	static std::string PadAbbrev(const std::string &name) ;   // trk2als: "KCK", "SNA"...
 private:   // trk2als: un solo pad en todo el proyecto dispara el DUCK

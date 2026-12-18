@@ -2859,7 +2859,7 @@ void InstrumentView::drawGrid() {
 		}
 		// trk2als: el atajo de esta caja (abajo a la derecha); la rayita se acorta
 		int gw=0 ;
-		if (!f.IsStatic() && drawEditing()) {
+		if (!f.IsStatic() && (drawEditing() || (kitMode_ && gridMode_ && padGridFocus()))) {   // trk2als: (el kit: con la cruz en los pads)
 			const char *g=boxGesture(((UIIntVarField &)f).GetVariableID()) ;
 			if (g) gw=drawGesture(cx+cw-10,cy+ch-10,g,g_chanchoHost?Mix(bg,fg,16):off?Mix(bg,fg,28):(flagBox?ink:Mix(box,ink,55)),box)+8 ;
 		}
@@ -2932,6 +2932,12 @@ void InstrumentView::drawGrid() {
 		for (int r=0;r<nr;r++)
 			FillRect(ix,GRID_TABS_Y+(nr==3?4:7)+r*(nr==3?8:9),14,5,(r==row)?fg:Mix(bg,fg,30),2) ;
 	}
+}
+
+// trk2als: la cruz está en la rejilla de pads del kit
+bool InstrumentView::padGridFocus() {
+	UIField *f=GetFocus() ;
+	return f && !f->IsStatic() && ((UIIntVarField *)f)->GetVariableID()==IV_PADSEL ;
 }
 
 // trk2als: qué gesto mueve esta caja en el dibujo donde se está (0: ninguno)
