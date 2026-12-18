@@ -126,6 +126,7 @@ struct Slot {
 	float lp[2], peakEnv ;
 	// DUCK
 	int seq ; bool attacking ; float env, target ;
+	float cmpEnv, cmpGr ;           // trk2als: como compresor (sin pad de sidechain): el nivel y lo que baja (dB)
 	// CRUSH
 	float hold[2], phase ;
 	// CHORUS
@@ -137,7 +138,7 @@ struct Slot {
 	void wake() {
 		svf[0].Init() ; svf[1].Init() ;
 		for (int i=0;i<4;i++) { z(bq[i]) ; }
-		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ;
+		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ; cmpEnv=cmpGr=0.0f ;
 		hold[0]=hold[1]=0.0f ; phase=1.0f ;
 		if (type==InsertFx::CHORUS && dl[0]) for (int c=0;c<2;c++) memset(dl[c],0,4096*sizeof(float)) ;
 	}
@@ -149,7 +150,7 @@ struct Slot {
 		cut=0.0f ;
 		for (int i=0;i<4;i++) { bq[i].clear() ; bq[i].flat() ; bq[i].snap() ; bq[i].first=true ; }
 		fade=0.0f ;
-		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ;
+		lp[0]=lp[1]=0.0f ; peakEnv=0.0f ; cmpEnv=cmpGr=0.0f ;
 		attacking=false ; env=target=0.0f ;
 		hold[0]=hold[1]=0.0f ; phase=1.0f ;
 		if (t==InsertFx::CHORUS) {
@@ -216,6 +217,18 @@ void InsertFx::Spectrum(int slot,float *bands) {
 		bands[b]=v<0?0:v>1?1:v ;
 	}
 }
+
+// trk2als: ¿hay un pad que dispara el DUCK? (si no, los DUCK son compresores)
+static volatile bool g_duckSrcOn=false ;
+void InsertFx::SetDuckSource(bool on) { g_duckSrcOn=on ; }
+bool InsertFx::DuckSource() { return g_duckSrcOn ; }
+static char g_duckPad[16]="", g_duckTrack[24]="" ;
+void InsertFx::SetDuckLabel(const char *pad,const char *track) {
+	snprintf(g_duckPad,sizeof(g_duckPad),"%s",pad?pad:"") ;
+	snprintf(g_duckTrack,sizeof(g_duckTrack),"%s",track?track:"") ;
+}
+const char *InsertFx::DuckPadLabel() { return g_duckPad ; }
+const char *InsertFx::DuckTrackLabel() { return g_duckTrack ; }
 
 void InsertFx::DuckHit(float amount) {
 	if (amount<=0.0f) return ;
@@ -298,8 +311,32 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 		break ;
 	}
 	case InsertFx::DUCK: {
+		float atkMs=p[1]>0?p[1]:0.1f ;
+		if (!g_duckSrcOn) {
+			// trk2als: sin pad de sidechain: un compresor de su propia pista
+			// (TECHO = desde dónde comprime, 4:1; ATAQUE y REGRESO, los mismos)
+			float thr=powf(10.0f,p[0]/20.0f) ;
+			float ca=expf(-1.0f/(atkMs*SR/1000.0f)) ;
+			float cr=expf(-1.0f/(p[2]*SR/1000.0f)) ;
+			float grMax=0.0f ;
+			for (int i=0;i<n;i++) {
+				float a=fabsf(L[i]), b=fabsf(R[i]), x=a>b?a:b ;
+				s.cmpEnv=(x>s.cmpEnv)?x+(s.cmpEnv-x)*ca:x+(s.cmpEnv-x)*cr ;
+				float g=1.0f ;
+				if (s.cmpEnv>thr) {
+					float over=s.cmpEnv/thr ;             // (cuánto pasa del techo)
+					g=powf(over,-0.75f) ;                 // 4:1: de lo que pasa, queda la cuarta parte
+				}
+				L[i]*=g ; R[i]*=g ;
+				float gr=-20.0f*log10f(g) ;
+				if (gr>grMax) grMax=gr ;
+			}
+			s.cmpGr=grMax ;
+			s.env=0.0f ; s.attacking=false ; s.seq=g_duckSeq ;   // (al volver al sidechain, desde quieto)
+			break ;
+		}
 		float floor=powf(10.0f,p[0]/20.0f) ;
-		float atk=p[1]>0?1.0f/(p[1]*SR/1000.0f):1.0f ;
+		float atk=1.0f/(atkMs*SR/1000.0f) ;
 		float rel=expf(logf(0.01f)/(p[2]*SR/1000.0f)) ;
 		int seq=g_duckSeq ;
 		if (seq!=s.seq) { s.seq=seq ; s.target=g_duckAmt>s.env?g_duckAmt:s.env ; s.attacking=true ; }
@@ -311,6 +348,7 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 			float g=1.0f-s.env*(1.0f-floor) ;
 			L[i]*=g ; R[i]*=g ;
 		}
+		s.cmpGr=0.0f ;
 		break ;
 	}
 	case InsertFx::CRUSH: {
@@ -507,7 +545,8 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		if (pk>g_peak[chain][s]) g_peak[chain][s]=pk ;
 		Slot &sl=g_slot[chain][s] ;
 		float red=0 ;
-		if (t==DUCK) { float fl=powf(10.0f,p[0]/20.0f), g=1.0f-sl.env*(1.0f-fl) ; red=g>0.0001f?-20.0f*log10f(g):80.0f ; }
+		if (t==DUCK && !g_duckSrcOn) red=sl.cmpGr ;   // trk2als: (como compresor)
+		else if (t==DUCK) { float fl=powf(10.0f,p[0]/20.0f), g=1.0f-sl.env*(1.0f-fl) ; red=g>0.0001f?-20.0f*log10f(g):80.0f ; }
 		else if (t==SATURA) { float ce=powf(10.0f,p[2]/20.0f) ; red=(sl.peakEnv>ce)?20.0f*log10f(sl.peakEnv/ce):0.0f ; }
 		g_red[chain][s]=red ;
 	}

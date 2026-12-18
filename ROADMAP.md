@@ -227,3 +227,14 @@ Que una rola hecha en Chancho suene igual en Live.
 - Session: A mantenida medio segundo sobre un clip MIDI = "clip clonado": la celda queda con una copia nueva e independiente (variación); A rápida sigue lanzando. Probado en simulador (16 dic); falta en la consola.
 - Loops de batería nuevos entran en re-pitch (antes beats; beats dio pops/clicks con un loop de la librería, 16 dic). Revisar los clicks de beats después.
 - Link desfasado (16 dic): la fila de audio que mide Link salía en millones (el driver SDL tapa bufferPos_/bufferSize_ de AudioDriver y QueuedFrames leía las de AudioDriver, nunca llenadas): Link calculaba con ~2.5 horas de latencia. Por eso el -80 ms casi cuadraba y al cambiar el tempo se iba horrible. Arreglado (QueuedFrames propio del driver SDL; valores absurdos no entran). Desfase de vuelta a 0. Probado por Ernesto en la consola con Live (16 dic): «en 0 la latencia no se percibe». Registro: latencia 11.6 ms, error medio 0.002 tiempos (máx. 0.006, unos 4 ms), 5 tempos de 80 a 100 sin un solo brinco.
+- Kit y DUCK (17 dic, aprobado con mockups mockup-kit-4 / mockup-duck-final):
+  pestañas del kit PAD · KIT (sin FILTRO: el kit ya no filtra; el color va
+  en sus FX); las cajas dicen su atajo en la rejilla (A+^v volumen, A+<>
+  largo, L+<> inicio, X DUCK); caja DUCK en el segundo renglón del pad; X
+  sobre un pad = DUCK sí / no, un solo pad en todo el proyecto, con
+  triangulito amarillo; el kit ya tenía FX 1 / FX 2 (Select + ->). El DUCK:
+  con pad marcado se agacha con sus golpes ("< KCK (pista)" en la tarjeta,
+  "<KCK" en la mixer); sin pad, es compresor de su propia pista (TECHO =
+  umbral, 4:1, ATAQUE, REGRESO). Descartados: envíos por pad (no se
+  traducen limpio a Live) y pads XY en el kit. Probado en el simulador;
+  falta en la consola.

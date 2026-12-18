@@ -405,6 +405,7 @@ static void PadImportCallback(View &v, ModalView &dialog) {
 #define IV_PADPAN MAKE_FOURCC('P','D','P','N')
 #define IV_PADDEC MAKE_FOURCC('P','D','D','C')
 #define IV_PADCHK MAKE_FOURCC('P','D','C','K')
+#define IV_PADDUCK MAKE_FOURCC('P','D','D','K')   // trk2als: el pad dispara el DUCK
 #define IV_PADST MAKE_FOURCC('P','D','S','T')
 
 static const char *noteNames[12]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"} ;
@@ -534,6 +535,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	padPanVar_("pad pan",IV_PADPAN,(int)0,0),
 	padDecayVar_("pad decay",IV_PADDEC,(int)0,0),
 	padChokeVar_("pad choke",IV_PADCHK,(int)0,0),
+	padDuckVar_("pad duck",IV_PADDUCK,(int)0,0),
 	padStartVar_("pad start",IV_PADST,(int)0,0) {
 	kitMode_=false ;
 	padShown_=-1 ;
@@ -835,8 +837,7 @@ void InstrumentView::fillSampleParameters() {
 				gridMode_=true ;
 				T_SimpleList<UIField>::Remove(*f1,true) ;   // el kit se cambia desde la cabecera
 				pageCount_=0 ;
-				pageName_[pageCount_++]="PAD" ;
-				pageName_[pageCount_++]="FILTRO" ;
+				pageName_[pageCount_++]="PAD" ;   // trk2als: (sin FILTRO: el color va en los FX de la pista)
 				pageName_[pageCount_++]="KIT" ;
 				int &pg=page_[1] ;
 				if (pg<0 || pg>=pageCount_) pg=0 ;
@@ -844,9 +845,9 @@ void InstrumentView::fillSampleParameters() {
 				// Select las desbloquea (y Select otra vez regresa a los pads)
 				// (FILTRO igual que PAD: se llega a los pads. KIT: solo sus cajas)
 				if (lastFocusID_==0) lastFocusID_=IV_PADSEL ;
-				if (pg<2 && padEdit_ && lastFocusID_==IV_PADSEL) lastFocusID_=(pg==0)?IV_PADTUNE:(FourCC)SIP_S_FTYPE ;
-				if (pg<2 && !padEdit_) lastFocusID_=IV_PADSEL ;
-				if (pg==2 && lastFocusID_==IV_PADSEL) lastFocusID_=SIP_S_VOL ;
+				if (pg==0 && padEdit_ && lastFocusID_==IV_PADSEL) lastFocusID_=IV_PADTUNE ;
+				if (pg==0 && !padEdit_) lastFocusID_=IV_PADSEL ;
+				if (pg==1 && lastFocusID_==IV_PADSEL) lastFocusID_=SIP_S_VOL ;
 				const int KX[4]={1,11,21,31}, KY[2]={20,26} ;
 				#define KAT(k) (pt=GUIPoint(KX[(k)%4],KY[(k)/4]))
 				pt=GUIPoint(1,12) ;
@@ -859,13 +860,7 @@ void InstrumentView::fillSampleParameters() {
 					ADD(new UIIntVarField(KAT(4),padStartVar_,"INICIO: %d%%",0,99,1,10)) ;
 					ADD(new UIIntVarField(KAT(5),padPanVar_,"PAN: %+d",-50,50,1,10)) ;
 					ADD(new UIIntVarField(KAT(6),padChokeVar_,"CHOKE: %d",0,16,1,1)) ;
-				} else if (pg==1) {
-					v=instrument->FindVariable(SIP_S_FTYPE) ;
-					ADD(new UIIntVarField(KAT(0),*v,"FILTRO: %s",0,2,1,1)) ;
-					v=instrument->FindVariable(SIP_S_FHZ) ;
-					ADD(new UIFreqVarField(KAT(1),*v)) ;
-					v=instrument->FindVariable(SIP_S_FQ) ;
-					ADD(new UIIntVarField(KAT(2),*v,"RESO: %d%%",0,100,1,10)) ;
+					ADD(new UIIntVarField(KAT(7),padDuckVar_,"DUCK: %s",0,1,1,1)) ;   // trk2als: sus golpes agachan (X sobre el pad)
 				} else {
 					v=instrument->FindVariable(SIP_S_VOL) ;
 					ADD(new UIIntVarField(KAT(0),*v,"VOLUMEN: %+ddB",-36,6,1,6)) ;
@@ -2777,6 +2772,7 @@ void InstrumentView::drawGrid() {
 			else if ((id==SIP_S_PAN || id==IV_PADPAN) && iv==0) value="C" ;
 			else if (id==IV_PADDEC && iv==0) value="todo" ;
 			else if (id==IV_PADCHK && iv==0) value="--" ;
+			else if (id==IV_PADDUCK) value=iv?"sí":"no" ;
 			else if (id==SIP_S_GLIDE && current_->FindVariable(SIP_S_POLY)->GetInt()>1) value="--" ;   // el glide es del mono
 			else if (id==SIP_S_GLIDE && iv==0) value="off" ;
 			// un segundo o más: en segundos, así el número cabe grande
@@ -2942,6 +2938,13 @@ void InstrumentView::drawGrid() {
 const char *InstrumentView::boxGesture(FourCC id) {
 	const char *h=Config::GetInstance()->GetValue("ATAJOS") ;
 	if (h && !strcasecmp(h,"NO")) return 0 ;
+	if (kitMode_ && gridMode_) {   // trk2als: el kit: lo que se mueve desde la rejilla de pads
+		if (id==IV_PADGAIN) return "A^v" ;
+		if (id==IV_PADDEC) return "A<>" ;
+		if (id==IV_PADST) return "L<>" ;
+		if (id==IV_PADDUCK) return "X" ;
+		return 0 ;
+	}
 	if (filtEdit_) {
 		if (id==SIP_S_FTYPE) return "LR" ;
 		if (id==SIP_S_FHZ) return "<>" ;
@@ -3014,6 +3017,11 @@ int InstrumentView::drawGesture(int xr,int cy,const char *g,GUIColor c,GUIColor 
 		DrawText(x-18,cy-8,g[0]=='A'?"A":"X",bg,1) ;
 		x-=24 ;
 	}
+	if (g[0]=='L' && g[1]!='R') {   // trk2als: el gatillo L solo (L + flechas)
+		FillRect(x-22,cy-9,22,18,c,5) ;
+		DrawText(x-19,cy-8,"L",bg,1) ;
+		x-=26 ;
+	}
 	if (!strcmp(g,"LR")) {
 		FillRect(x-22,cy-9,22,18,c,5) ;
 		DrawText(x-19,cy-8,"R",bg,1) ;
@@ -3071,7 +3079,7 @@ void InstrumentView::drawWaveform() {
 			UIField *kf=GetFocus() ;
 			bool onPad=kf && !kf->IsStatic() && ((UIIntVarField *)kf)->GetVariableID()==IV_PADSEL ;
 			if (onPad) gh=(page_[1]==0)
-				? "flechas:de pad en pad;A:tocar el pad;A larga:cambiar su sonido;A+^v:volumen del pad;A+<>:largo del pad;B:copiar el pad;B+A:cortarlo;SEL+A:pegarlo;SEL:las cajas del pad;L/R:otra pestaña;SEL+<>:otra pantalla"
+				? "flechas:de pad en pad;A:tocar el pad;A larga:cambiar su sonido;A+^v:volumen del pad;A+<>:largo del pad;L+<>:inicio;X:DUCK sí / no;B:copiar el pad;B+A:cortarlo;SEL+A:pegarlo;SEL:las cajas del pad;L/R:otra pestaña;SEL+<>:otra pantalla"
 				: "flechas:de pad en pad;A:tocar el pad;A larga:cambiar su sonido;A+^v:volumen del pad;A+<>:largo del pad;B:copiar el pad;B+A:cortarlo;SEL+A:pegarlo;SEL:las cajas del filtro;L/R:otra pestaña;SEL+<>:otra pantalla" ;
 			else gh=(page_[1]<2)
 				? "flechas:mover la cruz;^v:la otra fila;A+<>:cambia el valor;A+^v:lo cambia de a mucho;Y+<>^v:otro pad, misma caja;SEL:de vuelta a los pads;L/R:otra pestaña;SEL+<>:otra pantalla"
@@ -3353,6 +3361,15 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 		DrawText(X+12,Y+H-84,"B+Select: prende",dim,1) ;
 		return ;
 	}
+	if (t==InsertFx::DUCK) {   // trk2als: de dónde viene su sidechain (o comprime su pista)
+		char sc[40] ;
+		bool src=InsertFx::DuckSource() ;
+		if (src) {
+			snprintf(sc,sizeof(sc),"< %s (%s)",InsertFx::DuckPadLabel(),InsertFx::DuckTrackLabel()) ;
+			if (strlen(sc)*16>(size_t)(W-24)) snprintf(sc,sizeof(sc),"< sidechain %s",InsertFx::DuckPadLabel()) ;
+		} else snprintf(sc,sizeof(sc),"compresor") ;
+		DrawText(X+12,Y+75,sc,src?GUIColor(0xFF,0xCC,0x00):Mix(bg,fg,55),1) ;
+	}
 	// la curva y, a la derecha, el medidor de lo que sale
 	int cx=X+20, cw=W-44, cy=Y+86, ch=H-196 ;   // (entre los dos medidores)
 	float pk=0, red=0 ;
@@ -3429,7 +3446,7 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	b[0]=0 ;
 	if (t==InsertFx::DUCK || t==InsertFx::SATURA) {
 		int db=int(red+0.5f) ;
-		snprintf(b,sizeof(b),"%s %d dB",t==InsertFx::DUCK?"agacha":"limita",db) ;
+		snprintf(b,sizeof(b),"%s %d dB",t==InsertFx::DUCK?(InsertFx::DuckSource()?"agacha":"comprime"):"limita",db) ;
 		int gw=W-24 ;
 		FillRect(X+12,Y+H-76,gw,8,Mix(bg,fg,18),3) ;
 		int rw=int(gw*(red>24.0f?1.0f:red/24.0f)) ;
@@ -7418,7 +7435,7 @@ int InstrumentView::padNote() {
 
 bool InstrumentView::isPadField(FourCC id) {
 	return id==IV_PADSEL || id==IV_PADSMP || id==IV_PADGAIN || id==IV_PADTUNE ||
-	       id==IV_PADPAN || id==IV_PADDEC || id==IV_PADCHK || id==IV_PADST ;
+	       id==IV_PADPAN || id==IV_PADDEC || id==IV_PADCHK || id==IV_PADST || id==IV_PADDUCK ;
 }
 
 // los campos toman los valores del pad elegido
@@ -7434,9 +7451,58 @@ void InstrumentView::loadPadVars() {
 	padDecayVar_.SetInt(p.decay) ;
 	padChokeVar_.SetInt(p.choke) ;
 	padStartVar_.SetInt(p.start) ;
+	padDuckVar_.SetInt(p.duck) ;
 	std::string wav=si->PadSample(note) ;
 	padSmpVar_.SetInt(wav.empty()?-1:SamplePool::GetInstance()->IndexOf(wav.c_str())) ;
 	padShown_=sel ;
+}
+
+static std::string padAbbrev(const std::string &name) {
+	std::string low ;
+	for (size_t i=0;i<name.size();i++) low+=(char)tolower((unsigned char)name[i]) ;
+	static const char *keys[][2]={
+		{"kick","KCK"},{"bombo","KCK"},{"bd","KCK"},{"snare","SNA"},{"tarola","SNA"},{"caja","SNA"},
+		{"clap","CLP"},{"rim","RIM"},{"openhat","OHH"},{"open","OHH"},{"ohh","OHH"},{"closed","CHH"},
+		{"chh","CHH"},{"hihat","CHH"},{"hat","CHH"},{"hh","CHH"},{"tom","TOM"},{"crash","CRA"},
+		{"ride","RID"},{"shaker","SHK"},{"cowbell","COW"},{"cencerro","COW"},{"conga","CNG"},
+		{"bongo","BNG"},{"guira","GUI"},{"guiro","GUI"},{"clave","CLV"},{"tamb","TMB"},{"perc","PER"},
+		{"cymbal","CYM"},{"fx","FX"},{0,0}} ;
+	for (int k=0;keys[k][0];k++) if (low.find(keys[k][0])!=std::string::npos) return keys[k][1] ;
+	std::string best, cur ;
+	for (size_t i=0;i<=low.size();i++) {
+		if (i<low.size() && isalpha((unsigned char)low[i])) cur+=low[i] ;
+		else { if (cur.size()>best.size()) best=cur ; cur.clear() ; }
+	}
+	if (best.empty()) best=low ;
+	best=best.substr(0,3) ;
+	for (size_t i=0;i<best.size();i++) best[i]=(char)toupper((unsigned char)best[i]) ;
+	return best ;
+}
+
+std::string InstrumentView::PadAbbrev(const std::string &name) { return padAbbrev(name) ; }
+
+// trk2als: ese pad dispara el DUCK (o ya no); los demás pads de todos los
+// kits del proyecto lo sueltan (solo uno, como el sidechain de Live)
+void InstrumentView::setPadDuck(int note,bool on) {
+	SampleInstrument *cur=(SampleInstrument *)current_ ;
+	InstrumentBank *bank=viewData_->project_->GetInstrumentBank() ;
+	if (on) {
+		for (int i=0;i<MAX_SAMPLEINSTRUMENT_COUNT;i++) {
+			I_Instrument *in=bank->GetInstrument(i) ;
+			if (!in || in->GetType()!=IT_SAMPLE) continue ;
+			SampleInstrument *si=(SampleInstrument *)in ;
+			if (!si->IsKit()) continue ;
+			int d ;
+			while ((d=si->DuckPad())>=0) { PadParams q=si->GetPad(d) ; q.duck=0 ; si->SetPad(d,q) ; }
+		}
+	}
+	PadParams p=cur->GetPad(note) ;
+	p.duck=on?1:0 ;
+	cur->SetPad(note,p) ;
+	padDuckVar_.SetInt(on?1:0) ;
+	char m[48] ;
+	snprintf(m,sizeof(m),on?"DUCK: sí (%s agacha)":"DUCK: no",padAbbrev(cur->PadName(note)).c_str()) ;
+	View::SetNotification(m) ;
 }
 
 // lo que cambió en los campos pasa al kit
@@ -7456,6 +7522,11 @@ void InstrumentView::kitSync() {
 	p.decay=padDecayVar_.GetInt() ; p.choke=padChokeVar_.GetInt() ; p.start=padStartVar_.GetInt() ;
 	PadParams q=si->GetPad(note) ;
 	if (p.start!=q.start) p.startSmp=0 ;   // (la caja de inicio manda otra vez)
+	if ((padDuckVar_.GetInt()!=0)!=(q.duck!=0)) {   // trk2als: el DUCK: un solo pad en todo el proyecto
+		setPadDuck(note,padDuckVar_.GetInt()!=0) ;
+		isDirty_=true ;
+		return ;
+	}
 	if (p.gain!=q.gain || p.tune!=q.tune || p.pan!=q.pan || p.decay!=q.decay ||
 	    p.choke!=q.choke || p.start!=q.start) {
 		si->SetPad(note,p) ;
@@ -7723,6 +7794,13 @@ bool InstrumentView::processKit(unsigned short mask) {
 	// trk2als: sobre los pads, L + izq/der mueve el inicio (en una grabación, de golpe en golpe)
 	if (gridMode_ && id==IV_PADSEL && (mask==(EPBM_L|EPBM_LEFT) || mask==(EPBM_L|EPBM_RIGHT)))
 		return padShortcut(mask) ;
+	// trk2als: X sobre un pad: dispara el DUCK sí / no (un solo pad en el proyecto)
+	if (id==IV_PADSEL && mask==EPBM_X) {
+		if (si->PadSample(note).empty()) { View::SetNotification("pad vacío") ; return true ; }
+		setPadDuck(note,!si->GetPad(note).duck) ;
+		isDirty_=true ;
+		return true ;
+	}
 	// con cajas: sobre un pad, A + flechas es "la clavija" (lo que más se le
 	// mueve a un golpe): A + arriba/abajo el volumen, A + izq/der el largo
 	if (gridMode_ && id==IV_PADSEL) {
@@ -8320,27 +8398,6 @@ void InstrumentView::drawPadGrid(SampleInstrument *si,int X,int Y,int W,int H) {
 
 // las 3 letras de un pad: lo que es (KCK, SNA, CHH...) si el nombre lo dice;
 // si no, las primeras 3 de su palabra más larga
-static std::string padAbbrev(const std::string &name) {
-	std::string low ;
-	for (size_t i=0;i<name.size();i++) low+=(char)tolower((unsigned char)name[i]) ;
-	static const char *keys[][2]={
-		{"kick","KCK"},{"bombo","KCK"},{"bd","KCK"},{"snare","SNA"},{"tarola","SNA"},{"caja","SNA"},
-		{"clap","CLP"},{"rim","RIM"},{"openhat","OHH"},{"open","OHH"},{"ohh","OHH"},{"closed","CHH"},
-		{"chh","CHH"},{"hihat","CHH"},{"hat","CHH"},{"hh","CHH"},{"tom","TOM"},{"crash","CRA"},
-		{"ride","RID"},{"shaker","SHK"},{"cowbell","COW"},{"cencerro","COW"},{"conga","CNG"},
-		{"bongo","BNG"},{"guira","GUI"},{"guiro","GUI"},{"clave","CLV"},{"tamb","TMB"},{"perc","PER"},
-		{"cymbal","CYM"},{"fx","FX"},{0,0}} ;
-	for (int k=0;keys[k][0];k++) if (low.find(keys[k][0])!=std::string::npos) return keys[k][1] ;
-	std::string best, cur ;
-	for (size_t i=0;i<=low.size();i++) {
-		if (i<low.size() && isalpha((unsigned char)low[i])) cur+=low[i] ;
-		else { if (cur.size()>best.size()) best=cur ; cur.clear() ; }
-	}
-	if (best.empty()) best=low ;
-	best=best.substr(0,3) ;
-	for (size_t i=0;i<best.size();i++) best[i]=(char)toupper((unsigned char)best[i]) ;
-	return best ;
-}
 
 // trk2als: el kit en la rejilla: a la izquierda los 16 pads (el 1 abajo,
 // como en Live) con 3 letras; a la derecha la onda del pad elegido. Un pad
@@ -8367,6 +8424,10 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 			FillRect(x,y,PW,PH,lit?play:panel,5) ;
 			std::string ab=padAbbrev(name) ;
 			DrawText(x+(PW-16*int(ab.size()))/2+1,y+(PH-16)/2,ab.c_str(),lit?bg:fg,1) ;
+		}
+		if (!name.empty() && si->GetPad(note).duck) {   // trk2als: el pad que dispara el DUCK: triangulito amarillo
+			GUIColor yel(0xFF,0xCC,0x00) ;
+			for (int i=0;i<9;i++) FillRect(x+PW-26+i,y+5+i,18-2*i,1,yel) ;
 		}
 		if (kitRec_ && note==kitRecNote_) {   // trk2als: grabando en este pad
 			FillRect(x,y,PW,PH,GUIColor(90,34,34),5) ;

@@ -1610,6 +1610,7 @@ void AppWindow::onUpdate() {
         std::string nt;
         bool any = MidiKeys::TakeNotice(nt);   // trk2als: se conectó / desconectó a media sesión
         MidiKeys::SavePorts();   // trk2als: los puertos dados de alta, a config.xml si algo cambió
+        duckScan();
         if (MidiKeys::TakeAutoPick(mi) && _currentView) {
             char m[64];
             snprintf(m, sizeof(m), "MIDI in: %s", mi.c_str());
@@ -1701,6 +1702,33 @@ void AppWindow::LayoutChildren() {};
  ************************************************************/
 
 // un paso de LGPT: R + flecha (y soltar)
+// trk2als: ¿qué pad dispara el DUCK? (un kit de alguna pista; si ninguno, los
+// DUCK comprimen su propia pista). Se revisa unas 3 veces por segundo
+void AppWindow::duckScan() {
+    static unsigned long last = 0;
+    unsigned long now = System::GetInstance()->GetClock();
+    if (now - last < 300) return;
+    last = now;
+    Project *pj = _viewData ? _viewData->project_ : 0;
+    bool on = false;
+    if (pj) {
+        InstrumentBank *bank = pj->GetInstrumentBank();
+        for (int t = 0; t < 8 && !on; t++) {
+            int ii = pj->GetTrackInstrument(t);
+            if (ii < 0) continue;
+            I_Instrument *in = bank->GetInstrument(ii);
+            if (!in || in->GetType() != IT_SAMPLE) continue;
+            SampleInstrument *si = (SampleInstrument *)in;
+            int note = si->DuckPad();
+            if (note < 0) continue;
+            on = true;
+            InsertFx::SetDuckLabel(InstrumentView::PadAbbrev(si->PadName(note)).c_str(), pj->GetTrackName(t));
+        }
+    }
+    if (!on) InsertFx::SetDuckLabel("", "");
+    InsertFx::SetDuckSource(on);
+}
+
 void AppWindow::joyStep(unsigned short dir) {
     _currentView->ProcessButton(EPBM_R | dir, true);
     _currentView->ProcessButton(0, false);

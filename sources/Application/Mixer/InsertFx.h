@@ -28,6 +28,12 @@ public:
 	static void Process(int chain,fixed *buffer,int frames) ;
 	// el kit: un golpe que manda al sidechain (0..1: qué tanto agacha)
 	static void DuckHit(float amount) ;
+	// trk2als: hay un pad que dispara el DUCK (si no, cada DUCK comprime su pista, 4:1)
+	static void SetDuckSource(bool on) ;
+	static bool DuckSource() ;
+	static void SetDuckLabel(const char *pad, const char *track) ;   // (para la pantalla: "KCK", "KIT")
+	static const char *DuckPadLabel() ;
+	static const char *DuckTrackLabel() ;
 	// proyecto nuevo / borrar pista: las colas y estados, desde limpio
 	static void Reset(int chain) ;
 	// lo que pasa ahora (para la pantalla): el pico que salió de ese lugar

@@ -974,6 +974,7 @@ bool SampleInstrument::startKit(int channel,unsigned char note,int velocity,int 
 		int pan=int(fp2fl(rp->basePan_))+pp.pan*127/50 ;
 		rp->pan_=rp->basePan_=i2fp(pan<0?0:(pan>254?254:pan)) ;
 	}
+	if (pp.duck) InsertFx::DuckHit(velocity>=0?(velocity>127?1.0f:velocity/127.0f):0.8f) ;   // trk2als: el golpe agacha las pistas con DUCK
 	kitStartClock_[pick]=System::GetInstance()->GetClock()+1 ;
 	if (note<128) padHit_[note]=kitStartClock_[pick] ;
 	lastKitSlot_[channel]=pick ;
@@ -1037,16 +1038,24 @@ void SampleInstrument::parsePads() {
 		size_t e=s.find(';',pos) ;
 		if (e==std::string::npos) e=s.size() ;
 		std::string item=s.substr(pos,e-pos) ;
-		int n,g,t,p,d,c,st,mu=0,en=100,ss=0 ;
-		if (sscanf(item.c_str(),"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",&n,&g,&t,&p,&d,&c,&st,&mu,&en,&ss)>=7) {
+		int n,g,t,p,d,c,st,mu=0,en=100,ss=0,dk=0 ;
+		if (sscanf(item.c_str(),"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",&n,&g,&t,&p,&d,&c,&st,&mu,&en,&ss,&dk)>=7) {
 			PadParams pp ;
 			pp.gain=g ; pp.tune=t ; pp.pan=p ; pp.decay=d ; pp.choke=c ; pp.start=st ; pp.mute=mu?1:0 ;
 			pp.end=(en<1||en>100)?100:en ;
 			pp.startSmp=ss>0?ss:0 ;
+			pp.duck=dk?1:0 ;
 			pads_[n]=pp ;
 		}
 		pos=e+1 ;
 	}
+}
+
+int SampleInstrument::DuckPad() {
+	if (!IsKit()) return -1 ;
+	parsePads() ;
+	for (std::map<int,PadParams>::iterator it=pads_.begin();it!=pads_.end();it++) if (it->second.duck) return it->first ;
+	return -1 ;
 }
 
 PadParams SampleInstrument::GetPad(int note) {
@@ -1062,9 +1071,10 @@ void SampleInstrument::SetPad(int note,const PadParams &p) {
 	char buf[64] ;
 	for (std::map<int,PadParams>::iterator it=pads_.begin();it!=pads_.end();it++) {
 		const PadParams &q=it->second ;
-		if (q.gain==0 && q.tune==0 && q.pan==0 && q.decay==0 && q.choke==0 && q.start==0 && !q.mute && q.end==100 && q.startSmp==0) continue ;
+		if (q.gain==0 && q.tune==0 && q.pan==0 && q.decay==0 && q.choke==0 && q.start==0 && !q.mute && q.end==100 && q.startSmp==0 && !q.duck) continue ;
 		snprintf(buf,sizeof(buf),"%d:%d:%d:%d:%d:%d:%d",it->first,q.gain,q.tune,q.pan,q.decay,q.choke,q.start) ;
-		if (q.startSmp>0) { char e[32] ; snprintf(e,sizeof(e),":%d:%d:%d",q.mute?1:0,q.end,q.startSmp) ; strcat(buf,e) ; }   // (el inicio exacto va al final)
+		if (q.duck) { char e[40] ; snprintf(e,sizeof(e),":%d:%d:%d:1",q.mute?1:0,q.end,q.startSmp) ; strcat(buf,e) ; }   // trk2als: (el DUCK va al final)
+		else if (q.startSmp>0) { char e[32] ; snprintf(e,sizeof(e),":%d:%d:%d",q.mute?1:0,q.end,q.startSmp) ; strcat(buf,e) ; }   // (el inicio exacto va al final)
 		else if (q.end!=100) { char e[16] ; snprintf(e,sizeof(e),":%d:%d",q.mute?1:0,q.end) ; strcat(buf,e) ; }   // (el final va después del mute)
 		else if (q.mute) strcat(buf,":1") ;
 		if (!out.empty()) out+=";" ;
@@ -4009,7 +4019,7 @@ void SampleInstrument::simplerBlock(renderParams *rp,int size) {
 	// coeficientes del filtro (TPT / state variable, 12 dB/oct). La envolvente
 	// de volumen mueve el corte 'fenv' semitonos
 	{
-		int type=GetSimpler(SIP_S_FTYPE) ;
+		int type=IsKit()?0:GetSimpler(SIP_S_FTYPE) ;   // trk2als: el kit ya no lleva filtro (eso va en sus FX)
 		float hz=float(GetSimpler(SIP_S_FHZ)) ;
 		int st=GetSimpler(SIP_S_FST) ;
 		float q=GetSimpler(SIP_S_FQ)/100.0f+rp->modRes_ ;

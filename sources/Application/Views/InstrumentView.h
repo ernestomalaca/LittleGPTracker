@@ -361,7 +361,11 @@ private:
 	// campos editan el pad elegido y se escriben en 's pads' / 's zones'
 	bool kitMode_ ;
 	Variable padSelVar_, padSmpVar_, padGainVar_, padTuneVar_, padPanVar_,
-	         padDecayVar_, padChokeVar_, padStartVar_ ;
+	         padDecayVar_, padChokeVar_, padStartVar_, padDuckVar_ ;
+	void setPadDuck(int note,bool on) ;
+public:
+	static std::string PadAbbrev(const std::string &name) ;   // trk2als: "KCK", "SNA"...
+private:   // trk2als: un solo pad en todo el proyecto dispara el DUCK
 	int padShown_ ;          // el pad que muestran los campos
 	bool padBusy_ ;          // cambiando el kit: no reconstruir a medias
 	bool padImport_ ;        // el navegador se abrió para un pad

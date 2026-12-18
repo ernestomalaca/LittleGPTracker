@@ -125,6 +125,7 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     void midiAction(int action, int value);   // trk2als: el controlador (Proyecto > Controlador)
     unsigned short joyLegacy(unsigned short phys);
     void joyStep(unsigned short dir);
+    void duckScan();   // trk2als
     ViewData *_viewData;
     SongView *_songView;
     ProjectView *_projectView;

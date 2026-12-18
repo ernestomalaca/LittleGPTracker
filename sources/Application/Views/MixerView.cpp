@@ -1159,7 +1159,14 @@ void MixerView::drawFxSlot(int x, int y, int w, int h, int chain, int slot, GUIC
     FillRect(x + 6, y + 6, 12, 12, off ? Mix(bg, fg, 22) : GUIColor(0xFF, 0xCC, 0x00), 3);
     const char *nm = fxShort(t);
     int n = int(strlen(nm));
-    DrawText(x + (w - 16 * n) / 2 + 1, y + (h - 16) / 2 + 4, nm, off ? Mix(bg, fg, 40) : fg, 1);
+    bool sc = (t == InsertFx::DUCK && InsertFx::DuckSource());   // trk2als: el DUCK con sidechain: abajito, de quién
+    DrawText(x + (w - 16 * n) / 2 + 1, y + (h - 16) / 2 + (sc ? -4 : 4), nm, off ? Mix(bg, fg, 40) : fg, 1);
+    if (sc) {
+        char b[16];
+        snprintf(b, sizeof(b), "<%s", InsertFx::DuckPadLabel());
+        int bn = int(strlen(b));
+        DrawText(x + (w - 16 * bn) / 2 + 1, y + h - 20, b, off ? Mix(bg, fg, 40) : GUIColor(0xFF, 0xCC, 0x00), 1);
+    }
 }
 
 int MixerView::fxCol() {
