@@ -71,9 +71,14 @@ bool AudioMixer::Render(fixed *buffer,int samplecount) {
 
     fixed *mixBuffer = 0;
     bool gotData = false;
+    int first = FirstModule(samplecount);
+    for (int pass = (first >= 0 ? 0 : 1); pass < 2; pass++) {
     IteratorPtr<AudioModule> it(GetIterator());
+    int k = -1;
     for (it->Begin(); !it->IsDone(); it->Next()) {
         AudioModule &current = it->CurrentItem();
+        k++;
+        if (first >= 0 && (pass == 0) != (k == first)) continue;   // trk2als: (primero ese; luego los demás)
         if (!gotData) {
             gotData=current.Render(buffer,samplecount) ;           
          } else {
@@ -92,6 +97,7 @@ bool AudioMixer::Render(fixed *buffer,int samplecount) {
             }
          }
      }
+    }
 
      //  Apply volume
 

@@ -30,6 +30,9 @@ public:
 	virtual bool Clipped() ;
 	// trk2als: lo sumado, antes del volumen (el master: sus efectos)
 	virtual void PreVolume(fixed *buffer,int samplecount) {}
+	// trk2als: cuál de los módulos se calcula primero (-1: en orden). Sumar
+	// no depende del orden; el sidechain sí (el bombo, antes que quien lo oye)
+	virtual int FirstModule(int samplecount) { return -1 ; }
 	
 private:
   fixed hardClip(fixed sample);

@@ -1711,6 +1711,7 @@ void AppWindow::duckScan() {
     last = now;
     Project *pj = _viewData ? _viewData->project_ : 0;
     bool on = false;
+    int dtr = -1;
     if (pj) {
         InstrumentBank *bank = pj->GetInstrumentBank();
         for (int t = 0; t < 8 && !on; t++) {
@@ -1722,10 +1723,12 @@ void AppWindow::duckScan() {
             int note = si->DuckPad();
             if (note < 0) continue;
             on = true;
+            dtr = t;
             InsertFx::SetDuckLabel(InstrumentView::PadAbbrev(si->PadName(note)).c_str(), pj->GetTrackName(t));
         }
     }
     if (!on) InsertFx::SetDuckLabel("", "");
+    InsertFx::SetDuckTrack(dtr);   // (su pista se calcula primero: el DUCK la oye sin retraso)
     InsertFx::SetDuckSource(on);
 }
 

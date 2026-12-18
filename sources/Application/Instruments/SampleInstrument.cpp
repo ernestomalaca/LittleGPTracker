@@ -125,6 +125,7 @@ int SampleInstrument::lastMidiNote_[SI_VOICE_COUNT] ;   // trk2als: -1 en el con
 SampleInstrument::SampleInstrument() {
 	 memset(varCacheId_,0,sizeof(varCacheId_)) ;   // trk2als
 	 acid_=0 ;
+	 duckNote_=-1 ;   // trk2als
 	 memset(autoOn_,0,sizeof(autoOn_)) ;
 	 memset(autoVal_,0,sizeof(autoVal_)) ;
 	 memset(stickOn_,0,sizeof(stickOn_)) ;
@@ -1049,6 +1050,9 @@ void SampleInstrument::parsePads() {
 		}
 		pos=e+1 ;
 	}
+	int dn=-1 ;   // trk2als: el pad del DUCK, a la mano del audio (sin leer los pads)
+	for (std::map<int,PadParams>::iterator it=pads_.begin();it!=pads_.end();it++) if (it->second.duck) { dn=it->first ; break ; }
+	duckNote_=dn ;
 }
 
 int SampleInstrument::DuckPad() {
@@ -1082,6 +1086,9 @@ void SampleInstrument::SetPad(int note,const PadParams &p) {
 	}
 	FindVariable(SIP_S_PADS)->SetString(out.c_str()) ;
 	padsStr_=out ;
+	int dn=-1 ;   // trk2als: (el pad del DUCK, para el audio)
+	for (std::map<int,PadParams>::iterator it=pads_.begin();it!=pads_.end();it++) if (it->second.duck) { dn=it->first ; break ; }
+	duckNote_=dn ;
 }
 
 std::string SampleInstrument::PadSample(int note) {
@@ -1284,7 +1291,10 @@ void SampleInstrument::updateFeedback(renderParams *rp) {
 
 // trk2als: la voz del canal y, si la hay, la cola de la nota anterior
 bool SampleInstrument::Render(int channel, fixed *buffer, int size, int flags) {
+    // trk2als: el pad del DUCK: lo que suena de él va al sidechain
+    int duck=(channel<SONG_CHANNEL_COUNT && IsKit())?duckNote_:-1 ;
     bool main=renderVoice(channel,buffer,size,flags) ;
+    if (main && duck>=0 && renderParams_[channel].midiNote_==duck) InsertFx::KeyAdd(buffer,size) ;
     if (channel<SONG_CHANNEL_COUNT) {   // trk2als: las voces del acorde
         for (int v=1;v<=SI_CHORD_VOICES;v++) {
             int idx=ChordIdx(channel,v) ;
@@ -1292,6 +1302,7 @@ bool SampleInstrument::Render(int channel, fixed *buffer, int size, int flags) {
             if ((int)tailBuffer_.size()<size*2) tailBuffer_.resize(size*2) ;
             bool on=renderVoice(idx,&tailBuffer_[0],size,flags) ;
             if (!on) continue ;
+            if (duck>=0 && renderParams_[idx].midiNote_==duck) InsertFx::KeyAdd(&tailBuffer_[0],size) ;
             if (!main) memcpy(buffer,&tailBuffer_[0],size*2*sizeof(fixed)) ;
             else for (int i=0;i<size*2;i++) buffer[i]+=tailBuffer_[i] ;
             main=true ;
@@ -1302,6 +1313,7 @@ bool SampleInstrument::Render(int channel, fixed *buffer, int size, int flags) {
     if ((int)tailBuffer_.size()<size*2) tailBuffer_.resize(size*2) ;
     bool tail=renderVoice(t,&tailBuffer_[0],size,flags) ;
     if (!tail) return main ;
+    if (duck>=0 && renderParams_[t].midiNote_==duck) InsertFx::KeyAdd(&tailBuffer_[0],size) ;
     if (!main) {
         memcpy(buffer,&tailBuffer_[0],size*2*sizeof(fixed)) ;
     } else {

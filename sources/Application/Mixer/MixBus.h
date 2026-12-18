@@ -13,5 +13,6 @@ public:
 class MasterBus: public MixBus {
 public:
 	virtual void PreVolume(fixed *buffer,int samplecount) ;
+	virtual int FirstModule(int samplecount) ;   // trk2als: la pista del bombo del DUCK, primero
 } ;
 #endif

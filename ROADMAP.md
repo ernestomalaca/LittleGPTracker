@@ -250,3 +250,11 @@ Que una rola hecha en Chancho suene igual en Live.
   mismo tipo (KCK, SNA... por el nombre) de la Librería: se oye al pasar y
   entra al pad al dejar de buscar; en las cajas, todo el kit. Los dos se
   deshacen con Select + L. Probado en el simulador.
+- DUCK con señal de verdad (18 dic): con un pad marcado, el DUCK es el mismo
+  compresor pero escucha el audio de ese pad (lo que suena de él, después
+  de su volumen), no el golpe. Sin latencia: en cada bloque la pista de ese
+  kit se calcula primero (el master la pone al frente; sumar no depende del
+  orden). Gasto: un abs por muestra del pad. Probado en el simulador (un
+  kick a -13 dB con TECHO -24 agacha 2-4 dB); falta oírlo en la consola.
+  Los proyectos con DUCK van a sonar distinto: el TECHO se compara con el
+  nivel real del bombo.

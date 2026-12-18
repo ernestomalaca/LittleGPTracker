@@ -235,6 +235,25 @@ void InsertFx::SetDuckLabel(const char *pad,const char *track) {
 const char *InsertFx::DuckPadLabel() { return g_duckPad ; }
 const char *InsertFx::DuckTrackLabel() { return g_duckTrack ; }
 
+enum { KEYMAX=8192 } ;
+static float g_key[KEYMAX] ;
+static int g_keyN=0, g_keyOff=0 ;
+static volatile int g_duckTr=-1 ;
+void InsertFx::SetDuckTrack(int track) { g_duckTr=track ; }
+int InsertFx::KeyBegin(int frames) {
+	if (frames>KEYMAX) frames=KEYMAX ;
+	g_keyN=frames ;
+	memset(g_key,0,frames*sizeof(float)) ;
+	return g_duckSrcOn?g_duckTr:-1 ;
+}
+void InsertFx::KeyAdd(const fixed *buffer,int frames) {
+	if (frames>g_keyN) frames=g_keyN ;
+	for (int i=0;i<frames;i++) {
+		float a=fabsf(buffer[2*i]*K), b=fabsf(buffer[2*i+1]*K), v=a>b?a:b ;
+		if (v>g_key[i]) g_key[i]=v ;
+	}
+}
+
 void InsertFx::DuckHit(float amount) {
 	if (amount<=0.0f) return ;
 	g_duckAmt=amount>1.0f?1.0f:amount ;
@@ -329,55 +348,32 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 		float mk=powf(10.0f,p[4]/20.0f) ;                      // el MAKEUP
 		bool clip=p[5]!=0 ;                                   // el CLIPPER (suaviza los picos al final)
 		const float ks=1.0f-expf(-1.0f/(0.003f*SR)) ;          // (la ganancia se desliza: sin escalones)
-		if (!g_duckSrcOn) {
-			// trk2als: sin pad de sidechain: un compresor de su propia pista
-			// (TECHO = desde dónde comprime, con su RATIO; ATAQUE y REGRESO, los mismos)
+		// trk2als: un compresor. Sin pad de sidechain escucha su propia pista;
+		// con pad, el audio de ese pad (el kit lo deja en g_key, en este mismo
+		// bloque: su pista se calcula primero). TECHO, RATIO, ATAQUE, REGRESO
+		{
+			bool side=g_duckSrcOn ;
 			float thr=powf(10.0f,p[0]/20.0f) ;
 			float ca=expf(-1.0f/(atkMs*SR/1000.0f)) ;
 			float cr=expf(-1.0f/(p[2]*SR/1000.0f)) ;
 			float grMax=0.0f ;
 			for (int i=0;i<n;i++) {
-				float a=fabsf(L[i]), b=fabsf(R[i]), x=a>b?a:b ;
+				float x ;
+				if (side) { int k=g_keyOff+i ; x=k<g_keyN?g_key[k]:0.0f ; }
+				else { float a=fabsf(L[i]), b=fabsf(R[i]) ; x=a>b?a:b ; }
 				s.cmpEnv=(x>s.cmpEnv)?x+(s.cmpEnv-x)*ca:x+(s.cmpEnv-x)*cr ;
 				float g=1.0f ;
-				if (s.cmpEnv>thr) {
-					float over=s.cmpEnv/thr ;             // (cuánto pasa del techo)
-					g=powf(over,-slope) ;                 // 4:1: de lo que pasa, queda la cuarta parte
-				}
+				if (s.cmpEnv>thr) g=powf(s.cmpEnv/thr,-slope) ;   // 4:1: de lo que pasa del techo, queda la cuarta parte
 				float gr=-20.0f*log10f(g) ;
+				if (gr>grMax) grMax=gr ;
 				g*=mk ;
 				s.gS+=(g-s.gS)*ks ;
 				L[i]*=s.gS ; R[i]*=s.gS ;
 				if (clip) { L[i]=duckClip(L[i]) ; R[i]=duckClip(R[i]) ; }
-				if (gr>grMax) grMax=gr ;
 			}
 			s.cmpGr=grMax ;
-			s.env=0.0f ; s.attacking=false ; s.seq=g_duckSeq ;   // (al volver al sidechain, desde quieto)
-			break ;
+			s.env=0.0f ; s.seq=g_duckSeq ;
 		}
-		// trk2als: con sidechain: cada golpe es una señal tan fuerte como su
-		// velocidad (127 = 0 dB); lo que pasa del TECHO, el RATIO lo quita.
-		// s.env va en dB de lo que agacha
-		int seq=g_duckSeq ;
-		if (seq!=s.seq) {
-			s.seq=seq ;
-			float lvl=20.0f*log10f(g_duckAmt>0.001f?g_duckAmt:0.001f) ;
-			float d=(lvl-float(p[0]))*slope ; if (d<0) d=0 ;
-			s.target=d>s.env?d:s.env ; s.attacking=s.target>0 ;
-		}
-		float atk=s.target/(atkMs*SR/1000.0f) ;
-		float rel=expf(logf(0.01f)/(p[2]*SR/1000.0f)) ;
-		for (int i=0;i<n;i++) {
-			if (s.attacking) {
-				s.env+=atk ;
-				if (s.env>=s.target) { s.env=s.target ; s.attacking=false ; }
-			} else s.env*=rel ;
-			float g=powf(10.0f,-s.env/20.0f)*mk ;
-			s.gS+=(g-s.gS)*ks ;
-			L[i]*=s.gS ; R[i]*=s.gS ;
-			if (clip) { L[i]=duckClip(L[i]) ; R[i]=duckClip(R[i]) ; }
-		}
-		s.cmpGr=0.0f ;
 		break ;
 	}
 	case InsertFx::CRUSH: {
@@ -528,7 +524,11 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 	// trk2als: memoria fija (pedirla a media música podía trabar el audio: los
 	// huecos al cambiar de efecto). Bloques más largos se hacen por partes
 	enum { MAXF=1024 } ;
-	if (frames>MAXF) { Process(chain,buffer,MAXF) ; Process(chain,buffer+2*MAXF,frames-MAXF) ; return ; }
+	if (frames>MAXF) {   // (el sidechain sabe en qué parte del bloque va)
+		for (int off=0;off<frames;off+=MAXF) { g_keyOff=off ; Process(chain,buffer+2*off,frames-off>MAXF?MAXF:frames-off) ; }
+		g_keyOff=0 ;
+		return ;
+	}
 	static float L[MAXF], R[MAXF], DL[MAXF], DR[MAXF] ;
 	// trk2als: ¿la cadena llevaba un rato sin pasar sonido? (cuadros de audio, no reloj)
 	static unsigned long g_last[CHAINS] ;
@@ -574,8 +574,7 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		if (pk>g_peak[chain][s]) g_peak[chain][s]=pk ;
 		Slot &sl=g_slot[chain][s] ;
 		float red=0 ;
-		if (t==DUCK && !g_duckSrcOn) red=sl.cmpGr ;   // trk2als: (como compresor)
-		else if (t==DUCK) red=sl.env ;   // (ya va en dB)
+		if (t==DUCK) red=sl.cmpGr ;   // trk2als: (lo que baja, en los dos modos)
 		else if (t==SATURA) { float ce=powf(10.0f,p[2]/20.0f) ; red=(sl.peakEnv>ce)?20.0f*log10f(sl.peakEnv/ce):0.0f ; }
 		g_red[chain][s]=red ;
 	}

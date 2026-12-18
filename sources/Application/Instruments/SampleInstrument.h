@@ -501,6 +501,7 @@ private:
 	   private:
 	   void parsePads() ;
 	   std::string padsStr_ ;
+	   volatile int duckNote_ ;   // trk2als: (lo pone parsePads)
 	   std::map<int,PadParams> pads_ ;
 	   public:
 	   private:

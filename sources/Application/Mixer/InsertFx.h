@@ -30,6 +30,11 @@ public:
 	static void DuckHit(float amount) ;
 	// trk2als: hay un pad que dispara el DUCK (si no, cada DUCK comprime su pista, 4:1)
 	static void SetDuckSource(bool on) ;
+	// trk2als: el sidechain de verdad: la señal del pad del DUCK (lo pone el kit
+	// al sonar ese pad; la pista del kit se calcula primero en cada bloque)
+	static void SetDuckTrack(int track) ;
+	static int KeyBegin(int frames) ;                         // (el master, al empezar el bloque) -> la pista que va primero
+	static void KeyAdd(const fixed *buffer,int frames) ;      // (el kit) lo que suena del pad
 	static bool DuckSource() ;
 	static void SetDuckLabel(const char *pad, const char *track) ;   // (para la pantalla: "KCK", "KIT")
 	static const char *DuckPadLabel() ;
