@@ -236,5 +236,13 @@ Que una rola hecha en Chancho suene igual en Live.
   con pad marcado se agacha con sus golpes ("< KCK (pista)" en la tarjeta,
   "<KCK" en la mixer); sin pad, es compresor de su propia pista (TECHO =
   umbral, 4:1, ATAQUE, REGRESO). Descartados: envíos por pad (no se
-  traducen limpio a Live) y pads XY en el kit. Probado en el simulador;
-  falta en la consola.
+  traducen limpio a Live) y pads XY en el kit. Probado en la consola
+  (17 dic: "funciona").
+- DUCK con RATIO, MAKEUP y CLIPPER (18 dic, mockup-duck-ratio): arriba
+  TECHO · RATIO (2:1 · 4:1 · 10:1) · MAKEUP (0..+12 dB); abajo (▼, como el
+  segundo renglón del pad) ATAQUE · REGRESO · CLIPPER (sí / no, de fábrica
+  no; suave desde -6 dB hasta 0 dB). En sidechain el RATIO también manda:
+  cada golpe es una señal tan fuerte como su velocidad (127 = 0 dB) y lo
+  que pasa del TECHO, el RATIO lo quita (TECHO -12, 4:1: agacha 9 dB).
+  Los proyectos de antes quedan en 4:1, sin makeup ni clipper. Probado en
+  el simulador (las cajas); falta oírlo en la consola.

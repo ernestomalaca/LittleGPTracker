@@ -29,7 +29,9 @@ static const ParamDef DEFS[InsertFx::TYPES][InsertFx::PARAMS]={
 	// SATURA
 	{ {"DRIVE",0,100,30,1,10}, {"TONO",0,100,70,1,10}, {"TECHO",-12,0,-1,1,3}, {"MEZCLA",0,100,100,1,10} },
 	// DUCK
-	{ {"TECHO",-40,0,-12,1,3}, {"ATAQUE",0,50,5,1,5}, {"REGRESO",10,1000,150,10,50} },
+	// (RATIO: -1 2:1 · 0 4:1 · +1 10:1; así los proyectos de antes quedan en 4:1)
+	{ {"TECHO",-40,0,-12,1,3}, {"ATAQUE",0,50,5,1,5}, {"REGRESO",10,1000,150,10,50},
+	  {"RATIO",-1,1,0,1,1}, {"MAKEUP",0,12,0,1,3}, {"CLIPPER",0,1,0,1,1} },
 	// CRUSH
 	{ {"BITS",2,16,8,1,2}, {"MUESTREO",1,44,11,1,5}, {"MEZCLA",0,100,100,1,10} },
 	// CHORUS
@@ -65,7 +67,9 @@ void InsertFx::ParamText(int t,int p,int v,char *b,int size) {
 		if (hz>=1000.0f) snprintf(b,size,"%.1fkHz",hz/1000.0f) ;
 		else snprintf(b,size,"%dHz",int(hz+0.5f)) ;
 	} else if (t==EQ && p==4) snprintf(b,size,"%s",v?"sí":"no") ;
-	else if ((t==EQ && p!=2) || (t==SATURA && p==2) || (t==DUCK && p==0)) snprintf(b,size,"%+ddB",v) ;
+	else if (t==DUCK && p==3) snprintf(b,size,"%d:1",v<0?2:v>0?10:4) ;
+	else if (t==DUCK && p==5) snprintf(b,size,"%s",v?"sí":"no") ;
+	else if ((t==EQ && p!=2) || (t==SATURA && p==2) || (t==DUCK && (p==0 || p==4))) snprintf(b,size,"%+ddB",v) ;
 	else if (t==DUCK) snprintf(b,size,"%dms",v) ;
 	else if (t==CRUSH && p==0) snprintf(b,size,"%d",v) ;
 	else if (t==CRUSH && p==1) snprintf(b,size,"%dkHz",v) ;
@@ -242,6 +246,14 @@ void InsertFx::Reset(int chain) {
 	for (int s=0;s<SLOTS;s++) g_slot[chain][s].reset(NONE) ;
 }
 
+// trk2als: el CLIPPER del DUCK: igual hasta -6 dB, luego se dobla suave hasta 0 dB
+static inline float duckClip(float x) {
+	float a=fabsf(x) ;
+	if (a<=0.5f) return x ;
+	float y=a>=1.5f?1.0f:0.5f+(a-0.5f)-0.5f*(a-0.5f)*(a-0.5f) ;   // (llega a 0 dB plano)
+	return x<0?-y:y ;
+}
+
 static inline float softSat(float x) {   // como tanh, barato
 	if (x>3.0f) return 1.0f ;
 	if (x<-3.0f) return -1.0f ;
@@ -312,9 +324,12 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 	}
 	case InsertFx::DUCK: {
 		float atkMs=p[1]>0?p[1]:0.1f ;
+		float slope=1.0f-1.0f/float(p[3]<0?2:p[3]>0?10:4) ;   // trk2als: el RATIO (de lo que pasa del TECHO, cuánto se quita)
+		float mk=powf(10.0f,p[4]/20.0f) ;                      // el MAKEUP
+		bool clip=p[5]!=0 ;                                   // el CLIPPER (suaviza los picos al final)
 		if (!g_duckSrcOn) {
 			// trk2als: sin pad de sidechain: un compresor de su propia pista
-			// (TECHO = desde dónde comprime, 4:1; ATAQUE y REGRESO, los mismos)
+			// (TECHO = desde dónde comprime, con su RATIO; ATAQUE y REGRESO, los mismos)
 			float thr=powf(10.0f,p[0]/20.0f) ;
 			float ca=expf(-1.0f/(atkMs*SR/1000.0f)) ;
 			float cr=expf(-1.0f/(p[2]*SR/1000.0f)) ;
@@ -325,28 +340,38 @@ static void runSlot(Slot &s,int type,const short *p,float *L,float *R,int n) {
 				float g=1.0f ;
 				if (s.cmpEnv>thr) {
 					float over=s.cmpEnv/thr ;             // (cuánto pasa del techo)
-					g=powf(over,-0.75f) ;                 // 4:1: de lo que pasa, queda la cuarta parte
+					g=powf(over,-slope) ;                 // 4:1: de lo que pasa, queda la cuarta parte
 				}
-				L[i]*=g ; R[i]*=g ;
 				float gr=-20.0f*log10f(g) ;
+				g*=mk ;
+				L[i]*=g ; R[i]*=g ;
+				if (clip) { L[i]=duckClip(L[i]) ; R[i]=duckClip(R[i]) ; }
 				if (gr>grMax) grMax=gr ;
 			}
 			s.cmpGr=grMax ;
 			s.env=0.0f ; s.attacking=false ; s.seq=g_duckSeq ;   // (al volver al sidechain, desde quieto)
 			break ;
 		}
-		float floor=powf(10.0f,p[0]/20.0f) ;
-		float atk=1.0f/(atkMs*SR/1000.0f) ;
-		float rel=expf(logf(0.01f)/(p[2]*SR/1000.0f)) ;
+		// trk2als: con sidechain: cada golpe es una señal tan fuerte como su
+		// velocidad (127 = 0 dB); lo que pasa del TECHO, el RATIO lo quita.
+		// s.env va en dB de lo que agacha
 		int seq=g_duckSeq ;
-		if (seq!=s.seq) { s.seq=seq ; s.target=g_duckAmt>s.env?g_duckAmt:s.env ; s.attacking=true ; }
+		if (seq!=s.seq) {
+			s.seq=seq ;
+			float lvl=20.0f*log10f(g_duckAmt>0.001f?g_duckAmt:0.001f) ;
+			float d=(lvl-float(p[0]))*slope ; if (d<0) d=0 ;
+			s.target=d>s.env?d:s.env ; s.attacking=s.target>0 ;
+		}
+		float atk=s.target/(atkMs*SR/1000.0f) ;
+		float rel=expf(logf(0.01f)/(p[2]*SR/1000.0f)) ;
 		for (int i=0;i<n;i++) {
 			if (s.attacking) {
 				s.env+=atk ;
 				if (s.env>=s.target) { s.env=s.target ; s.attacking=false ; }
 			} else s.env*=rel ;
-			float g=1.0f-s.env*(1.0f-floor) ;
+			float g=powf(10.0f,-s.env/20.0f)*mk ;
 			L[i]*=g ; R[i]*=g ;
+			if (clip) { L[i]=duckClip(L[i]) ; R[i]=duckClip(R[i]) ; }
 		}
 		s.cmpGr=0.0f ;
 		break ;
@@ -546,7 +571,7 @@ void InsertFx::Process(int chain,fixed *buffer,int frames) {
 		Slot &sl=g_slot[chain][s] ;
 		float red=0 ;
 		if (t==DUCK && !g_duckSrcOn) red=sl.cmpGr ;   // trk2als: (como compresor)
-		else if (t==DUCK) { float fl=powf(10.0f,p[0]/20.0f), g=1.0f-sl.env*(1.0f-fl) ; red=g>0.0001f?-20.0f*log10f(g):80.0f ; }
+		else if (t==DUCK) red=sl.env ;   // (ya va en dB)
 		else if (t==SATURA) { float ce=powf(10.0f,p[2]/20.0f) ; red=(sl.peakEnv>ce)?20.0f*log10f(sl.peakEnv/ce):0.0f ; }
 		g_red[chain][s]=red ;
 	}

@@ -3161,6 +3161,9 @@ void InstrumentView::buildFxFields(int slot) {
 		if (type==InsertFx::EQ) {   // trk2als: arriba GRAVES · MEDIOS · AGUDOS; abajo, FREQ justo bajo MEDIOS
 			static const int EQG[6]={1,2,6,3,5,7} ;
 			g=EQG[k] ;
+		} else if (type==InsertFx::DUCK) {   // trk2als: arriba TECHO · RATIO · MAKEUP; abajo ATAQUE · REGRESO · CLIPPER
+			static const int DKG[6]={1,4,5,2,3,6} ;
+			g=DKG[k] ;
 		}
 		fxParVar_[slot][k]->SetInt(mx->GetFxPar(c,slot,k),false) ;
 		char fmt[32] ;
@@ -3318,7 +3321,7 @@ void InstrumentView::drawFxCurve(int t,const short *p,int X,int Y,int W,int H) {
 			float ce=powf(10.0f,p[2]/20.0f)*0.9f ;
 			if (y>ce) y=ce ; if (y<-ce) y=-ce ;
 		} else if (t==InsertFx::DUCK) {
-			float ph=fmodf(f*4.0f,1.0f), fl=powf(10.0f,p[0]/20.0f) ;
+			float ph=fmodf(f*4.0f,1.0f), fl=powf(10.0f,p[0]*(1.0f-1.0f/float(p[3]<0?2:p[3]>0?10:4))/20.0f) ;
 			float att=p[1]/250.0f, rel=p[2]/1000.0f*0.25f+0.02f ;
 			float e=(ph<att)?ph/(att>0?att:1):expf(-(ph-att)/rel) ;
 			y=0.8f-1.6f*e*(1.0f-fl) ;
@@ -3407,7 +3410,7 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 			fxHist_[s][63]=red ;
 			fxHistSeq_[s][63]=InsertFx::DuckSeq() ;
 		}
-		float flDb=-float(p[0]) ; if (flDb<1) flDb=1 ;   // (hasta dónde puede bajar)
+		float flDb=-float(p[0])*(1.0f-1.0f/float(p[3]<0?2:p[3]>0?10:4)) ; if (flDb<1) flDb=1 ;   // (hasta dónde baja un golpe a tope)
 		int ty=cy+6+int(float(ch-22)) ;
 		for (int x0=cx+8;x0<cx+cw-8;x0+=12) FillRect(x0,ty,6,2,hot) ;   // el TECHO
 		int py=-1 ;
@@ -3482,6 +3485,7 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	for (int k=0;k<n;k++) {
 		char v[16] ;
 		int kk=(t==InsertFx::EQ && k==2)?3:k ;   // (el EQ: graves, medios, agudos)
+		if (t==InsertFx::DUCK && k>0) kk=k+2 ;   // (el DUCK: techo, ratio, makeup)
 		InsertFx::ParamText(t,kk,p[kk],v,sizeof(v)) ;
 		if (k) line+="  " ;
 		line+=v ;
