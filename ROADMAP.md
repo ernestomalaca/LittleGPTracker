@@ -93,6 +93,8 @@ de 2027.
      instante sino cuando el sistema lo tenga listo (por ejemplo al
      empezar la siguiente vuelta del loop). El tono no afecta a Link ni
      al compás, así que esperar no desacomoda nada.
+   - Navegador (18 dic): darle una shineada a su organización. Primero
+     capturas de cómo está y lo que le estorba a Ernesto; luego mockup.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
