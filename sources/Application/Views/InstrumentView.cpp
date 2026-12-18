@@ -536,6 +536,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	padDecayVar_("pad decay",IV_PADDEC,(int)0,0),
 	padChokeVar_("pad choke",IV_PADCHK,(int)0,0),
 	padDuckVar_("pad duck",IV_PADDUCK,(int)0,0),
+	padBrowsePos_(-1),padBrowseNote_(-1),padBrowseFor_(-1),padBrowseAt_(0),
 	padStartVar_("pad start",IV_PADST,(int)0,0) {
 	kitMode_=false ;
 	padShown_=-1 ;
@@ -1636,7 +1637,10 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 	if (pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !kitRec_ && !kitTrim_
 	    && (firstScreen() || (kitMode_ && gridMode_ && !fxMode_ && !HasModal()))) {   // (el kit: otros kits)
 		selTap_=false ;   // (al soltar Select no cambia entre dibujo y cajas)
-		browseSimilar((mask&EPBM_DOWN)?1:-1) ;
+		UIField *ff=GetFocus() ;
+		if (kitMode_ && ff && !ff->IsStatic() && ((UIIntVarField *)ff)->GetVariableID()==IV_PADSEL)
+			browsePadSimilar((mask&EPBM_DOWN)?1:-1) ;   // (arriba, en un pad: solo ese pad)
+		else browseSimilar((mask&EPBM_DOWN)?1:-1) ;   // (abajo: todo el kit)
 		return ;
 	}
 	// trk2als: Select + A en la primera pantalla: guardar el preset (donde se cambian)
@@ -4177,6 +4181,26 @@ void InstrumentView::AnimationUpdate() {
 		if (l) { l->Open(browseFor_,this) ; l->Launch(browsePending_) ; }
 		browsePending_.clear() ;
 	}
+	// trk2als: el one shot elegido entra al pad cuando ya no se busca
+	if (!padBrowsePending_.empty() && System::GetInstance()->GetClock()-padBrowseAt_>=600) {
+		std::string want=padBrowsePending_ ;
+		padBrowsePending_.clear() ;
+		if (current_ && kitMode_ && viewData_->currentInstrument_==padBrowseFor_) {
+			SampleInstrument *ksi=(SampleInstrument *)current_ ;
+			Path wp(want.c_str()) ;
+			int idx=SamplePool::GetInstance()->ImportSample(wp) ;
+			SamplePool *sp=SamplePool::GetInstance() ;
+			if (idx>=0 && idx<sp->GetNameListSize()) {
+				kitTrack() ;   // (lo de antes, por si acaso)
+				padBusy_=true ;
+				ksi->SetPadSample(padBrowseNote_,sp->GetNameList()[idx]) ;
+				padBusy_=false ;
+				refreshKit() ;
+				kitTrack() ;   // un paso de deshacer (Select + L)
+				isDirty_=true ;
+			} else View::SetNotification("no se pudo cargar el sample") ;
+		}
+	}
 	if (!current_ || current_->GetType()!=IT_SAMPLE || HasModal()) return ;
 	SampleInstrument *si=(SampleInstrument *)current_ ;
 	// trk2als: mapeando: la palanca que se mueva (la que más) y hacia dónde
@@ -4948,6 +4972,72 @@ void InstrumentView::browseSimilar(int dir) {
 	browsePending_=all[t] ;
 	browseAt_=System::GetInstance()->GetClock() ;
 	browseFor_=viewData_->currentInstrument_ ;
+	isDirty_=true ;
+}
+
+static std::string padAbbrev(const std::string &name) ;
+
+// trk2als: los .wav de la Librería (se leen de la tarjeta una vez)
+static void libWavsIn(const std::string &dir,std::vector<std::string> &out,int depth) {
+	if (depth>6 || out.size()>20000) return ;
+	I_Dir *d=FileSystem::GetInstance()->Open(dir.c_str()) ;
+	if (!d) return ;
+	d->GetContent((char *)"*") ;
+	IteratorPtr<Path> it(d->GetIterator()) ;
+	std::vector<std::string> sub ;
+	for (it->Begin();!it->IsDone();it->Next()) {
+		Path p=it->CurrentItem() ;
+		std::string n=p.GetName() ;
+		if (n.empty() || n[0]=='.') continue ;
+		if (p.IsDirectory()) sub.push_back(p.GetPath()) ;
+		else if (p.Matches("*.wav") || p.Matches("*.WAV")) out.push_back(p.GetPath()) ;
+	}
+	delete d ;
+	std::sort(sub.begin(),sub.end()) ;
+	for (size_t i=0;i<sub.size();i++) libWavsIn(sub[i],out,depth+1) ;
+}
+
+static std::string leafNoExt(const std::string &path) {
+	size_t sl=path.rfind('/') ;
+	std::string n=sl==std::string::npos?path:path.substr(sl+1) ;
+	size_t dot=n.rfind('.') ;
+	return dot==std::string::npos?n:n.substr(0,dot) ;
+}
+
+// Select + ↑ ↓ con la cruz en un pad: otro one shot del mismo tipo (KCK, SNA...)
+// de la Librería; se oye al pasar y entra al pad cuando se deja de buscar
+void InstrumentView::browsePadSimilar(int dir) {
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	if (!si) return ;
+	int note=padNote() ;
+	if (si->PadSample(note).empty()) { View::SetNotification("pad vacío") ; return ; }
+	SinCandado libre ;   // (la Librería se lee de la tarjeta: el audio sigue mientras)
+	gesturePending_=false ;
+	unsigned long now=System::GetInstance()->GetClock() ;
+	bool racha=(padBrowseNote_==note && padBrowseFor_==viewData_->currentInstrument_ && now-padBrowseAt_<8000 && !padBrowseList_.empty()) ;
+	if (!racha) {
+		static std::vector<std::string> lib ;
+		static bool read=false ;
+		if (!read) { read=true ; Path root(SamplePool::GetInstance()->GetSampleLib()) ; libWavsIn(root.GetPath(),lib,0) ; std::sort(lib.begin(),lib.end()) ; }
+		padBrowseKind_=padAbbrev(si->PadName(note)) ;
+		padBrowseList_.clear() ;
+		for (size_t i=0;i<lib.size();i++) if (padAbbrev(leafNoExt(lib[i]))==padBrowseKind_) padBrowseList_.push_back(lib[i]) ;
+		std::string cur=leafNoExt(si->PadSample(note)) ;
+		padBrowsePos_=-1 ;
+		for (size_t i=0;i<padBrowseList_.size();i++) if (leafNoExt(padBrowseList_[i])==cur) { padBrowsePos_=(int)i ; break ; }
+		padBrowseNote_=note ;
+		padBrowseFor_=viewData_->currentInstrument_ ;
+	}
+	padBrowseAt_=now ;
+	int n=(int)padBrowseList_.size() ;
+	if (n==0) { std::string m="no hay "+padBrowseKind_+" en la Librería" ; View::SetNotification(m.c_str()) ; return ; }
+	padBrowsePos_=(padBrowsePos_<0)?(dir>0?0:n-1):((padBrowsePos_+dir)%n+n)%n ;
+	const std::string &pick=padBrowseList_[padBrowsePos_] ;
+	char msg[96] ;
+	snprintf(msg,sizeof(msg),"%s · %s · %d de %d",padBrowseKind_.c_str(),leafNoExt(pick).c_str(),padBrowsePos_+1,n) ;
+	View::SetNotification(msg) ;
+	if (View::AuditionOn()) Player::GetInstance()->StartStreaming(Path(pick.c_str())) ;   // (se oye al pasar)
+	padBrowsePending_=pick ;
 	isDirty_=true ;
 }
 

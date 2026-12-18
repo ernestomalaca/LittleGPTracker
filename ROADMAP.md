@@ -246,3 +246,7 @@ Que una rola hecha en Chancho suene igual en Live.
   que pasa del TECHO, el RATIO lo quita (TECHO -12, 4:1: agacha 9 dB).
   Los proyectos de antes quedan en 4:1, sin makeup ni clipper. Probado en
   el simulador (las cajas); falta oírlo en la consola.
+- Kit, Select + ↑ ↓ (18 dic): con la cruz en un pad, otro one shot del
+  mismo tipo (KCK, SNA... por el nombre) de la Librería: se oye al pasar y
+  entra al pad al dejar de buscar; en las cajas, todo el kit. Los dos se
+  deshacen con Select + L. Probado en el simulador.

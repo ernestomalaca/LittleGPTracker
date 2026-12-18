@@ -484,6 +484,11 @@ private:
 	int browseTagN_ ;              // cuántos de la lista son de su etiqueta
 	bool firstScreen() ;
 	void browseSimilar(int dir) ;
+	void browsePadSimilar(int dir) ;   // trk2als: el kit, sobre un pad: otro one shot del mismo tipo
+	std::vector<std::string> padBrowseList_ ;
+	std::string padBrowsePending_, padBrowseKind_ ;
+	int padBrowsePos_, padBrowseNote_, padBrowseFor_ ;
+	unsigned long padBrowseAt_ ;
 	bool soundUndoStep(bool redo) ;
 	bool gesturePending_ ;
 	ParamSnap gestureSnap_ ;
