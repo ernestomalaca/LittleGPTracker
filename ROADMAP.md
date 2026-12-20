@@ -9,6 +9,11 @@ Meter todo de una es un despropósito.
 Una idea nueva se anota al final y espera su versión. Solo entra a la
 versión en curso si arregla algo de su lista.
 
+> **Congelado del 19 al 31 dic 2026.** Sin cambios nuevos: solo probar fuerte
+> la versión actual (DUCK con señal real del bombo, kit, mixer). Al volver:
+> lo que salga de las pruebas, el navegador con tags (mockup listo, faltan
+> sus 3 respuestas) y el punto 4.
+
 ## 1.0 · Robusto
 
 Chancho sólido en la consola (RG353V): tocar con la cruceta y ABXY,
