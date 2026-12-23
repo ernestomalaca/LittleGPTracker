@@ -14,6 +14,7 @@
 #include <vector>
 #include <sys/ioctl.h>
 #include <linux/input.h>
+#include <alsa/asoundlib.h>
 
 static volatile int pending_ = 0 ;      // pasos que faltan aplicar
 static volatile int level_ = -1 ;       // el nivel (-1 = aún no se lee)
@@ -82,13 +83,47 @@ static int readLevel() {
 	return l<1 ? 1 : (l>SysVolume::LEVELS ? SysVolume::LEVELS : l) ;
 }
 
+// trk2als: el DAC por la API de ALSA (abierto una vez), para moverlo en
+// pasitos: de golpe, 6 unidades por nivel tronaba
+static snd_mixer_t *mix_=0 ;
+static snd_mixer_elem_t *dac_=0 ;
+static bool dacOpen() {
+	if (dac_) return true ;
+	if (mix_) return false ;   // (ya se intentó)
+	char name[16] ;
+	snprintf(name,sizeof(name),"hw:%d",card()) ;
+	if (snd_mixer_open(&mix_,0)<0) { mix_=(snd_mixer_t *)1 ; return false ; }
+	if (snd_mixer_attach(mix_,name)<0 || snd_mixer_selem_register(mix_,0,0)<0 || snd_mixer_load(mix_)<0) return false ;
+	snd_mixer_selem_id_t *sid ;
+	snd_mixer_selem_id_alloca(&sid) ;
+	snd_mixer_selem_id_set_index(sid,0) ;
+	snd_mixer_selem_id_set_name(sid,"DAC") ;
+	dac_=snd_mixer_find_selem(mix_,sid) ;
+	return dac_!=0 ;
+}
+
+// del valor de ahora al nuevo, de una unidad en una unidad (~1 ms cada una)
+static bool dacRamp(int to) {
+	if (!dacOpen()) return false ;
+	long cur=0 ;
+	if (snd_mixer_selem_get_playback_volume(dac_,SND_MIXER_SCHN_FRONT_LEFT,&cur)<0) return false ;
+	while (cur!=to) {
+		cur+=(to>cur)?1:-1 ;
+		if (snd_mixer_selem_set_playback_volume_all(dac_,cur)<0) return false ;
+		usleep(1000) ;
+	}
+	return true ;
+}
+
 // pone el nivel 'l' (desde 'old'; -1 = no se sabe: escribe todo)
 static void writeLevel(int old,int l) {
 	char cmd[96] ;
 	int r=0 ;
 	if (old<0 || rawOf(l)!=rawOf(old)) {
-		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset DAC %d >/dev/null 2>&1",card(),rawOf(l)) ;
-		r=system(cmd) ;
+		if (!dacRamp(rawOf(l))) {   // (sin la API: como antes, de golpe)
+			snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset DAC %d >/dev/null 2>&1",card(),rawOf(l)) ;
+			r=system(cmd) ;
+		}
 	}
 	if (old<0 || hpOf(l)!=hpOf(old) || hpOf(l)>0) {
 		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset 'HP Output Gain' %d >/dev/null 2>&1",card(),hpOf(l)) ;
