@@ -1632,6 +1632,12 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		}
 		return ;
 	}
+	// trk2als: en FX, Select + ↑ ↓: FX 1 y FX 2 cambian de lugar (con sus curvas)
+	if (fxMode_ && pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !HasModal()) {
+		selTap_=false ;
+		swapFx() ;
+		return ;
+	}
 	// trk2als: Select + ↑ ↓ (llega como R + ↑ ↓) en la primera pantalla: el
 	// sonido parecido de antes / de después (en el dibujo o en las cajas)
 	if (pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !kitRec_ && !kitTrim_
@@ -3211,6 +3217,52 @@ void InstrumentView::fxSync() {
 
 // otro TIPO: las curvas de ese lugar (en los clips de la pista) ya no
 // significan nada; se borran de una vez y Select + L las regresa con el tipo
+// trk2als: FX 1 <-> FX 2: tipo, perillas, apagado y las curvas de sus perillas
+// en los clips de la pista; la cruz se va con el efecto que estaba
+void InstrumentView::swapFx() {
+	Mixer *mx=Mixer::GetInstance() ;
+	int c=fxChain() ;
+	if (c<0) return ;
+	if (mx->GetFxType(c,0)==InsertFx::NONE && mx->GetFxType(c,1)==InsertFx::NONE) { View::SetNotification("no hay efectos") ; return ; }
+	if (touching_) endTouch() ;
+	if (capping_) capEnd() ;
+	{
+		int t0=mx->GetFxType(c,0), t1=mx->GetFxType(c,1) ;
+		bool o0=mx->GetFxOff(c,0), o1=mx->GetFxOff(c,1) ;
+		short p0[6], p1[6] ;
+		for (int j=0;j<6;j++) { p0[j]=mx->GetFxPar(c,0,j) ; p1[j]=mx->GetFxPar(c,1,j) ; }
+		// (SetFxType pone perillas de fábrica; luego van las de verdad)
+		mx->SetFxType(c,0,t1) ; mx->SetFxType(c,1,t0) ;
+		for (int j=0;j<6;j++) { mx->SetFxPar(c,0,j,p1[j]) ; mx->SetFxPar(c,1,j,p0[j]) ; }
+		mx->SetFxOff(c,0,o1) ; mx->SetFxOff(c,1,o0) ;
+		for (int s=0;s<InsertFx::SLOTS;s++) for (int p=0;p<InsertFx::PARAMS;p++) { InsertFx::ClearAuto(c,s,p) ; InsertFx::ClearStick(c,s,p) ; }
+		InsertFx::Reset(c) ;
+	}
+	// las curvas: FX0p <-> FX1p en los clips de esta pista
+	if (c<SONG_CHANNEL_COUNT) {
+		Song *song=viewData_->song_ ;
+		bool audio=viewData_->project_->IsAudioChannel(c) ;
+		std::vector<int> done ;
+		for (int row=0;row<SONG_ROW_COUNT;row++) {
+			int id=song->data_[c+SONG_CHANNEL_COUNT*row] ;
+			if (id>=CLIP_COUNT) continue ;
+			if (audio) id+=AUDIO_LANE_BASE ;
+			bool seen=false ;
+			for (size_t k=0;k<done.size() && !seen;k++) seen=(done[k]==id) ;
+			if (seen) continue ;
+			done.push_back(id) ;
+			Clip &cl=song->LaneClip(id) ;
+			for (size_t l=0;l<cl.lanes.size();l++) {
+				int fs, fp ;
+				if (cl.lanes[l].pad<0 && InsertFx::IsParamId(cl.lanes[l].target,fs,fp)) cl.lanes[l].target=InsertFx::ParamId(1-fs,fp) ;
+			}
+		}
+	}
+	turnPage(1) ;   // (la cruz, con el efecto que movió)
+	View::SetNotification("FX 1 <-> FX 2") ;
+	isDirty_=true ;
+}
+
 void InstrumentView::fxDropLanes(int slot,int oldType,const short *oldPar) {
 	int c=fxChain() ;
 	if (c<0 || c>=SONG_CHANNEL_COUNT) return ;   // (el master no tiene clips con curvas)

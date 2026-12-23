@@ -467,6 +467,7 @@ private:
 	Variable *fxParVar_[2][6] ;
 	std::string fxFmt_[2][6] ;
 	int fxChain() ;
+	void swapFx() ;   // trk2als: FX 1 <-> FX 2
 	void buildFxFields(int slot) ;
 	void fxSync() ;
 	void setFxMode(bool on) ;
