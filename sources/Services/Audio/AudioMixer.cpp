@@ -15,6 +15,7 @@ AudioMixer::AudioMixer(const char *name):
     softclip_ = -1;
     softclipGain_ = 0 ;
 	masterVolume_ = 100 ;
+	dampCur_ = -1.0f ;
 	clipped_ = false ;
     peakMixerLevel_ = 0;
     preMasterVolumePeakLevel_ = 0 ;
@@ -154,12 +155,18 @@ bool AudioMixer::Render(fixed *buffer,int samplecount) {
          peakMixerLevel_ = (packedL << 16) | packedR;
 
          // Apply soft/hard clipping before recording
+         // trk2als: si el volumen master cambió, en rampa a lo largo del
+         // bloque (de golpe se oye como click)
+         if (dampCur_ < 0.0f) dampCur_ = damp;
+         float dstep = (damp - dampCur_) / (samplecount > 0 ? samplecount : 1);
          c = buffer;
-         for (int i = 0; i < samplecount * 2; i++) {
-             fixed sample = *c;
-             sample = fl2fp(damp * fp2fl(hardClip(softClip(sample))));
-             *c++ = sample;
+         for (int i = 0; i < samplecount; i++) {
+             float g = dampCur_ + dstep * (i + 1);
+             c[0] = fl2fp(g * fp2fl(hardClip(softClip(c[0]))));
+             c[1] = fl2fp(g * fp2fl(hardClip(softClip(c[1]))));
+             c += 2;
          }
+         dampCur_ = damp;
      }
     if (enableRendering_&&writer_) {
 		if (!gotData) {

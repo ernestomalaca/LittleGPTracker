@@ -46,6 +46,7 @@ private:
   int softclip_;
   int softclipGain_;
   int masterVolume_;
+  float dampCur_;   // trk2als: el volumen master que suena (va en rampa hacia el nuevo)
   bool clipped_;
   unsigned int peakMixerLevel_;
   unsigned int preMasterVolumePeakLevel_;
