@@ -41,8 +41,15 @@ namespace InstrumentPresets {
 	int CountLib(const std::string &folder, int what = LIB_WAV) ;   // archivos adentro (con subcarpetas)
 	void ForgetLibCounts() ;                      // al abrir el navegador: se vuelven a contar
 	bool Exists(const std::string &name) ;
-	// guarda el instrumento (sobrescribe si ya existe). false si falló
-	bool Save(SampleInstrument *instr, const std::string &name) ;
+	// guarda el instrumento (sobrescribe si ya existe). false si falló.
+	// trk2als: todo lo que se guarda es custom (los de fábrica no lo llevan);
+	// fxTrack >= 0: con los FX (fx) y los envíos (sends) de esa pista
+	bool Save(SampleInstrument *instr, const std::string &name, int fxTrack = -1, bool fx = false, bool sends = false) ;
+	// trk2als: los FX y envíos del preset, a la pista (si los trae). true si trajo algo
+	bool ApplyTrack(const std::string &name, int track) ;
+	bool IsCustom(const std::string &name) ;   // ¿lo guardó el usuario?
+	// el nombre para guardar sin pisar: "El espanto" -> "El espanto-1", "-2"...
+	std::string CustomName(const std::string &folder, const std::string &base) ;
 	// carga el preset en el instrumento; si el sample no está en el
 	// proyecto, lo copia. false si falló
 	bool Load(SampleInstrument *instr, const std::string &name) ;
@@ -63,8 +70,9 @@ namespace InstrumentPresets {
 		// desafinación del dx y el transporte (para su pre-escucha)
 		int synthEng, synthHarm, synthTimb, synthMorph, synthPatch, synthDet, transpose ;
 		int tag ;   // trk2als: su etiqueta (-1: el preset no la trae)
+		bool custom, hasFx, hasSends ;   // trk2als: lo guardó el usuario; trae FX / envíos
 		Info() : kind(PK_SAMPLE), zones(0), synthEng(0), synthHarm(50), synthTimb(50), synthMorph(50),
-		         synthPatch(0), synthDet(0), transpose(0), tag(-1) {}
+		         synthPatch(0), synthDet(0), transpose(0), tag(-1), custom(false), hasFx(false), hasSends(false) {}
 	} ;
 	bool Describe(const std::string &name, Info &out) ;
 	// trk2als: las etiquetas de los sonidos (bass, lead, pluck, keys, pad,
@@ -86,8 +94,14 @@ namespace InstrumentPresets {
 	struct Snapshot {
 		std::string sample ;   // por nombre: el índice cambia si se limpia el pool
 		std::vector<std::pair<std::string, std::string> > params ;
+		// trk2als: los FX y envíos de su pista (un preset puede traerlos)
+		int fxTrack ;
+		unsigned char ft[2], fo[2] ;
+		short fp[2][6] ;
+		int send[2] ;
+		Snapshot() : fxTrack(-1) {}
 	} ;
-	void Capture(SampleInstrument *instr, Snapshot &out) ;
+	void Capture(SampleInstrument *instr, Snapshot &out, int track = -1) ;
 	void Restore(SampleInstrument *instr, const Snapshot &s) ;
 	// trk2als: leer los samples de un preset en otro hilo, sin tocar nada del
 	// proyecto (la interfaz y el audio siguen). Cuando Done(), Adopt() los

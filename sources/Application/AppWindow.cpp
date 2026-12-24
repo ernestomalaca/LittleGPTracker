@@ -1086,6 +1086,7 @@ static void fillNewProject(Project *project) {
         I_Instrument *in = owner >= 0 ? project->GetInstrumentBank()->GetInstrument(owner) : 0;
         if (!in || in->GetType() != IT_SAMPLE) continue;
         if (!InstrumentPresets::Prepare(name) || !InstrumentPresets::Load((SampleInstrument *)in, name)) continue;
+        InstrumentPresets::ApplyTrack(name, ch);
         project->SetTrackName(ch, SoundLauncher::DisplayName(name).c_str());
         if (launcher) launcher->SetPreset(owner, name);
         Trace::Log("NUEVO", "pista %d: %s", ch + 1, name.c_str());

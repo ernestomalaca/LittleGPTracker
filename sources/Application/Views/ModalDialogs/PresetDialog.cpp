@@ -40,6 +40,21 @@ static int autoCloseOn = -1 ;
 // trk2als: Favoritos: los sonidos marcados con X (bin:favoritos.txt, uno por
 // renglón con su carpeta). Una categoría más, la última de la izquierda
 static const char *FAV = "*fav" ;   // (con * no puede ser una carpeta de verdad)
+static const char *CUS = "*cus" ;   // trk2als: los que guardó el usuario (custom), de todas las carpetas
+
+// trk2als: los presets custom de una carpeta (con sus subcarpetas); kind >= 0: solo de ese tipo
+static void customIn(const std::string &path, int kind, std::vector<std::string> &out) {
+	if (out.size() >= 400 || InstrumentPresets::IsLib(path)) return ;
+	std::vector<std::string> folders, files ;
+	InstrumentPresets::ListFolder(path, folders, files) ;
+	for (size_t i = 0; i < files.size() && out.size() < 400; i++) {
+		std::string p = path.empty() ? files[i] : path + "/" + files[i] ;
+		if (!InstrumentPresets::IsCustom(p)) continue ;
+		if (kind >= 0 && InstrumentPresets::KindOf(p) != kind) continue ;
+		out.push_back(p) ;
+	}
+	for (size_t i = 0; i < folders.size(); i++) customIn(path.empty() ? folders[i] : path + "/" + folders[i], kind, out) ;
+}
 static const char *TAGV = "*tag" ;   // trk2als: todos los de una etiqueta
 static const char *EMBV = "*emb" ;   // trk2als: lo que sale en el embudo (cada uno trae su carpeta)
 static std::vector<std::string> &favs() {
@@ -273,7 +288,7 @@ static bool splitSf2(const std::string &full, std::string &file, int &idx) {
 }
 
 std::string PresetDialog::full(const std::string &n) {
-	if (folder_ == FAV || folder_ == TAGV || folder_ == EMBV) return n ;   // en Favoritos (y en una etiqueta) cada uno trae su carpeta
+	if (folder_ == FAV || folder_ == CUS || folder_ == TAGV || folder_ == EMBV) return n ;   // en Favoritos (y en una etiqueta) cada uno trae su carpeta
 	return folder_.empty() ? n : folder_ + "/" + n ;
 }
 
@@ -384,6 +399,22 @@ void PresetDialog::load() {
 			if (!InstrumentPresets::Describe(names[i], info)) continue ;
 			e.kind = K_PRESET ;
 			e.name = names[i] ;
+			e.ptype = info.kind ;
+			e.zones = info.zones ;
+			entries_.push_back(e) ;
+		}
+		selected_ = 0 ;
+		top_ = 0 ;
+		return ;
+	}
+	if (folder_ == CUS) {   // trk2als: los custom (los que guardó el usuario)
+		std::vector<std::string> c ;
+		if (!pick_) customIn("", kind_, c) ;
+		for (size_t i = 0; i < c.size(); i++) {
+			InstrumentPresets::Info info ;
+			if (!InstrumentPresets::Describe(c[i], info)) continue ;
+			e.kind = K_PRESET ;
+			e.name = c[i] ;
 			e.ptype = info.kind ;
 			e.zones = info.zones ;
 			entries_.push_back(e) ;
@@ -1025,7 +1056,7 @@ void PresetDialog::drawShapes() {
 	const char *t = pick_ == PICK_SF2 ? "SOUNDFONTS" : pick_ == PICK_LOOP ? "LOOPS" : pick_ ? "SAMPLES" :
 	                forSave_ ? "GUARDAR EN" : (kind_ == InstrumentPresets::PK_KIT ? "KITS" : "SONIDOS") ;
 	DrawText(32, 24, t, acc, 1) ;
-	std::string where = folder_.empty() ? std::string("sueltos") : folder_ == FAV ? std::string("Favoritos") :
+	std::string where = folder_.empty() ? std::string("sueltos") : folder_ == FAV ? std::string("Favoritos") : folder_ == CUS ? std::string("custom") :
 	                    folder_ == TAGV ? std::string("de todas las carpetas") : folder_ ;
 	if (pick_ && InstrumentPresets::IsLib(where)) where = where.substr(where.find('/') + 1) ;   // "Librería/Drums"
 	for (size_t i = 0; (i = where.find('/', i)) != std::string::npos; i += 3) where.replace(i, 1, " / ") ;
@@ -1115,7 +1146,7 @@ void PresetDialog::drawShapes() {
 			else if (e.ptype == InstrumentPresets::PK_MULTI) snprintf(b, sizeof(b), "%d zonas", e.zones) ;
 			else b[0] = 0 ;   // un sample: ya lo dice su apartado
 			sub = b ;
-			if (folder_ == FAV || byTag) {   // su nombre, y abajo de dónde es
+			if (folder_ == FAV || folder_ == CUS || byTag) {   // su nombre, y abajo de dónde es
 				name = leafOf(e.name) ;
 				if (name.size() > 4 && (name.compare(name.size() - 4, 4, ".wav") == 0 || name.compare(name.size() - 4, 4, ".WAV") == 0))
 					name = name.substr(0, name.size() - 4) ;
@@ -1182,6 +1213,8 @@ void PresetDialog::drawShapes() {
 		}
 		int nx = sx + ss + 14 ;
 		int room = (LX + LW - 50 - nx) / 16 ;
+		bool cus = e.kind == K_PRESET && InstrumentPresets::IsCustom(full(e.name)) ;   // trk2als: lo guardó el usuario
+		if (cus) room -= 5 ;
 		if (TextLen(name) > room) {
 			// trk2als: el elegido, al quedarse quieto, pasa completo en marquesina
 			std::string ln = ToLatin1(name) ;
@@ -1193,6 +1226,7 @@ void PresetDialog::drawShapes() {
 			} else name = FromLatin1(ln.substr(0, room - 2)) + ".." ;
 		}
 		DrawText(nx, sub.empty() ? y + (RH - 6 - 16) / 2 : y + 7, name.c_str(), fg, 1) ;   // sin subtítulo, al centro
+		if (cus) customBadge(nx + 16 * TextLen(name) + 10, sub.empty() ? y + (RH - 6 - 20) / 2 : y + 5) ;
 		// trk2als: un loop ya preparado en la tarjeta para este tempo (como
 		// el .asd de Live): entra sin esperar. Un puntito verde
 		// (un aro del mismo verde: preparado, pero para otro tempo)
@@ -1568,9 +1602,10 @@ void PresetDialog::embOptions(const EmbOpt *in) {
 		}
 		o.label = "* Favoritos" ; o.path = FAV ;
 		embOpts_.push_back(o) ;
+		if (!pick_) { o.label = "custom" ; o.path = CUS ; embOpts_.push_back(o) ; }   // trk2als: los tuyos
 		return ;
 	}
-	if (in->path == FAV) return ;   // (ya no hay más adentro)
+	if (in->path == FAV || in->path == CUS) return ;   // (ya no hay más adentro)
 	std::vector<std::string> folders, files ;
 	// trk2als: con una etiqueta elegida: las carpetas que tienen sonidos con ella
 	if (in->tag >= 0) {
@@ -1659,6 +1694,7 @@ void PresetDialog::embOptions(const EmbOpt *in) {
 // los sonidos de path (con lo de sus subcarpetas); tag >= 0: solo esos
 void PresetDialog::embCollect(const std::string &path, int tag, std::vector<std::string> &out) {
 	const size_t CAP = 400 ;
+	if (path == CUS) { customIn("", kind_, out) ; return ; }
 	if (path == FAV) {
 		std::vector<std::string> &f = favs() ;
 		for (size_t i = 0; i < f.size() && out.size() < CAP; i++) {
@@ -1826,6 +1862,13 @@ void PresetDialog::embEnd() {
 	if (col_ == 1) schedulePreview() ;
 }
 
+// trk2als: la marca de los que guardó el usuario
+void PresetDialog::customBadge(int x, int y) {
+	GUIColor bg = ColorOf(CD_BACKGROUND), yel = ColorOf(CD_HILITE1) ;
+	FillRect(x, y, 64, 20, yel, 10) ;
+	DrawText(x + 8, y + 4, "CUSTOM", bg, 0) ;
+}
+
 void PresetDialog::drawEmb() {
 	const int PX = 8, PY = 8, PW = 624, PH = 464 ;
 	DrawPanel(PX, PY, PW, PH) ;
@@ -1890,8 +1933,11 @@ void PresetDialog::drawEmb() {
 		FillRect(LX + 8, ry + 5, 30, 30, c1, 6) ;
 		FillRect(LX + 18, ry + 15, 20, 20, c2, 7) ;
 		std::string nm = embLeaf(e.name) ;
-		if (TextLen(nm) > 30) nm = nm.substr(0, 29) + ".." ;
+		bool cus = InstrumentPresets::IsCustom(e.name) ;
+		int mx = cus ? 25 : 30 ;
+		if (TextLen(nm) > mx) nm = nm.substr(0, mx - 1) + ".." ;
 		DrawText(LX + 50, ry + 4, nm.c_str(), embList_ ? fg : dim, 1) ;
+		if (cus) customBadge(LX + 50 + 16 * TextLen(nm) + 10, ry + 2) ;
 		std::string sub = e.name.substr(0, e.name.rfind('/') == std::string::npos ? 0 : e.name.rfind('/')) ;
 		size_t s1 = sub.find('/') ;
 		if (s1 != std::string::npos) sub = sub.substr(s1 + 1) ;

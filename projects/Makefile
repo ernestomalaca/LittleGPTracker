@@ -290,7 +290,7 @@ COMMONFILES := \
 	View.o ModalView.o FieldView.o UIField.o UIIntField.o \
 	UIIntVarOffField.o UIIntVarField.o ViewEvent.o I_Action.o\
 	UITempoField.o UIActionField.o \
-	MessageBox.o TrackTypeDialog.o PresetDialog.o CommandSelectorModal.o \
+	MessageBox.o TrackTypeDialog.o PresetDialog.o PresetSaveDialog.o CommandSelectorModal.o \
 	GrooveView.o UINoteVarField.o UIBigHexVarField.o \
 	SRPUpdaters.o UIStaticField.o \
 	Song.o Clip.o Project.o Scale.o \

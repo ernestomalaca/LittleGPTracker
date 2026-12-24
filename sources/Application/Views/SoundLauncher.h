@@ -64,6 +64,8 @@ public:
 	void TrackRemoved(int track) ;
 	// lo que se cargó por otro camino (para la palomita)
 	void SetPreset(int instrument, const std::string &name) ;
+	// trk2als: el preset que tiene ese instrumento (con carpeta; "" si no se sabe)
+	std::string PresetOf(int instrument) { return currentOf(instrument) ; }
 
 private:
 	int trackOf(int instrument) ;

@@ -1416,7 +1416,7 @@ void SongView::snapInstr(SesSnap &s, int track) {
     int owner = project->GetTrackInstrument(track);
     if (owner < 0 || owner >= MAX_SAMPLEINSTRUMENT_COUNT) return;
     SampleInstrument *si = (SampleInstrument *)project->GetInstrumentBank()->GetInstrument(owner);
-    InstrumentPresets::Capture(si, s.instr);
+    InstrumentPresets::Capture(si, s.instr, track);   // (con los FX y envíos de la pista)
     s.trackName = project->GetTrackName(track);
     s.instrTrack = track;
 }
@@ -2705,6 +2705,7 @@ void SongView::LoadTrackPreset(const std::string &name) {
     AudioWatchTake(gOut, gMix, gLock);
     beginSoundChange(ch);   // ahora sí: la pista se calla lo que tarda en aplicarse
     bool ok = ready && InstrumentPresets::Load(si, name);
+    if (ok) InstrumentPresets::ApplyTrack(name, ch);   // trk2als: sus FX y envíos (si los trae)
     endSoundChange(ch);
     extern int g_prepareHeld, g_prepareDepth;
     extern unsigned long g_prepareOwner, g_prepareSelf;

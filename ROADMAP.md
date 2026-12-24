@@ -126,6 +126,12 @@ de 2027.
      "El espanto-1", "-2"... marcado como custom (los de fábrica del Chancho
      core no se tocan). Pensado para el Chancho core (sonidos hechos desde
      cero, con FX y envíos). Mockup antes de programar.
+     HECHO (23 dic, probado en el simulador): la ventana nueva (A guarda,
+     X escribe el nombre, "+ Nueva carpeta"); en el kit, sobre un pad,
+     Select + A sigue siendo pegar el pad. Un preset con FX los pone en la
+     pista al cargarlo (los de antes no tocan los FX) y Select + L lo
+     deshace todo. En el embudo, la ficha "custom" junta los tuyos; en las
+     listas llevan la marca CUSTOM. Los guardados antes de esto no la traen.
    - Presets de FX (23 dic, después, con el Chancho core): cada efecto con
      los suyos (de fábrica los hace Ernesto; custom sin pisar); Select + ▲ ▼
      en FX los recorre (por eso el intercambio pasó a B + ◀ ▶). Falta

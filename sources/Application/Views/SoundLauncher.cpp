@@ -249,6 +249,7 @@ void SoundLauncher::apply() {
 	if (host) host->LaunchBefore(instr, tr, first) ;
 	else if (tr >= 0) Player::GetInstance()->HoldTrack(tr, true) ;
 	bool ok = InstrumentPresets::Load(si, name) ;
+	if (ok) InstrumentPresets::ApplyTrack(name, tr) ;   // trk2als: sus FX y envíos (si los trae)
 	if (ok) {
 		if (tr >= 0) project->SetTrackName(tr, DisplayName(name).c_str()) ;
 		SetPreset(instr, name) ;

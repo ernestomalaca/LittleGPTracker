@@ -517,6 +517,18 @@ static void PresetReplaceCallback(View &v, ModalView &dialog) {
 	((InstrumentView &)v).OnPresetReplace(dialog.GetReturnCode()==MBL_YES) ;
 }
 
+static void PresetSaveDlgCallback(View &v, ModalView &dialog) {
+	((InstrumentView &)v).OnSaveDialog(dialog.GetReturnCode()) ;
+}
+
+static void PresetSaveNameCallback(View &v, ModalView &dialog) {
+	((InstrumentView &)v).OnSaveName(dialog.GetReturnCode()>0,((NewProjectDialog &)dialog).GetName()) ;
+}
+
+static void PresetSaveFolderCallback(View &v, ModalView &dialog) {
+	((InstrumentView &)v).OnSaveNewFolder(dialog.GetReturnCode()>0,((NewProjectDialog &)dialog).GetName()) ;
+}
+
 static void PresetSaveCallback(View &v, ModalView &dialog) {
 	if (dialog.GetReturnCode()>0) {
 		((InstrumentView &)v).OnPresetSave(((NewProjectDialog &)dialog).GetName()) ;
@@ -869,7 +881,6 @@ void InstrumentView::fillSampleParameters() {
 					ADD(new UIIntVarField(KAT(1),*v,"AFINA: %+dst",-48,48,1,12)) ;
 					v=instrument->FindVariable(SIP_S_PAN) ;
 					ADD(new UIIntVarField(KAT(2),*v,"PAN: %+d",-50,50,1,10)) ;
-					ADD(new UIIntVarField(KAT(3),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
 				}
 				#undef KAT
 				return ;
@@ -1043,7 +1054,7 @@ void InstrumentView::fillSampleParameters() {
 					ADD(new UIVoicesField(GAT(3),*v,*instrument->FindVariable(SIP_S_GLIDE))) ;
 				}
 				// (sin MODO: un sinte se queda sinte; para un Sampler, otro preset)
-				ADD(new UIIntVarField(GAT(4),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
+				// (guardar el preset: Select + A en cualquier pantalla)
 			} else if (!strcmp(pn,"SAMPLER")) {
 				int r2=4 ;
 				if (!sfMode_) {
@@ -1123,7 +1134,6 @@ void InstrumentView::fillSampleParameters() {
 					ADD(new UIIntVarField(GAT(4),*v,"GLIDE: %dms",0,2000,10,100)) ;
 					v=instrument->FindVariable(SIP_S_POLY) ;
 					ADD(new UIIntVarField(GAT(5),*v,"VOCES: %d",1,4,1,1)) ;
-					ADD(new UIIntVarField(GAT(7),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
 				}
 			} else if (!strcmp(pn,"MÁS")) {
 				// arriba: WARP · SNAP · VOCES (con 1, ahí mismo el glide) · guardar.
@@ -1139,7 +1149,6 @@ void InstrumentView::fillSampleParameters() {
 					v=instrument->FindVariable(SIP_S_POLY) ;
 					ADD(new UIVoicesField(GAT(2),*v,*instrument->FindVariable(SIP_S_GLIDE))) ;
 				}
-				ADD(new UIIntVarField(GAT(3),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
 				if (warped) {
 					if (instrument->GetSimpler(SIP_S_BPM)<=0)
 						instrument->FindVariable(SIP_S_BPM)->SetInt(instrument->GuessSimplerBpm()) ;
@@ -1387,7 +1396,6 @@ void InstrumentView::fillSampleParameters() {
 		} else {
 			v=instrument->FindVariable(SIP_LOOPBPM) ;
 			ADD(new UIIntVarField(GAT(0),*v,"BPM: %d",0,300,1,10)) ;
-			ADD(new UIIntVarField(GAT(3),presetSaveVar_,"PRESET: guardar",0,0,1,1)) ;
 		}
 		#undef GAT
 		return ;
@@ -1651,8 +1659,10 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		else browseSimilar((mask&EPBM_DOWN)?1:-1) ;   // (abajo: todo el kit)
 		return ;
 	}
-	// trk2als: Select + A en la primera pantalla: guardar el preset (donde se cambian)
-	if (pressed && mask==(EPBM_SELECT|EPBM_A) && !kitRec_ && !kitTrim_ && firstScreen()) {
+	// trk2als: Select + A en cualquier pantalla del instrumento: guardar el
+	// preset (en el kit, sobre un pad es pegar el pad; los FX del master no)
+	if (pressed && mask==(EPBM_SELECT|EPBM_A) && !kitRec_ && !kitTrim_ && !HasModal()
+	    && !(kitMode_ && padGridFocus()) && !(fxMode_ && viewData_->fxChainOverride_>=0)) {
 		selTap_=false ;
 		openPresetSave() ;
 		return ;
@@ -5008,7 +5018,7 @@ void InstrumentView::browseSimilar(int dir) {
 	if (!racha && !same) {   // lo de antes de buscar: un paso de deshacer
 		SoundSnap s ;
 		s.instr=current_ ;
-		InstrumentPresets::Capture(si,s.s) ;
+		InstrumentPresets::Capture(si,s.s,ownerTrack(viewData_)) ;   // (con los FX y envíos de la pista)
 		s.name=l->LaunchCurrent() ;
 		s.seq=++undoSeq_ ;
 		soundUndo_.push_back(s) ;
@@ -5117,7 +5127,7 @@ bool InstrumentView::soundUndoStep(bool redo) {
 	from.pop_back() ;
 	SoundSnap now ;
 	now.instr=current_ ;
-	InstrumentPresets::Capture(si,now.s) ;
+	InstrumentPresets::Capture(si,now.s,ownerTrack(viewData_)) ;
 	if (l) { l->Open(viewData_->currentInstrument_,this) ; now.name=l->LaunchCurrent() ; }
 	now.seq=s.seq ;
 	to.push_back(now) ;
@@ -5163,8 +5173,123 @@ void InstrumentView::openPresetSave() {
 	// trk2als: la categoría la pone lo que se guarda: kit, multicapa o sample
 	int kind=si->IsKit()?InstrumentPresets::PK_KIT:(si->IsZoned()?InstrumentPresets::PK_MULTI:
 	         (isSynth()?InstrumentPresets::PK_SYNTH:InstrumentPresets::PK_SAMPLE)) ;
-	PresetDialog *pd=new PresetDialog(*this,true,kind) ;
-	DoModal(pd,PresetFolderCallback) ;
+	// trk2als: la ventana nueva: etiqueta, carpeta, el nombre (nunca pisa) y
+	// los FX y envíos de la pista
+	PresetSaveState &st=saveSt_ ;
+	st=PresetSaveState() ;
+	st.kind=kind ;
+	st.tagsOn=kind!=InstrumentPresets::PK_KIT ;
+	st.tag=si->FindVariable(SIP_S_TAG)->GetInt() ;
+	if (st.tag<0 || st.tag>=InstrumentPresets::TAG_COUNT) st.tag=InstrumentPresets::TAG_OTHER ;
+	// las carpetas de su categoría (con sus subcarpetas)
+	std::string root=InstrumentPresets::KindFolder(kind) ;
+	st.folders.push_back(root) ;
+	for (size_t i=0;i<st.folders.size() && st.folders.size()<80;i++) {
+		std::vector<std::string> fo,pr ;
+		InstrumentPresets::ListFolder(st.folders[i],fo,pr) ;
+		for (size_t k=0;k<fo.size() && st.folders.size()<80;k++) {
+			std::string p=st.folders[i]+"/"+fo[k] ;
+			if (!InstrumentPresets::IsLib(p)) st.folders.push_back(p) ;
+		}
+	}
+	std::sort(st.folders.begin()+1,st.folders.end()) ;
+	// de dónde sale el nombre: el preset que tiene (o su sample)
+	SoundLauncher *l=SoundLauncher::Current() ;
+	std::string cur=l?l->PresetOf(viewData_->currentInstrument_):std::string() ;
+	std::string leaf=cur.substr(cur.rfind('/')==std::string::npos?0:cur.rfind('/')+1) ;
+	if (leaf.size()>4 && (leaf.compare(leaf.size()-4,4,".wav")==0 || leaf.compare(leaf.size()-4,4,".WAV")==0))
+		leaf=leaf.substr(0,leaf.size()-4) ;
+	st.base=leaf.empty()?InstrumentPresets::SuggestedName(si):leaf ;
+	// la carpeta: junto al que tiene; si no, la última usada
+	std::string want=cur.rfind('/')==std::string::npos?std::string():cur.substr(0,cur.rfind('/')) ;
+	std::string last=InstrumentPresets::LastFolder() ;
+	for (size_t i=0;i<st.folders.size();i++) if (st.folders[i]==last) st.folder=(int)i ;
+	for (size_t i=0;i<st.folders.size();i++) if (st.folders[i]==want) st.folder=(int)i ;
+	st.Rename() ;
+	// los FX y envíos de su pista
+	int tr=ownerTrack(viewData_) ;
+	if (tr>=0) {
+		Mixer *mx=Mixer::GetInstance() ;
+		for (int k=0;k<2;k++) {
+			int t=mx->GetFxType(tr,k) ;
+			if (!t) continue ;
+			if (!st.fxText.empty()) st.fxText+="  " ;
+			st.fxText+=InsertFx::TypeName(t) ;
+		}
+		st.fxAvail=!st.fxText.empty() ;
+		char b[48] ;
+		int e=mx->GetSend(0,tr),r=mx->GetSend(1,tr) ;
+		snprintf(b,sizeof(b),"ECO %d  REV %d",e,r) ;
+		st.sendText=b ;
+		st.sendsAvail=true ;
+		st.sends=e>0 || r>0 ;
+	}
+	st.row=st.tagsOn?2:1 ;   // (en el nombre)
+	reopenSave() ;
+}
+
+void InstrumentView::reopenSave() {
+	DoModal(new PresetSaveDialog(*this,&saveSt_),PresetSaveDlgCallback) ;
+}
+
+void InstrumentView::OnSaveDialog(int code) {
+	if (!current_ || current_->GetType()!=IT_SAMPLE) return ;
+	PresetSaveState &st=saveSt_ ;
+	if (code==2) {   // escribir el nombre
+		NewProjectDialog *nd=new NewProjectDialog(*this,"root:presets") ;
+		nd->SetPrefix("") ;
+		nd->SetTitle("Nombre del preset") ;
+		nd->SetInitialName(st.name) ;
+		nd->SetAllowExisting(true) ;   // (si ya existe, se guarda con -1, -2...)
+		DoModal(nd,PresetSaveNameCallback) ;
+		return ;
+	}
+	if (code==3) {   // nueva carpeta (dentro de la categoría)
+		NewProjectDialog *nd=new NewProjectDialog(*this,("root:presets/"+std::string(InstrumentPresets::KindFolder(st.kind))).c_str()) ;
+		nd->SetPrefix("") ;
+		nd->SetTitle("Nueva carpeta") ;
+		nd->SetInitialName("") ;
+		DoModal(nd,PresetSaveFolderCallback) ;
+		return ;
+	}
+	if (code!=1) return ;
+	SampleInstrument *si=(SampleInstrument *)current_ ;
+	std::string folder=st.Folder() ;
+	std::string shortName=st.name ;
+	if (InstrumentPresets::Exists(folder+"/"+shortName)) shortName=InstrumentPresets::CustomName(folder,shortName) ;   // (nunca pisa)
+	std::string name=folder+"/"+shortName ;
+	if (st.tagsOn) si->FindVariable(SIP_S_TAG)->SetInt(st.tag) ;
+	int tr=ownerTrack(viewData_) ;
+	if (InstrumentPresets::Save(si,name,tr,st.fxAvail && st.fx,st.sendsAvail && st.sends)) {
+		InstrumentPresets::LastFolder()=folder ;
+		SoundLauncher *l=SoundLauncher::Current() ;
+		if (l) l->SetPreset(viewData_->currentInstrument_,name) ;
+		View::SetNotification(("guardado: "+shortName).c_str()) ;
+	} else View::SetNotification("No se pudo guardar el preset") ;
+	isDirty_=true ;
+}
+
+void InstrumentView::OnSaveName(bool ok,const std::string &name) {
+	if (ok && !name.empty()) { saveSt_.name=name ; saveSt_.nameEdited=true ; }
+	reopenSave() ;
+}
+
+void InstrumentView::OnSaveNewFolder(bool ok,const std::string &name) {
+	PresetSaveState &st=saveSt_ ;
+	if (ok && !name.empty()) {
+		std::string p=std::string(InstrumentPresets::KindFolder(st.kind))+"/"+name ;
+		Path dir(("root:presets/"+p).c_str()) ;
+		FileSystem *fs=FileSystem::GetInstance() ;
+		Path root(("root:presets/"+std::string(InstrumentPresets::KindFolder(st.kind))).c_str()) ;
+		if (!root.Exists()) fs->MakeDir(root.GetPath().c_str()) ;
+		if (!dir.Exists()) fs->MakeDir(dir.GetPath().c_str()) ;
+		int at=-1 ;
+		for (size_t i=0;i<st.folders.size();i++) if (st.folders[i]==p) at=(int)i ;
+		if (at<0) { st.folders.push_back(p) ; at=(int)st.folders.size()-1 ; }
+		st.folder=at ;
+		st.Rename() ;
+	} else st.folder=0 ;
+	reopenSave() ;
 }
 
 void InstrumentView::OnPresetFolder(const std::string &folder) {
@@ -5187,6 +5312,7 @@ void InstrumentView::OnPresetLoad(const std::string &name) {
 	InstrumentPresets::Prepare(name) ;   // sus samples, antes (es lo lento)
 	if (tr>=0) Player::GetInstance()->HoldTrack(tr,true) ;
 	bool loaded=InstrumentPresets::Load((SampleInstrument *)current_,name) ;
+	if (loaded) InstrumentPresets::ApplyTrack(name,tr) ;   // trk2als: sus FX y envíos (si los trae)
 	if (tr>=0) Player::GetInstance()->HoldTrack(tr,false) ;
 	if (loaded) {
 		std::string msg="Preset "+name+" cargado" ;

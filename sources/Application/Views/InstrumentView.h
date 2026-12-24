@@ -2,6 +2,7 @@
 #define _INSTRUMENT_VIEW_H_
 
 class UIIntVarField ;
+#include "ModalDialogs/PresetSaveDialog.h"
 #include <map>
 #include <vector>
 #include <string>
@@ -342,6 +343,12 @@ public:
 	void OnPresetReplace(bool yes) ;   // trk2als: ya existía: reemplazar u otro nombre
 	std::string pendingSave_ ;
 	void OnPresetFolder(const std::string &folder) ;
+	// trk2als: la ventana de guardar (Select + A): lo elegido y lo que regresa
+	PresetSaveState saveSt_ ;
+	void reopenSave() ;
+	void OnSaveDialog(int code) ;
+	void OnSaveName(bool ok, const std::string &name) ;
+	void OnSaveNewFolder(bool ok, const std::string &name) ;
 	void OnPadImport(bool ok) ;
 	void OnKitLoad(const std::string &name) ;
 	// trk2als: grabar un one shot en el pad elegido (la estrella en el kit):

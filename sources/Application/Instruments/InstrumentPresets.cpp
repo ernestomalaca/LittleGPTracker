@@ -1,4 +1,6 @@
 #include "Application/Mixer/MixerService.h"
+#include "Application/Mixer/InsertFx.h"
+#include "Application/Model/Mixer.h"
 #include "InstrumentPresets.h"
 #include "SampleInstrument.h"
 #include "SamplePool.h"
@@ -101,7 +103,7 @@ static bool byName(const std::string &a,const std::string &b) {
  ************************************************************/
 
 static int tagCacheGen = 0 ;   // cambia al guardar o borrar: se vuelve a leer
-struct TagInfo { int tag, kind, gen ; } ;
+struct TagInfo { int tag, kind, gen ; bool custom ; } ;
 static std::map<std::string, TagInfo> &tagCache() {
 	static std::map<std::string, TagInfo> c ;
 	return c ;
@@ -127,18 +129,30 @@ static int tagFromFolder(const std::string &name) {
 	return InstrumentPresets::TAG_OTHER ;
 }
 
-static bool tagLookup(const std::string &name, int &tag, int &kind) {
+static bool tagLookup(const std::string &name, int &tag, int &kind, bool *custom = 0) {
 	std::map<std::string, TagInfo> &c = tagCache() ;
 	std::map<std::string, TagInfo>::iterator it = c.find(name) ;
-	if (it != c.end() && it->second.gen == tagCacheGen) { tag = it->second.tag ; kind = it->second.kind ; return true ; }
+	if (it != c.end() && it->second.gen == tagCacheGen) {
+		tag = it->second.tag ; kind = it->second.kind ;
+		if (custom) *custom = it->second.custom ;
+		return true ;
+	}
 	InstrumentPresets::Info info ;
 	if (!InstrumentPresets::Describe(name, info)) return false ;
 	kind = info.kind ;
 	tag = kind == InstrumentPresets::PK_KIT ? -1 : (info.tag >= 0 ? info.tag : tagFromFolder(name)) ;
 	TagInfo ti ;
-	ti.tag = tag ; ti.kind = kind ; ti.gen = tagCacheGen ;
+	ti.tag = tag ; ti.kind = kind ; ti.gen = tagCacheGen ; ti.custom = info.custom ;
 	c[name] = ti ;
+	if (custom) *custom = info.custom ;
 	return true ;
+}
+
+bool InstrumentPresets::IsCustom(const std::string &name) {
+	int tag, kind ;
+	bool cus = false ;
+	if (IsLib(name)) return false ;
+	return tagLookup(name, tag, kind, &cus) && cus ;
 }
 
 int InstrumentPresets::TagOf(const std::string &name) {
@@ -282,6 +296,20 @@ std::string InstrumentPresets::FreeName(const std::string &folder, const std::st
 	return base ;
 }
 
+std::string InstrumentPresets::CustomName(const std::string &folder, const std::string &name) {
+	std::string base = name ;
+	size_t dash = base.find_last_of('-') ;
+	if (dash != std::string::npos && dash > 0 && dash + 1 < base.size() && base.find_first_not_of("0123456789", dash + 1) == std::string::npos)
+		base = base.substr(0, dash) ;   // ("El espanto-2" -> "El espanto")
+	std::string pre = folder.empty() ? "" : folder + "/" ;
+	for (int i = 1; i < 1000; i++) {
+		char n[16] ;
+		snprintf(n, sizeof(n), "-%d", i) ;
+		if (!Exists(pre + base + n)) return base + n ;
+	}
+	return base ;
+}
+
 std::string InstrumentPresets::SuggestedName(SampleInstrument *instr) {
 	int index = instr->GetSampleIndex() ;
 	if (index < 0) return "preset" ;
@@ -303,7 +331,7 @@ std::string InstrumentPresets::SuggestedName(SampleInstrument *instr) {
 	return out ;
 }
 
-bool InstrumentPresets::Save(SampleInstrument *instr, const std::string &name) {
+bool InstrumentPresets::Save(SampleInstrument *instr, const std::string &name, int fxTrack, bool fx, bool sends) {
 	if (name.empty()) return false ;
 	FileSystem *fs = FileSystem::GetInstance() ;
 	Path root = resolved(Path(PRESET_DIR)) ;
@@ -351,6 +379,7 @@ bool InstrumentPresets::Save(SampleInstrument *instr, const std::string &name) {
 	TiXmlDocument doc(file.GetPath()) ;
 	TiXmlElement top("LGPTPRESET") ;
 	top.SetAttribute("VERSION", "1") ;
+	top.SetAttribute("CUSTOM", "1") ;   // trk2als: lo guardó el usuario (los de fábrica no)
 	TiXmlElement data("INSTRUMENT") ;
 	data.SetAttribute("TYPE", "SAMPLE") ;
 	IteratorPtr<Variable> it(instr->GetIterator()) ;
@@ -363,6 +392,34 @@ bool InstrumentPresets::Save(SampleInstrument *instr, const std::string &name) {
 		data.InsertEndChild(param) ;
 	}
 	top.InsertEndChild(data) ;
+	// trk2als: los FX y los envíos de la pista (los FX solo si hay alguno)
+	if (fxTrack >= 0 && fxTrack < Mixer::FX_CHAINS && (fx || sends)) {
+		Mixer *mx = Mixer::GetInstance() ;
+		TiXmlElement trk("TRACK") ;
+		bool any = false ;
+		if (fx && (mx->GetFxType(fxTrack, 0) || mx->GetFxType(fxTrack, 1))) {
+			for (int k = 0; k < 2; k++) {
+				TiXmlElement f("FX") ;
+				f.SetAttribute("SLOT", k) ;
+				f.SetAttribute("TYPE", mx->GetFxType(fxTrack, k)) ;
+				f.SetAttribute("OFF", mx->GetFxOff(fxTrack, k) ? 1 : 0) ;
+				char b[96] ;
+				snprintf(b, sizeof(b), "%d,%d,%d,%d,%d,%d", mx->GetFxPar(fxTrack, k, 0), mx->GetFxPar(fxTrack, k, 1),
+				         mx->GetFxPar(fxTrack, k, 2), mx->GetFxPar(fxTrack, k, 3), mx->GetFxPar(fxTrack, k, 4), mx->GetFxPar(fxTrack, k, 5)) ;
+				f.SetAttribute("P", b) ;
+				trk.InsertEndChild(f) ;
+			}
+			any = true ;
+		}
+		if (sends && fxTrack < SONG_CHANNEL_COUNT) {
+			TiXmlElement s("SENDS") ;
+			s.SetAttribute("ECO", mx->GetSend(0, fxTrack)) ;
+			s.SetAttribute("REV", mx->GetSend(1, fxTrack)) ;
+			trk.InsertEndChild(s) ;
+			any = true ;
+		}
+		if (any) top.InsertEndChild(trk) ;
+	}
 	doc.InsertEndChild(top) ;
 	tagCacheGen++ ;   // (la etiqueta de este pudo cambiar)
 	return doc.SaveFile() ;
@@ -633,6 +690,13 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 	TiXmlElement *top = doc.FirstChildElement("LGPTPRESET") ;
 	TiXmlElement *data = top ? top->FirstChildElement("INSTRUMENT") : 0 ;
 	if (!data) return false ;
+	{
+		const char *cu = top->Attribute("CUSTOM") ;
+		out.custom = cu && !strcmp(cu, "1") ;
+		TiXmlElement *trk = top->FirstChildElement("TRACK") ;
+		out.hasFx = trk && trk->FirstChildElement("FX") ;
+		out.hasSends = trk && trk->FirstChildElement("SENDS") ;
+	}
 	bool kit = false, synth = false ;
 	std::string zones ;
 	for (TiXmlElement *p = data->FirstChildElement("PARAM"); p; p = p->NextSiblingElement("PARAM")) {
@@ -673,8 +737,19 @@ bool InstrumentPresets::Describe(const std::string &name, Info &out) {
 	return true ;
 }
 
-void InstrumentPresets::Capture(SampleInstrument *instr, Snapshot &out) {
+void InstrumentPresets::Capture(SampleInstrument *instr, Snapshot &out, int track) {
 	out.params.clear() ;
+	out.fxTrack = (track >= 0 && track < SONG_CHANNEL_COUNT && track < Mixer::FX_CHAINS) ? track : -1 ;
+	if (out.fxTrack >= 0) {   // trk2als: los FX y envíos de la pista (un preset puede cambiarlos)
+		Mixer *mx = Mixer::GetInstance() ;
+		for (int k = 0; k < 2; k++) {
+			out.ft[k] = (unsigned char)mx->GetFxType(track, k) ;
+			out.fo[k] = mx->GetFxOff(track, k) ? 1 : 0 ;
+			for (int j = 0; j < 6; j++) out.fp[k][j] = (short)mx->GetFxPar(track, k, j) ;
+		}
+		out.send[0] = mx->GetSend(0, track) ;
+		out.send[1] = mx->GetSend(1, track) ;
+	}
 	int idx = instr->GetSampleIndex() ;
 	// (un índice que ya no está en el pool, o sin nombre: como sin sample)
 	SamplePool *pool = SamplePool::GetInstance() ;
@@ -707,6 +782,51 @@ void InstrumentPresets::Restore(SampleInstrument *instr, const Snapshot &s) {
 		}
 	}
 	instr->SetZones(zones) ;
+	if (s.fxTrack >= 0) {   // trk2als: los FX y envíos de la pista, como estaban
+		Mixer *mx = Mixer::GetInstance() ;
+		bool typeCh = false ;
+		for (int k = 0; k < 2; k++) {
+			if (mx->GetFxType(s.fxTrack, k) != s.ft[k]) { mx->SetFxType(s.fxTrack, k, s.ft[k]) ; typeCh = true ; }
+			for (int j = 0; j < 6; j++) mx->SetFxPar(s.fxTrack, k, j, s.fp[k][j]) ;
+			mx->SetFxOff(s.fxTrack, k, s.fo[k] != 0) ;
+		}
+		mx->SetSend(0, s.fxTrack, s.send[0]) ;
+		mx->SetSend(1, s.fxTrack, s.send[1]) ;
+		if (typeCh) InsertFx::Reset(s.fxTrack) ;
+	}
+}
+
+bool InstrumentPresets::ApplyTrack(const std::string &name, int track) {
+	if (track < 0 || track >= SONG_CHANNEL_COUNT || track >= Mixer::FX_CHAINS || IsLib(name)) return false ;
+	TiXmlDocument doc(presetPath(name).Descend(PRESET_FILE).GetPath()) ;
+	if (!doc.LoadFile()) return false ;
+	TiXmlElement *top = doc.FirstChildElement("LGPTPRESET") ;
+	TiXmlElement *trk = top ? top->FirstChildElement("TRACK") : 0 ;
+	if (!trk) return false ;   // (los de antes: los FX de la pista se quedan)
+	Mixer *mx = Mixer::GetInstance() ;
+	MixerService::GetInstance()->Lock() ;
+	bool typeCh = false ;
+	for (TiXmlElement *f = trk->FirstChildElement("FX"); f; f = f->NextSiblingElement("FX")) {
+		int k = 0, t = 0, off = 0 ;
+		f->Attribute("SLOT", &k) ; f->Attribute("TYPE", &t) ; f->Attribute("OFF", &off) ;
+		if (k < 0 || k > 1 || t < 0 || t >= InsertFx::TYPES) continue ;
+		if (mx->GetFxType(track, k) != t) { mx->SetFxType(track, k, t) ; typeCh = true ; }
+		int p[6] = {0, 0, 0, 0, 0, 0} ;
+		const char *ps = f->Attribute("P") ;
+		if (ps) sscanf(ps, "%d,%d,%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3], &p[4], &p[5]) ;
+		for (int j = 0; j < 6; j++) mx->SetFxPar(track, k, j, p[j]) ;
+		mx->SetFxOff(track, k, off != 0) ;
+	}
+	TiXmlElement *s = trk->FirstChildElement("SENDS") ;
+	if (s) {
+		int e = 0, r = 0 ;
+		s->Attribute("ECO", &e) ; s->Attribute("REV", &r) ;
+		mx->SetSend(0, track, e) ;
+		mx->SetSend(1, track, r) ;
+	}
+	if (typeCh) InsertFx::Reset(track) ;
+	MixerService::GetInstance()->Unlock() ;
+	return true ;
 }
 
 // trk2als: Prepare corre en un hilo de baja prioridad (de CPU y de disco),
