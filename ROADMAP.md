@@ -126,6 +126,10 @@ de 2027.
      "El espanto-1", "-2"... marcado como custom (los de fábrica del Chancho
      core no se tocan). Pensado para el Chancho core (sonidos hechos desde
      cero, con FX y envíos). Mockup antes de programar.
+   - Presets de FX (23 dic, después, con el Chancho core): cada efecto con
+     los suyos (de fábrica los hace Ernesto; custom sin pisar); Select + ▲ ▼
+     en FX los recorre (por eso el intercambio pasó a B + ◀ ▶). Falta
+     decidir dónde viven en el navegador.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con

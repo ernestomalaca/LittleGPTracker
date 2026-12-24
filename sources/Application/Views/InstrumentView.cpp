@@ -1632,10 +1632,12 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		}
 		return ;
 	}
-	// trk2als: en FX, Select + ↑ ↓: FX 1 y FX 2 cambian de lugar (con sus curvas)
-	if (fxMode_ && pressed && (mask==(EPBM_R|EPBM_UP) || mask==(EPBM_R|EPBM_DOWN)) && !HasModal()) {
-		selTap_=false ;
-		swapFx() ;
+	// trk2als: en FX, B + ◀ ▶: el efecto se mueve al otro lugar (FX 1 y FX 2
+	// cambian, con sus curvas), como arrastrar un device en Live. Select + ↑ ↓
+	// queda para los presets de FX (después, con el Chancho core)
+	if (fxMode_ && pressed && (mask==(EPBM_B|EPBM_LEFT) || mask==(EPBM_B|EPBM_RIGHT)) && !HasModal()) {
+		int s=page_[1]<0?0:page_[1]>1?1:page_[1] ;
+		if ((s==0 && mask==(EPBM_B|EPBM_RIGHT)) || (s==1 && mask==(EPBM_B|EPBM_LEFT))) swapFx() ;
 		return ;
 	}
 	// trk2als: Select + ↑ ↓ (llega como R + ↑ ↓) en la primera pantalla: el
