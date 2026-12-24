@@ -46,7 +46,25 @@ for s in smbd nmbd; do
   systemctl is-active --quiet "$s" 2>/dev/null && sudo -n systemctl stop "$s" 2>/dev/null && SAMBA="$SAMBA $s"
 done
 [ -n "$SAMBA" ] && echo "samba en pausa:$SAMBA" >> log.txt
-volver_samba() { for s in $SAMBA; do sudo -n systemctl start "$s" 2>/dev/null; done; SAMBA=""; }
+# trk2als: ogage (los botones de volumen de dArkOS) también movía el volumen,
+# de golpe, encima de Chancho: tronaba. Mientras Chancho corre, se apaga
+OGAGE=""
+if pgrep -x ogage >/dev/null 2>&1; then
+  if systemctl cat ogage >/dev/null 2>&1; then
+    sudo -n systemctl stop ogage 2>/dev/null && OGAGE=servicio
+  else
+    sudo -n pkill -x ogage 2>/dev/null && OGAGE=programa
+  fi
+fi
+echo "ogage: ${OGAGE:-no se apagó}" >> log.txt
+volver_samba() {
+  for s in $SAMBA; do sudo -n systemctl start "$s" 2>/dev/null; done; SAMBA=""
+  case "$OGAGE" in
+    servicio) sudo -n systemctl start ogage 2>/dev/null ;;
+    programa) sudo -n setsid /usr/local/bin/ogage >/dev/null 2>&1 < /dev/null & ;;
+  esac
+  OGAGE=""
+}
 trap volver_samba EXIT
 # trk2als: controladores MIDI por Bluetooth (el Akai LPD8 Wireless...): los que
 # ya quedaron "de confianza" (con Probar Bluetooth) se conectan solos al abrir
