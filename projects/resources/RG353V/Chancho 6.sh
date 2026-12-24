@@ -36,6 +36,8 @@ else
 fi
 # trk2als: cómo está el volumen del sistema (para revisar si sale todo)
 { date; amixer -c 0 scontents; } > volumen.txt 2>&1
+# trk2als: ¿algo más del sistema mueve el volumen con los botones? (ogage en dArkOS)
+{ echo "--- quién escucha los botones:"; ps -eo pid,comm,args 2>/dev/null | grep -i -E "ogage|hotkey|volume|oga_events|amixer" | grep -v grep; } >> volumen.txt 2>&1
 # Samba (la carpeta compartida con la compu) se pausa mientras Chancho corre:
 # copiar archivos grandes por WiFi traba el audio. El WiFi sigue prendido para
 # Link. Al salir (aunque truene) Samba se vuelve a prender

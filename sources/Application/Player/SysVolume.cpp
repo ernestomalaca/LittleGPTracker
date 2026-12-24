@@ -99,6 +99,7 @@ static bool dacOpen() {
 	snd_mixer_selem_id_set_index(sid,0) ;
 	snd_mixer_selem_id_set_name(sid,"DAC") ;
 	dac_=snd_mixer_find_selem(mix_,sid) ;
+	Trace::Log("VOLUMEN","pasitos del DAC: %s",dac_?"sí":"no (de golpe, con amixer)") ;
 	return dac_!=0 ;
 }
 
@@ -107,6 +108,7 @@ static bool dacRamp(int to) {
 	if (!dacOpen()) return false ;
 	long cur=0 ;
 	if (snd_mixer_selem_get_playback_volume(dac_,SND_MIXER_SCHN_FRONT_LEFT,&cur)<0) return false ;
+	Trace::Log("VOLUMEN","DAC %ld -> %d en pasitos",cur,to) ;
 	while (cur!=to) {
 		cur+=(to>cur)?1:-1 ;
 		if (snd_mixer_selem_set_playback_volume_all(dac_,cur)<0) return false ;
