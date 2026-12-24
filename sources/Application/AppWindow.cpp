@@ -349,8 +349,7 @@ void AppWindow::midiAction(int action, int value) {
         break;
     case MidiMap::UNDO:
     case MidiMap::REDO:   // lo de la pantalla donde estás (Session o clip)
-        if (!_currentView->Undo(action == MidiMap::REDO))
-            _currentView->SetNotification(action == MidiMap::REDO ? "aquí no hay rehacer" : "aquí no hay deshacer");
+        globalUndo(action == MidiMap::REDO);   // trk2als: el deshacer global (de donde sea)
         _currentView->SetDirty(true);
         break;
     case MidiMap::QUANT: {   // el clip abierto, o en la Session el de la celda del cursor
@@ -552,6 +551,60 @@ void AppWindow::ReloadTheme() {
     GUIWindow::Clear(backgroundColor_, true);
     Clear(true);
     if (_currentView) _currentView->SetDirty(true);
+}
+
+AppWindow *AppWindow::self_ = 0;
+
+bool AppWindow::globalUndoCb(bool redo) { return self_ ? self_->globalUndo(redo) : false; }
+
+// trk2als: el deshacer global, como en Live: Select + L deshace lo último que
+// se hizo, en la pantalla que haya sido; te quedas donde estás. Cada pantalla
+// guarda sus fotos; ViewData guarda el orden (de quién fue cada paso)
+bool AppWindow::globalUndo(bool redo) {
+    if (!_viewData) return false;
+    if (_instrumentView) _instrumentView->KitFlush();   // (cambios del kit sin anotar: primero)
+    std::vector<ViewData::UndoStep> &from = redo ? _viewData->redoLog_ : _viewData->undoLog_;
+    std::vector<ViewData::UndoStep> &to = redo ? _viewData->undoLog_ : _viewData->redoLog_;
+    while (!from.empty()) {
+        ViewData::UndoStep u = from.back();
+        from.pop_back();
+        bool done = true;
+        const char *where = "";
+        View *owner = 0;
+        switch (u.owner) {
+        case ViewData::U_SES: if (_songView) _songView->Undo(redo); owner = _songView; where = "sesión"; break;
+        case ViewData::U_MIX: if (_mixerView) _mixerView->Undo(redo); owner = (View *)_mixerView; where = "mixer"; break;
+        case ViewData::U_CLIP:
+            done = _clipView && _clipView->UndoGlobal(redo);
+            owner = (View *)_clipView; where = "clip";
+            break;
+        case ViewData::U_SWAP:
+            if (_instrumentView) _instrumentView->SwapFxChain(u.arg);
+            owner = _instrumentView; where = "FX 1 <-> FX 2";
+            break;
+        default:   // U_INSTR, U_KIT, U_WAVE
+            done = _instrumentView && _instrumentView->UndoGlobal(u.owner, u.instr, u.arg, redo);
+            owner = _instrumentView;
+            where = u.owner == ViewData::U_KIT ? "kit" : "instrumento";
+            break;
+        }
+        if (!done) continue;   // (ese paso se juntó con otro o ya no existe: el siguiente)
+        to.push_back(u);
+        // (en otra pantalla: el aviso dice dónde)
+        if (owner != _currentView || u.owner == ViewData::U_SWAP) {
+            char msg[64];
+            snprintf(msg, sizeof(msg), "%s: %s", redo ? "rehecho" : "deshecho", where);
+            if (_currentView) _currentView->SetNotification(msg);
+        }
+        _isDirty = true;
+        if (_currentView) _currentView->SetDirty(true);
+        return true;
+    }
+    if (_currentView) {
+        _currentView->SetNotification(redo ? "nada que rehacer" : "nada que deshacer");
+        _currentView->SetDirty(true);
+    }
+    return true;
 }
 
 AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
@@ -1145,6 +1198,8 @@ void AppWindow::LoadProject(const Path &p) {
     // Create view data
 
     _viewData = new ViewData(project);
+    self_ = this;
+    _viewData->globalUndo_ = &AppWindow::globalUndoCb;   // trk2als: el deshacer global
 
     // Create & observe the player
     Player *player = Player::GetInstance();
@@ -2080,7 +2135,7 @@ void AppWindow::joyButton(unsigned short v, bool pressed, bool repeat) {
     // trk2als: Select + L deshace, Select + R rehace (como en el clip)
     if ((_currentView == _songView || _currentView == _instrumentView || _currentView == (View *)_mixerView) && (phys & EPBM_SELECT) && !(phys & EPBM_B) &&
         (v == EPBM_L || v == EPBM_R)) {
-        if (pressed && !repeat && _currentView->Undo(v == EPBM_R)) _isDirty = true;
+        if (pressed && !repeat) globalUndo(v == EPBM_R);   // trk2als: el deshacer global
         return;
     }
     const unsigned short arrows = EPBM_UP | EPBM_DOWN | EPBM_LEFT | EPBM_RIGHT;

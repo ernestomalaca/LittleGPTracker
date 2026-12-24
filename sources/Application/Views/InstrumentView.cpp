@@ -582,7 +582,7 @@ InstrumentView::InstrumentView(GUIWindow &w,ViewData *data):FieldView(w,data),
 	stickDrawAt_=0 ; stickAnyShown_=false ;
 	mapState_=0 ; mapAxis_=-1 ; mapLo_=mapHi_=0 ; mapId_=0 ;
 	palEdit_=false ; palRow_=0 ; palBox_=0 ; palShown_[0]=palShown_[1]=0 ;
-	undoSeq_=0 ; fxRep_=0 ; fxRepMask_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ;
+	undoSeq_=0 ; kitSkipNext_=false ; fxRep_=0 ; fxRepMask_=0 ; browseSeq_=-1 ; browseAt_=0 ; browseFor_=0 ; browseTagN_=0 ; waveRow_=0 ; padsShown_=false ;
 	fxMode_=false ; fxInstrPage_=0 ; fxMeter_[0]=fxMeter_[1]=0 ; fxMeterIn_[0]=fxMeterIn_[1]=0 ; memset(fxSpec_,0,sizeof(fxSpec_)) ; fxSpecAt_=fxHistAt_=0 ;
 	for (int a=0;a<2;a++) for (int b=0;b<64;b++) { fxHist_[a][b]=0 ; fxHistSeq_[a][b]=0 ; }
 	for (int s=0;s<2;s++) {
@@ -3226,6 +3226,15 @@ void InstrumentView::swapFx() {
 	if (mx->GetFxType(c,0)==InsertFx::NONE && mx->GetFxType(c,1)==InsertFx::NONE) { View::SetNotification("no hay efectos") ; return ; }
 	if (touching_) endTouch() ;
 	if (capping_) capEnd() ;
+	SwapFxChain(c) ;
+	viewData_->UndoDid(ViewData::U_SWAP,c) ;   // (Select + L lo regresa, desde donde sea)
+	turnPage(1) ;   // (la cruz, con el efecto que movió)
+	View::SetNotification("FX 1 <-> FX 2") ;
+	isDirty_=true ;
+}
+
+void InstrumentView::SwapFxChain(int c) {
+	Mixer *mx=Mixer::GetInstance() ;
 	{
 		int t0=mx->GetFxType(c,0), t1=mx->GetFxType(c,1) ;
 		bool o0=mx->GetFxOff(c,0), o1=mx->GetFxOff(c,1) ;
@@ -3258,8 +3267,7 @@ void InstrumentView::swapFx() {
 			}
 		}
 	}
-	turnPage(1) ;   // (la cruz, con el efecto que movió)
-	View::SetNotification("FX 1 <-> FX 2") ;
+	if (fxMode_ && fxChain()==c) onInstrumentChange() ;   // (las cajas, con lo nuevo)
 	isDirty_=true ;
 }
 
@@ -5002,6 +5010,8 @@ void InstrumentView::browseSimilar(int dir) {
 		s.name=l->LaunchCurrent() ;
 		s.seq=++undoSeq_ ;
 		soundUndo_.push_back(s) ;
+		viewData_->UndoDid(ViewData::U_INSTR,s.seq,viewData_->currentInstrument_) ;   // trk2als: (el deshacer global)
+		if (kitMode_) kitSkipNext_=true ;   // (el kit nuevo ya es este paso: los pads no cuentan otro)
 		if (soundUndo_.size()>32) soundUndo_.erase(soundUndo_.begin()) ;
 		soundRedo_.clear() ;
 		browseSeq_=undoSeq_ ;
@@ -6368,16 +6378,29 @@ InstrumentView::ParamSnap InstrumentView::snapOf(I_Instrument *in,int track) {
 		s.send[0]=Mixer::GetInstance()->GetSend(0,s.track) ;
 		s.send[1]=Mixer::GetInstance()->GetSend(1,s.track) ;
 	}
+	fxTake(s,fxMode_?fxChain():s.track) ;   // trk2als: los FX también se deshacen
 	return s ;
 }
 
+void InstrumentView::fxTake(ParamSnap &s,int chain) {
+	Mixer *mx=Mixer::GetInstance() ;
+	s.fxc=(chain>=0 && chain<Mixer::FX_CHAINS)?chain:-1 ;
+	for (int k=0;k<2;k++) {
+		s.ft[k]=s.fxc>=0?(unsigned char)mx->GetFxType(s.fxc,k):0 ;
+		s.fo[k]=s.fxc>=0?(mx->GetFxOff(s.fxc,k)?1:0):0 ;
+		for (int j=0;j<6;j++) s.fp[k][j]=s.fxc>=0?(short)mx->GetFxPar(s.fxc,k,j):0 ;
+	}
+}
+
 bool InstrumentView::sameSnap(const ParamSnap &a,const ParamSnap &b) {
+	if (a.fxc!=b.fxc || memcmp(a.ft,b.ft,2) || memcmp(a.fo,b.fo,2) || memcmp(a.fp,b.fp,sizeof(a.fp))) return false ;
 	return a.instr==b.instr && a.vals==b.vals && a.track==b.track && a.send[0]==b.send[0] && a.send[1]==b.send[1] ;
 }
 
 void InstrumentView::pushParamSnap(ParamSnap &s) {
 	s.seq=++undoSeq_ ;
 	paramUndo_.push_back(s) ;
+	viewData_->UndoDid(ViewData::U_INSTR,s.seq,viewData_->currentInstrument_) ;   // trk2als: (el deshacer global)
 	if (paramUndo_.size()>48) paramUndo_.erase(paramUndo_.begin()) ;
 	paramRedo_.clear() ;
 }
@@ -6397,6 +6420,16 @@ void InstrumentView::restoreSnap(const ParamSnap &s) {
 		Mixer::GetInstance()->SetSend(0,s.track,s.send[0]) ;
 		Mixer::GetInstance()->SetSend(1,s.track,s.send[1]) ;
 	}
+	if (s.fxc>=0) {   // trk2als: los FX como estaban
+		Mixer *mx=Mixer::GetInstance() ;
+		bool typeCh=false ;
+		for (int k=0;k<2;k++) {
+			if (mx->GetFxType(s.fxc,k)!=s.ft[k]) { mx->SetFxType(s.fxc,k,s.ft[k]) ; typeCh=true ; }
+			for (int j=0;j<6;j++) mx->SetFxPar(s.fxc,k,j,s.fp[k][j]) ;
+			mx->SetFxOff(s.fxc,k,s.fo[k]!=0) ;
+		}
+		if (typeCh) InsertFx::Reset(s.fxc) ;
+	}
 	MixerService::GetInstance()->Unlock() ;
 	if (current_->GetType()==IT_SAMPLE) ((SampleInstrument *)current_)->StickSync() ;
 }
@@ -6408,6 +6441,7 @@ bool InstrumentView::paramUndoStep(bool redo) {
 	ParamSnap s=from.back() ;
 	from.pop_back() ;
 	ParamSnap now=snapNow() ;
+	fxTake(now,s.fxc) ;   // (los FX de la misma cadena que la foto)
 	now.seq=s.seq ;
 	to.push_back(now) ;
 	restoreSnap(s) ;
@@ -7788,12 +7822,28 @@ void InstrumentView::kitRestore(const std::vector<std::string> &snap) {
 
 // después de cada botón: si el kit cambió, lo de antes va a deshacer
 void InstrumentView::kitTrack() {
-	if (!kitMode_ || !current_) { kitUndo_.clear() ; kitRedo_.clear() ; kitOwner_=0 ; return ; }
+	// trk2als: cada kit guarda su historia (el deshacer global puede volver a
+	// un kit desde otra pantalla)
+	if (kitOwner_ && (kitOwner_!=current_ || !kitMode_)) {
+		KitHist &h=kitHist_[kitOwner_] ;
+		h.u=kitUndo_ ; h.r=kitRedo_ ; h.state=kitState_ ;
+		kitOwner_=0 ;
+	}
+	if (!kitMode_ || !current_) { kitUndo_.clear() ; kitRedo_.clear() ; return ; }
 	std::vector<std::string> now ;
 	kitTake(now) ;
-	if (kitOwner_!=current_) {   // otro instrumento: historia nueva
+	if (kitOwner_!=current_) {   // otro kit: su historia (o una nueva)
 		kitOwner_=current_ ;
-		kitUndo_.clear() ; kitRedo_.clear() ;
+		std::map<I_Instrument *,KitHist>::iterator it=kitHist_.find(current_) ;
+		if (it==kitHist_.end()) {
+			kitUndo_.clear() ; kitRedo_.clear() ;
+			kitState_=now ;
+			return ;
+		}
+		kitUndo_=it->second.u ; kitRedo_=it->second.r ; kitState_=it->second.state ;
+	}
+	if (now!=kitState_ && kitSkipNext_) {   // (vino de Select + ↑ ↓: ya es un paso del sonido)
+		kitSkipNext_=false ;
 		kitState_=now ;
 		return ;
 	}
@@ -7802,6 +7852,7 @@ void InstrumentView::kitTrack() {
 		if (kitUndo_.size()>64) kitUndo_.erase(kitUndo_.begin()) ;
 		kitRedo_.clear() ;
 		kitState_=now ;
+		viewData_->UndoDid(ViewData::U_KIT,0,viewData_->currentInstrument_) ;   // (el deshacer global)
 	}
 }
 
@@ -9667,6 +9718,9 @@ void InstrumentView::pushLaneSnap(int clip) {
 	s.seq=++undoSeq_ ;
 	s.fxSlot=-1 ;
 	autoUndo_.push_back(s) ;
+	// (el deshacer global; si este paso se junta con otro, su número cambia y el
+	// global lo salta: ver HasUndoSeq)
+	viewData_->UndoDid(ViewData::U_INSTR,s.seq,viewData_->currentInstrument_) ;
 	if (autoUndo_.size()>48) autoUndo_.erase(autoUndo_.begin()) ;
 	autoRedo_.clear() ;
 }
@@ -9690,14 +9744,43 @@ void InstrumentView::wavePush() {
 	WaveSnap w=waveNow() ;
 	if (!waveUndo_.empty() && waveUndo_.back()==w) return ;
 	waveUndo_.push_back(w) ;
+	viewData_->UndoDid(ViewData::U_WAVE,0,viewData_->currentInstrument_) ;   // trk2als: (el deshacer global)
 	if (waveUndo_.size()>48) waveUndo_.erase(waveUndo_.begin()) ;
 	waveRedo_.clear() ;
 }
 
 bool InstrumentView::Undo(bool redo) {
+	return undoLocal(0,redo) ;
+}
+
+// trk2als: ¿algún paso del instrumento (parámetro, curva o sonido) tiene ese número?
+bool InstrumentView::HasUndoSeq(int seq,bool redo) {
+	std::vector<ParamSnap> &pf=redo?paramRedo_:paramUndo_ ;
+	std::vector<LaneSnap> &lf=redo?autoRedo_:autoUndo_ ;
+	std::vector<SoundSnap> &sf=redo?soundRedo_:soundUndo_ ;
+	for (size_t i=0;i<pf.size();i++) if (pf[i].seq==seq) return true ;
+	for (size_t i=0;i<lf.size();i++) if (lf[i].seq==seq) return true ;
+	for (size_t i=0;i<sf.size();i++) if (sf[i].seq==seq) return true ;
+	return false ;
+}
+
+// trk2als: el deshacer global llega aquí desde cualquier pantalla: con el
+// instrumento de ese paso puesto un momento (y luego el que estaba)
+bool InstrumentView::UndoGlobal(int owner,int instr,int seq,bool redo) {
+	if (owner==ViewData::U_INSTR && !HasUndoSeq(seq,redo)) return false ;   // (se juntó con otro paso)
+	int prev=viewData_->currentInstrument_ ;
+	bool sw=instr>=0 && instr!=prev ;
+	if (sw) { viewData_->currentInstrument_=instr ; onInstrumentChange() ; }
+	undoLocal(owner==ViewData::U_KIT?1:owner==ViewData::U_WAVE?2:3,redo) ;
+	if (sw) { viewData_->currentInstrument_=prev ; onInstrumentChange() ; }
+	return true ;
+}
+
+// which: 0 según dónde se está (kit, onda o lo demás); 1 el kit; 2 la onda; 3 lo demás
+bool InstrumentView::undoLocal(int which,bool redo) {
 	selTap_=false ;   // Select + L / R no es un toque de Select: no cambia cajas <-> dibujo
-	if (kitMode_) { kitUndo(!redo) ; return true ; }   // en un kit: los pads
-	if (waveEdit_ && current_ && current_->GetType()==IT_SAMPLE) {   // en la onda: inicio, fin y marcas
+	if (which==1 || (which==0 && kitMode_)) { kitUndo(!redo) ; return true ; }   // en un kit: los pads
+	if ((which==2 || (which==0 && waveEdit_)) && current_ && current_->GetType()==IT_SAMPLE) {   // en la onda: inicio, fin y marcas
 		std::vector<WaveSnap> &from=redo?waveRedo_:waveUndo_ ;
 		std::vector<WaveSnap> &to=redo?waveUndo_:waveRedo_ ;
 		WaveSnap now=waveNow() ;

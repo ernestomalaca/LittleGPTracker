@@ -1427,7 +1427,7 @@ void SongView::beginSoundChange(int track) {
     SesSnap before;
     takeSesSnap(before);
     snapInstr(before, track);
-    sesUndo_.push_back(before);
+    sesUndo_.push_back(before); viewData_->UndoDid(ViewData::U_SES);
     if (sesUndo_.size() > 48) sesUndo_.erase(sesUndo_.begin());
     sesRedo_.clear();
     Player::GetInstance()->HoldTrack(track, true);
@@ -1445,7 +1445,7 @@ void SongView::checkHistory() {
     if (memcmp(&sesNow_.grid[0], song->data_, sesNow_.grid.size()) == 0 &&
         (sesNow_.reps.size() != SONG_ROW_COUNT || memcmp(&sesNow_.reps[0], song->sceneRep_, SONG_ROW_COUNT) == 0))
         return;
-    sesUndo_.push_back(sesNow_);
+    sesUndo_.push_back(sesNow_); viewData_->UndoDid(ViewData::U_SES);
     if (sesUndo_.size() > 48) sesUndo_.erase(sesUndo_.begin());
     sesRedo_.clear();
     takeSesSnap(sesNow_);
@@ -1457,7 +1457,7 @@ void SongView::CaptureBegin() {
 }
 
 void SongView::CaptureCommit() {
-    sesUndo_.push_back(capBefore_);
+    sesUndo_.push_back(capBefore_); viewData_->UndoDid(ViewData::U_SES);
     if (sesUndo_.size() > 48) sesUndo_.erase(sesUndo_.begin());
     sesRedo_.clear();
     takeSesSnap(sesNow_);
@@ -4283,7 +4283,7 @@ void SongView::SurfSolo(int c) {
 void SongView::SurfHistory() {
     SesSnap before;
     takeSesSnap(before);
-    sesUndo_.push_back(before);
+    sesUndo_.push_back(before); viewData_->UndoDid(ViewData::U_SES);
     if (sesUndo_.size() > 48) sesUndo_.erase(sesUndo_.begin());
     sesRedo_.clear();
 }

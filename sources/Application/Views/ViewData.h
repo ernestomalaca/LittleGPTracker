@@ -14,6 +14,8 @@ enum PlayMode {
 } ;
 
 
+#include <vector>
+
 class ViewData {
 
 public:
@@ -81,6 +83,13 @@ public:
 	bool curveFromMixer_ ;      // trk2als: la curva se abrió desde la mixer: A + L regresa a ella
 	bool fxFromMixer_ ;         // trk2als: se llegó a FX desde la mixer: R + ← regresa a ella
 	int fxChainOverride_ ;      // trk2als: FX de otra cadena (8 = el master), abiertos desde la mixer
+	// trk2als: el deshacer global. Cada pantalla guarda sus fotos como antes;
+	// aquí queda el orden: de quién fue cada paso (y de qué instrumento o pista)
+	enum { U_SES=1, U_INSTR, U_KIT, U_WAVE, U_MIX, U_CLIP, U_SWAP } ;
+	struct UndoStep { char owner ; int arg ; int instr ; } ;
+	std::vector<UndoStep> undoLog_, redoLog_ ;
+	void UndoDid(int owner,int arg=0,int instr=-1) ;          // un paso nuevo (se olvida lo rehacible)
+	bool (*globalUndo_)(bool redo) ;             // (lo pone AppWindow: Select + L / R)
 	int fxOpenSlot_ ;           // trk2als: la mixer abre el instrumento directo en FX 1 / FX 2 (-1 nada)
 	unsigned int curveLastID_ ; // la última curva (Select tocado en el clip vuelve a ella)
 	int kitPitch_, kitPitchCh_ ; // trk2als: kit: el pad en el que estabas (clip <-> instrumento), y de qué pista

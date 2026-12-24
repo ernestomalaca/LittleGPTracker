@@ -497,7 +497,7 @@ void ClipView::deletePageAnswer(bool yes) {
     int page = cursorStep_ / 16;
     removePage(page);
     if (cursorStep_ >= total()) cursorStep_ = total() - 1;
-    undo_.push_back(before);
+    undo_.push_back(before); viewData_->UndoDid(ViewData::U_CLIP);
     redo_.clear();
     message("Compás %d borrado", page + 1);
 }
@@ -559,7 +559,7 @@ void ClipView::cropAnswer(bool yes) {
     cursorStep_ -= k0 * 16;
     if (cursorStep_ < 0) cursorStep_ = 0;
     if (cursorStep_ >= total()) cursorStep_ = total() - 1;
-    undo_.push_back(before);
+    undo_.push_back(before); viewData_->UndoDid(ViewData::U_CLIP);
     redo_.clear();
     message(pages() == 1 ? "Recortado: 1 compás" : "Recortado: %d compases", pages());
 }
@@ -571,6 +571,25 @@ void ClipView::cropAnswer(bool yes) {
 void ClipView::takeSnap(Snap &s) {
     s.chain = audio() ? (viewData_->currentInstrument_ & 0xFF) + AUDIO_LANE_BASE : viewData_->currentChain_;
     s.clip = clip();
+}
+
+// trk2als: el deshacer global: el paso de clip más reciente, del clip que sea
+bool ClipView::UndoGlobal(bool redo) {
+    std::vector<Snap> &from = redo ? redo_ : undo_;
+    std::vector<Snap> &to = redo ? undo_ : redo_;
+    if (from.empty()) return false;
+    Snap s = from.back();
+    from.pop_back();
+    Snap now;
+    now.chain = s.chain;
+    now.clip = viewData_->song_->LaneClip(s.chain);
+    to.push_back(now);
+    MixerService::GetInstance()->Lock();
+    restoreSnap(s);
+    MixerService::GetInstance()->Unlock();
+    picks_.clear();
+    isDirty_ = true;
+    return true;
 }
 
 void ClipView::restoreSnap(const Snap &s) {
@@ -1210,9 +1229,7 @@ void ClipView::OnFocus() {
         int key = (viewData_->currentInstrument_ & 0xFF) + AUDIO_LANE_BASE;
         if (chainShown_ != key) {
             chainShown_ = key;
-            undo_.clear();
-            redo_.clear();
-            marking_ = false;
+            marking_ = false;   // (el historial ya no se borra: es del deshacer global)
             Clip &c = clip();
             cursorStep_ = (c.loopStart > 0 ? c.loopStart : 0) * 16;
         }
@@ -1222,9 +1239,7 @@ void ClipView::OnFocus() {
     }
     if (chainShown_ != viewData_->currentChain_) {
         chainShown_ = viewData_->currentChain_;
-        undo_.clear();   // el historial es de cada clip
-        redo_.clear();
-        marking_ = false;
+        marking_ = false;   // (el historial ya no se borra: es del deshacer global)
         picks_.clear();
         pasting_ = false;
         cursorStep_ = 0;
@@ -1266,6 +1281,13 @@ void ClipView::ProcessButtonMask(unsigned short mask, bool pressed) {
     if (pressed) surfNoCursor_ = false;   // (la cruceta: el cursor regresa)
     if (pressed && v != EPBM_SELECT) selTapC_ = false;   // Select con otro botón no es un toque
     // Select + L deshace, Select + R rehace
+    if (pressed && (mask & EPBM_SELECT) && (v == EPBM_L || v == EPBM_R) && viewData_->globalUndo_) {
+        viewData_->globalUndo_(v == EPBM_R);   // trk2als: el deshacer global (lo último, de donde sea)
+        marking_ = false;
+        pasting_ = false;
+        isDirty_ = true;
+        return;
+    }
     if (pressed && (mask & EPBM_SELECT) && (v == EPBM_L || v == EPBM_R)) {
         std::vector<Snap> &from = (v == EPBM_L) ? undo_ : redo_;
         std::vector<Snap> &to = (v == EPBM_L) ? redo_ : undo_;
@@ -1300,7 +1322,7 @@ void ClipView::ProcessButtonMask(unsigned short mask, bool pressed) {
         viewData_->virtualCell_ = -1;
     }
     if (before.chain == after.chain && before.clip != after.clip) {
-        undo_.push_back(before);
+        undo_.push_back(before); viewData_->UndoDid(ViewData::U_CLIP);
         if (undo_.size() > 64) undo_.erase(undo_.begin());
         redo_.clear();
     }
@@ -2952,6 +2974,13 @@ int ClipView::Surface(int op, int arg) {
         isDirty_ = true;
         return r;
     }
+    if ((op == SO_UNDO || op == SO_REDO) && viewData_->globalUndo_) {   // trk2als: el deshacer global
+        viewData_->globalUndo_(op == SO_REDO);
+        picks_.clear();
+        lastSurfOp_ = -1;
+        isDirty_ = true;
+        return 1;
+    }
     if (op == SO_UNDO || op == SO_REDO) {   // como Select + L / R
         std::vector<Snap> &from = op == SO_UNDO ? undo_ : redo_;
         std::vector<Snap> &to = op == SO_UNDO ? redo_ : undo_;
@@ -2986,7 +3015,7 @@ int ClipView::Surface(int op, int arg) {
     lastSurfOp_ = op;
     lastSurfT_ = now;
     if (before.chain == after.chain && before.clip != after.clip && !sameGesture) {
-        undo_.push_back(before);
+        undo_.push_back(before); viewData_->UndoDid(ViewData::U_CLIP);
         if (undo_.size() > 64) undo_.erase(undo_.begin());
         redo_.clear();
     }
@@ -3308,7 +3337,7 @@ const char *ClipView::StickBA(int p) {
     Snap before;
     takeSnap(before);
     int n = ((SampleInstrument *)in)->DeleteStickLanes(p, clip());
-    if (n) { undo_.push_back(before); redo_.clear(); }
+    if (n) { undo_.push_back(before); viewData_->UndoDid(ViewData::U_CLIP); redo_.clear(); }
     if (!n) snprintf(m, sizeof(m), "palanca %s: no hay curvas que borrar", p ? "derecha" : "izquierda");
     else snprintf(m, sizeof(m), "palanca %s: %d curva%s borrada%s", p ? "derecha" : "izquierda", n, n == 1 ? "" : "s", n == 1 ? "" : "s");
     return m;

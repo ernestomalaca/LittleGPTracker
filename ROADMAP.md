@@ -100,6 +100,15 @@ de 2027.
      al compás, así que esperar no desacomoda nada.
    - Navegador (18 dic): darle una shineada a su organización. Primero
      capturas de cómo está y lo que le estorba a Ernesto; luego mockup.
+   - Deshacer global (23 dic): Select + L / R deshace lo último que se
+     hizo en cualquier pantalla (Session, clip, instrumento, kit, onda,
+     FX, mixer), como en Live; te quedas donde estás y el aviso dice
+     dónde ("deshecho: mixer"). Cada pantalla guarda sus fotos; ViewData
+     guarda el orden. Los FX ya se deshacen (antes cambiar el TIPO no se
+     guardaba). El historial del clip ya no se borra al cambiar de clip;
+     cada kit guarda su historia. Select + ▲ ▼ en FX intercambia FX 1 y
+     FX 2 con sus curvas. Volumen master y de la consola sin clicks.
+     Probado en el simulador.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con

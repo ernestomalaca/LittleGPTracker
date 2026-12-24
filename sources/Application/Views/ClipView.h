@@ -69,7 +69,9 @@ class ClipView : public View {
         undo_.push_back(s);
         if (undo_.size() > 64) undo_.erase(undo_.begin());
         redo_.clear();
+        viewData_->UndoDid(ViewData::U_CLIP);   // (el deshacer global)
     }
+    bool UndoGlobal(bool redo);   // trk2als: el paso de clip más reciente (de cualquier clip)
   private:
     void restoreSnap(const Snap &s);
     std::vector<Snap> undo_, redo_;

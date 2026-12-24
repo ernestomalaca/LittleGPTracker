@@ -126,6 +126,9 @@ class AppWindow : public GUIWindow, I_Observer, Status {
     unsigned short joyLegacy(unsigned short phys);
     void joyStep(unsigned short dir);
     void duckScan();   // trk2als
+    bool globalUndo(bool redo);            // trk2als: Select + L / R en cualquier pantalla
+    static bool globalUndoCb(bool redo);
+    static AppWindow *self_;
     ViewData *_viewData;
     SongView *_songView;
     ProjectView *_projectView;

@@ -2,6 +2,7 @@
 #define _INSTRUMENT_VIEW_H_
 
 class UIIntVarField ;
+#include <map>
 #include <vector>
 #include <string>
 #include "Application/Views/SoundLauncher.h"
@@ -444,7 +445,10 @@ private:
 	// trk2als: deshacer los parámetros del instrumento (cajas, dibujos,
 	// palancas): una foto de todo antes de cada gesto. Las dos pilas (esta y
 	// la de la automatización) van numeradas: Select + L deshace lo último
-	struct ParamSnap { I_Instrument *instr ; std::vector<std::string> vals ; int track ; int send[2] ; int seq ; } ;
+	// (fxc: la cadena de FX que va en la foto: tipo, apagado y perillas de los dos lugares)
+	struct ParamSnap { I_Instrument *instr ; std::vector<std::string> vals ; int track ; int send[2] ; int seq ;
+	                   int fxc ; unsigned char ft[2], fo[2] ; short fp[2][6] ; } ;
+	void fxTake(ParamSnap &s,int chain) ;
 	std::vector<ParamSnap> paramUndo_, paramRedo_ ;
 	int undoSeq_ ;
 	int fxRep_ ; unsigned short fxRepMask_ ;   // FX: la flecha sostenida acelera
@@ -468,6 +472,16 @@ private:
 	std::string fxFmt_[2][6] ;
 	int fxChain() ;
 	void swapFx() ;   // trk2als: FX 1 <-> FX 2
+	bool undoLocal(int which,bool redo) ;
+	struct KitHist { std::vector<std::vector<std::string> > u,r ; std::vector<std::string> state ; } ;
+	std::map<I_Instrument *,KitHist> kitHist_ ;
+	bool kitSkipNext_ ;
+public:
+	void SwapFxChain(int c) ;                              // (el núcleo; también lo usa el deshacer global)
+	bool HasUndoSeq(int seq,bool redo) ;
+	bool UndoGlobal(int owner,int instr,int seq,bool redo) ;   // false: ese paso ya no existe
+	void KitFlush() { kitTrack() ; }                       // (cambios del kit aún sin anotar)
+private:
 	void buildFxFields(int slot) ;
 	void fxSync() ;
 	void setFxMode(bool on) ;

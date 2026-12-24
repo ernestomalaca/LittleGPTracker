@@ -1314,6 +1314,7 @@ void MixerView::putSnap(const MixSnap &s) {
 
 void MixerView::pushUndo(const MixSnap &s) {
     undo_.push_back(s);
+    viewData_->UndoDid(ViewData::U_MIX);   // trk2als: (el deshacer global)
     if (undo_.size() > 48) undo_.erase(undo_.begin());
     redo_.clear();
 }

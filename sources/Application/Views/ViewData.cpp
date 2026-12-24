@@ -31,6 +31,7 @@ ViewData::ViewData(Project *project) {
 	curveFocus_=0 ;
 	fxOpenSlot_=-1 ;
 	fxChainOverride_=-1 ;
+	globalUndo_=0 ;
 	fxFromMixer_=false ;
 	curveFromMixer_=false ;
 	curveLastID_=0 ;
@@ -95,3 +96,10 @@ unsigned char *ViewData::GetCurrentSongPointer() {
 
 
 
+
+void ViewData::UndoDid(int owner,int arg,int instr) {
+	UndoStep u ; u.owner=(char)owner ; u.arg=arg ; u.instr=instr ;
+	undoLog_.push_back(u) ;
+	if (undoLog_.size()>256) undoLog_.erase(undoLog_.begin()) ;
+	redoLog_.clear() ;
+}
