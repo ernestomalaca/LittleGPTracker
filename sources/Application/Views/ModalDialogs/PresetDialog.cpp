@@ -1576,8 +1576,50 @@ void PresetDialog::embOptions(const EmbOpt *in) {
 		embOpts_.push_back(o) ;
 		return ;
 	}
-	if (in->path == FAV || in->tag >= 0) return ;   // (ya no hay más adentro)
+	if (in->path == FAV) return ;   // (ya no hay más adentro)
 	std::vector<std::string> folders, files ;
+	// trk2als: con una etiqueta elegida: las carpetas que tienen sonidos con ella
+	if (in->tag >= 0) {
+		if (InstrumentPresets::IsLib(in->path)) return ;
+		InstrumentPresets::ListFolder(in->path, folders, files) ;
+		for (size_t i = 0; i < folders.size(); i++) {
+			std::string p = in->path + "/" + folders[i] ;
+			if (!folderOk(p)) continue ;
+			std::vector<std::string> has ;
+			embCollect(p, in->tag, has) ;
+			if (has.empty()) continue ;
+			o.label = folders[i] ; o.path = p ; o.tag = in->tag ;
+			embOpts_.push_back(o) ;
+		}
+		return ;
+	}
+	// una categoría (no los kits, no la librería): primero sus etiquetas
+	if (!InstrumentPresets::IsLib(in->path) && in->path.find('/') == std::string::npos &&
+	    in->path != InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT)) {
+		std::vector<std::string> all ;
+		embCollect(in->path, -2, all) ;   // (-2: solo sus presets, sin la librería)
+		int cnt[InstrumentPresets::TAG_COUNT] ;
+		for (int t = 0; t < InstrumentPresets::TAG_COUNT; t++) cnt[t] = 0 ;
+		for (size_t i = 0; i < all.size() && i < 400; i++) {
+			int tg = InstrumentPresets::TagOf(all[i]) ;   // (con la de su carpeta, si no trae)
+			if (tg >= 0 && tg < InstrumentPresets::TAG_COUNT) cnt[tg]++ ;
+		}
+		for (int t = 0; t < InstrumentPresets::TAG_COUNT; t++) {
+			if (!cnt[t]) continue ;
+			o.label = InstrumentPresets::TagName(t) ; o.path = in->path ; o.tag = t ;
+			embOpts_.push_back(o) ;
+		}
+		if (!embOpts_.empty()) {
+			// (Samples: la librería de samples, que no lleva etiqueta, también va)
+			if (in->path == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE) && InstrumentPresets::LibExists()) {
+				std::string lf = InstrumentPresets::LibFolder() ;
+				o.label = leafOf(lf) ; o.path = lf ; o.tag = -1 ;
+				embOpts_.push_back(o) ;
+			}
+			return ;
+		}
+		o.tag = -1 ;
+	}
 	if (InstrumentPresets::IsLib(in->path)) {
 		int what = pick_ ? pickWhat() : (int)InstrumentPresets::LIB_WAV ;
 		InstrumentPresets::ListLib(in->path, folders, files, what) ;
@@ -1609,9 +1651,8 @@ void PresetDialog::embOptions(const EmbOpt *in) {
 	for (int t = 0; t < InstrumentPresets::TAG_COUNT; t++) seen[t] = 0 ;
 	int kinds = 0 ;
 	for (size_t i = 0; i < files.size() && i < 200; i++) {
-		InstrumentPresets::Info info ;
-		if (!InstrumentPresets::Describe(in->path + "/" + files[i], info)) continue ;
-		if (info.tag >= 0 && info.tag < InstrumentPresets::TAG_COUNT && !seen[info.tag]++) kinds++ ;
+		int tg = InstrumentPresets::TagOf(in->path + "/" + files[i]) ;
+		if (tg >= 0 && tg < InstrumentPresets::TAG_COUNT && !seen[tg]++) kinds++ ;
 	}
 	if (kinds < 2) return ;
 	for (int t = 0; t < InstrumentPresets::TAG_COUNT; t++) {
@@ -1643,6 +1684,7 @@ void PresetDialog::embCollect(const std::string &path, int tag, std::vector<std:
 	}
 	std::vector<std::string> folders, files ;
 	if (InstrumentPresets::IsLib(path)) {
+		if (tag >= 0) return ;   // (los samples sueltos no llevan etiqueta)
 		int what = pick_ ? pickWhat() : (int)InstrumentPresets::LIB_WAV ;
 		InstrumentPresets::ListLib(path, folders, files, what) ;
 		for (size_t i = 0; i < files.size() && out.size() < CAP; i++) out.push_back(path + "/" + files[i]) ;
@@ -1652,11 +1694,10 @@ void PresetDialog::embCollect(const std::string &path, int tag, std::vector<std:
 	InstrumentPresets::ListFolder(path, folders, files) ;
 	for (size_t i = 0; i < files.size() && out.size() < CAP; i++) {
 		std::string p = path.empty() ? files[i] : path + "/" + files[i] ;
-		if (tag >= 0 || kind_ >= 0) {
+		if (tag >= 0 && InstrumentPresets::TagOf(p) != tag) continue ;
+		if (kind_ >= 0 && tag != -2) {
 			InstrumentPresets::Info info ;
-			if (!InstrumentPresets::Describe(p, info)) continue ;
-			if (tag >= 0 && info.tag != tag) continue ;
-			if (kind_ >= 0 && info.kind != kind_) continue ;
+			if (!InstrumentPresets::Describe(p, info) || info.kind != kind_) continue ;
 		}
 		out.push_back(p) ;
 	}
@@ -1665,7 +1706,7 @@ void PresetDialog::embCollect(const std::string &path, int tag, std::vector<std:
 		if (folderOk(p)) embCollect(p, tag, out) ;
 	}
 	// (Samples: también la librería)
-	if (path == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE) && InstrumentPresets::LibExists() && out.size() < CAP)
+	if (tag == -1 && path == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE) && InstrumentPresets::LibExists() && out.size() < CAP)
 		embCollect(InstrumentPresets::LibFolder(), tag, out) ;
 }
 
