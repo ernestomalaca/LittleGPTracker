@@ -37,25 +37,11 @@ static int card() {
 	return 0 ;
 }
 
-static int rawOf(int l) { return l<=0 ? 0 : (l>=SysVolume::LEVELS ? 255 : 255-(SysVolume::LEVELS-l)*6) ; }
-static int hpOf(int l) { return l>SysVolume::LEVELS ? l-SysVolume::LEVELS : 0 ; }
-
-// la ganancia de los audífonos (0..3), o -1
-static int readHp() {
-	char cmd[80] ;
-	snprintf(cmd,sizeof(cmd),"amixer -c %d sget 'HP Output Gain' 2>/dev/null",card()) ;
-	FILE *f=popen(cmd,"r") ;
-	if (!f) return -1 ;
-	char line[256] ;
-	int hp=-1 ;
-	while (fgets(line,sizeof(line),f)) {
-		const char *p=strstr(line,"Mono: ") ;
-		int v ;
-		if (hp<0 && p && sscanf(p,"Mono: %d",&v)==1) hp=v ;
-	}
-	pclose(f) ;
-	return hp ;
-}
+// trk2als: la ganancia de los audífonos (4 posiciones) solo cambia de golpe y
+// tronaba arriba del 100 %: se deja fija al máximo desde que abre Chancho y
+// todos los niveles (los de arriba también) se hacen con el DAC, en pasitos
+static int rawOf(int l) { int r=l<=0 ? 0 : 255-(SysVolume::TOP-l)*6 ; return r<0 ? 0 : (r>255 ? 255 : r) ; }
+static int hpOf(int) { return SysVolume::EXTRA ; }
 
 static int readLevel() {
 	char cmd[64] ;
@@ -75,12 +61,8 @@ static int readLevel() {
 	pclose(f) ;
 	if (raw<0) return -1 ;
 	if (raw==0) return 0 ;
-	if (raw>=255) {   // al máximo: ¿también la ganancia de los audífonos?
-		int hp=readHp() ;
-		if (hp>0) return SysVolume::LEVELS+(hp>SysVolume::EXTRA?SysVolume::EXTRA:hp) ;
-	}
-	int l=SysVolume::LEVELS-((255-raw)+3)/6 ;
-	return l<1 ? 1 : (l>SysVolume::LEVELS ? SysVolume::LEVELS : l) ;
+	int l=SysVolume::TOP-((255-raw)+3)/6 ;
+	return l<1 ? 1 : (l>SysVolume::TOP ? SysVolume::TOP : l) ;
 }
 
 // trk2als: el DAC por la API de ALSA (abierto una vez), para moverlo en
@@ -127,7 +109,7 @@ static void writeLevel(int old,int l) {
 			r=system(cmd) ;
 		}
 	}
-	if (old<0 || hpOf(l)!=hpOf(old) || hpOf(l)>0) {
+	if (old<0) {   // (la ganancia de los audífonos: solo la primera vez)
 		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset 'HP Output Gain' %d >/dev/null 2>&1",card(),hpOf(l)) ;
 		r=system(cmd) ;
 	}
@@ -172,6 +154,11 @@ static void *volThread(void *) {
 	}
 	hasKeys_=!fds.empty() ;
 	{
+		// la ganancia de los audífonos, fija al máximo una sola vez (aún en silencio)
+		char cmd[96] ;
+		snprintf(cmd,sizeof(cmd),"amixer -q -c %d sset 'HP Output Gain' %d >/dev/null 2>&1",card(),(int)SysVolume::EXTRA) ;
+		int rr=system(cmd) ; (void)rr ;
+		Trace::Log("VOLUMEN","audífonos: ganancia fija en %d",(int)SysVolume::EXTRA) ;
 		int l=readLevel() ;
 		Trace::Log("VOLUMEN","DAC: nivel %d de %d (guardado: %d)",l,SysVolume::LEVELS,saved_) ;
 		if (saved_>=0) {   // el de la vez pasada (al abrir no se avisa)
