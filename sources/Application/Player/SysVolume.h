@@ -10,7 +10,9 @@ class SysVolume {
 public:
 	// LEVELS = el DAC al máximo (100%); arriba de eso, EXTRA pasos de la
 	// ganancia de los audífonos (HP Output Gain 1..3)
-	enum { LEVELS = 20, EXTRA = 3, TOP = LEVELS + EXTRA } ;
+	// trk2als: la ganancia va fija en HPGAIN; arriba del 100 % solo hay
+	// EXTRA = 2 pasos (en +3 la salida se saturaba y tronaba)
+	enum { LEVELS = 20, EXTRA = 2, TOP = LEVELS + EXTRA, HPGAIN = 3 } ;
 	// escucha los botones de volumen (Linux); 'saved' >= 0: el nivel de la vez pasada
 	static void Start(int saved=-1) ;
 	static void Step(int d) ;       // +1 / -1 (también las teclas de volumen de SDL)
