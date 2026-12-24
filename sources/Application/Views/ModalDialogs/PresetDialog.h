@@ -144,6 +144,7 @@ private:
 	int embSel_ ;                     // la opción de arriba (-1: ninguna)
 	std::vector<EmbOpt> embOpts_ ;
 	std::vector<EmbOpt> embTrail_ ;   // el camino (Sintes › bass)
+	std::vector<std::vector<EmbOpt> > embLv_ ;   // los renglones de arriba (cada uno con lo que se eligió en embTrail_)
 	std::string embFrom_ ;            // dónde estaba antes (si no se eligió nada, ahí se queda)
 	int embFromSel_, embFromCol_ ;
 	void embStart() ;

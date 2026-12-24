@@ -115,7 +115,9 @@ PresetDialog::PresetDialog(View &view, bool forSave, int kind)
 	emb_ = embList_ = embListPush_ = false ;
 	embSel_ = -1 ;
 	embFromSel_ = 0 ; embFromCol_ = 1 ;
-	tagsOn_ = kind_ != InstrumentPresets::PK_KIT ;   // (los kits no llevan etiqueta)
+	// trk2als: la fila de etiquetas y la columna de categorías ya no van (el
+	// embudo con Select las sustituye); solo al guardar, para elegir dónde y la etiqueta
+	tagsOn_ = forSave_ && kind_ != InstrumentPresets::PK_KIT ;
 	InstrumentPresets::ForgetLibCounts() ;   // por si se agregaron samples (p. ej. desde chancho.local)
 	folder_ = InstrumentPresets::LastFolder() ;   // se abre donde se quedó
 	if (kind_ >= 0) {   // solo un tipo: en su carpeta (Kits...) si la hay
@@ -596,6 +598,17 @@ void PresetDialog::goBack() {
 			if (entries_[i].kind == K_FOLDER && entries_[i].name == child) selected_ = int(i) ;
 		return ;
 	}
+	if (!forSave_) {   // trk2als: sin columna: de una categoría, a la raíz (sus carpetas)
+		if (!pick_ && !folder_.empty() && folder_ != FAV) {
+			std::string child = folder_ + "/" ;
+			folder_ = "" ;
+			load() ;
+			for (size_t i = 0; i < entries_.size(); i++)
+				if (entries_[i].kind == K_FOLDER && entries_[i].name == child) selected_ = int(i) ;
+		} else if (folder_ == FAV) { folder_ = "" ; load() ; }
+		col_ = 1 ;
+		return ;
+	}
 	col_ = 0 ;
 }
 
@@ -1033,14 +1046,15 @@ void PresetDialog::drawShapes() {
 	// trk2als: las etiquetas, arriba
 	int top0 = 56 ;
 	if (tagsOn_) { drawTags(56, fg, bg, acc, dim) ; top0 = 100 ; }
-	bool byTag = folder_ == TAGV ;   // (una etiqueta: sin carpetas, la lista a lo ancho)
+	bool byTag = folder_ == TAGV ;   // (una etiqueta: sin carpetas)
+	bool wide = byTag || !forSave_ ;  // trk2als: sin columna: la lista a lo ancho
 
 	// columna de carpetas
 	const int TX = 24, TY = top0, TW = 196, TH = tagsOn_ ? 296 : 340, TR = 40 ;
-	if (!byTag) FillRect(TX, TY, TW, TH, colBg, 8) ;
+	if (!wide) FillRect(TX, TY, TW, TH, colBg, 8) ;
 	if (treeSel_ < treeTop_) treeTop_ = treeSel_ ;
 	if (treeSel_ >= treeTop_ + treeRows()) treeTop_ = treeSel_ - treeRows() + 1 ;
-	for (int i = 0; !byTag && i < treeRows() && treeTop_ + i < (int)tree_.size(); i++) {
+	for (int i = 0; !wide && i < treeRows() && treeTop_ + i < (int)tree_.size(); i++) {
 		const Node &n = tree_[treeTop_ + i] ;
 		int y = TY + 10 + i * TR ;
 		bool sel = (treeTop_ + i == treeSel_) ;
@@ -1067,7 +1081,7 @@ void PresetDialog::drawShapes() {
 	}
 
 	// la lista
-	const int LX = byTag ? 24 : 232, LW = byTag ? 584 : 384, LY = top0, RH = 54 ;
+	const int LX = wide ? 24 : 232, LW = wide ? 584 : 384, LY = top0, RH = 54 ;
 	int n = (int)entries_.size() ;
 	if (selected_ < top_) top_ = selected_ ;
 	if (selected_ >= top_ + listRows()) top_ = selected_ - listRows() + 1 ;
@@ -1079,8 +1093,8 @@ void PresetDialog::drawShapes() {
 		DrawText(LX + 8, LY + 36, "X en un sonido lo", dim, 1) ;
 		DrawText(LX + 8, LY + 60, "agrega aquí", dim, 1) ;
 	} else if (n == 0) {
-		DrawText(LX + 8, LY + 12, kind_ == InstrumentPresets::PK_KIT ? "Todavía no hay kits aquí" : "Elige una carpeta", fg, 1) ;
-		DrawText(LX + 8, LY + 36, "a la izquierda", dim, 1) ;
+		DrawText(LX + 8, LY + 12, kind_ == InstrumentPresets::PK_KIT ? "Todavía no hay kits aquí" : "Aquí no hay nada", fg, 1) ;
+		DrawText(LX + 8, LY + 36, "mantén SEL para buscar", dim, 1) ;
 	}
 	for (int i = 0; i < listRows() && top_ + i < n; i++) {
 		const Entry &e = entries_[top_ + i] ;
@@ -1407,6 +1421,7 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 		}
 		return ;
 	}
+	if (col_ == 0 && !forSave_) col_ = 1 ;   // trk2als: (sin columna de categorías: la lista)
 	if (col_ == 0) {   // las categorías
 		if (mask & EPBM_B) {   // ya afuera: se cierra
 			stopPreview() ;
@@ -1529,6 +1544,7 @@ void PresetDialog::embStart() {
 	emb_ = true ;
 	embList_ = false ;
 	embTrail_.clear() ;
+	embLv_.clear() ;
 	embOptions(0) ;
 	embSel_ = -1 ;
 	entries_.clear() ;
@@ -1688,7 +1704,8 @@ bool PresetDialog::embButton(unsigned short mask) {
 			if (!embListPush_) { embSel_ = -1 ; embResults() ; return true ; }   // (las opciones de este mismo paso)
 			EmbOpt back = embTrail_.back() ;
 			embTrail_.pop_back() ;
-			embOptions(embTrail_.empty() ? 0 : &embTrail_.back()) ;
+			if (!embLv_.empty()) { embOpts_ = embLv_.back() ; embLv_.pop_back() ; }
+			else embOptions(embTrail_.empty() ? 0 : &embTrail_.back()) ;
 			embSel_ = -1 ;
 			for (int i = 0; i < (int)embOpts_.size(); i++)
 				if (embOpts_[i].path == back.path && embOpts_[i].tag == back.tag) embSel_ = i ;
@@ -1710,6 +1727,7 @@ bool PresetDialog::embButton(unsigned short mask) {
 		}
 		EmbOpt in = embOpts_[embSel_] ;
 		embTrail_.push_back(in) ;
+		embLv_.push_back(embOpts_) ;   // (este renglón se queda arriba, con lo elegido)
 		embOptions(&embTrail_.back()) ;
 		embSel_ = -1 ;
 		embResults() ;
@@ -1725,7 +1743,8 @@ bool PresetDialog::embButton(unsigned short mask) {
 	if (mask == EPBM_UP && !embTrail_.empty()) {
 		EmbOpt back = embTrail_.back() ;
 		embTrail_.pop_back() ;
-		embOptions(embTrail_.empty() ? 0 : &embTrail_.back()) ;
+		if (!embLv_.empty()) { embOpts_ = embLv_.back() ; embLv_.pop_back() ; }
+		else embOptions(embTrail_.empty() ? 0 : &embTrail_.back()) ;
 		embSel_ = -1 ;
 		for (int i = 0; i < (int)embOpts_.size(); i++)
 			if (embOpts_[i].path == back.path && embOpts_[i].tag == back.tag) embSel_ = i ;
@@ -1778,54 +1797,43 @@ void PresetDialog::drawEmb() {
 	GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL) ;
 	GUIColor acc = ColorOf(CD_HILITE2), dim = Mix(bg, fg, 50), card = Mix(bg, fg, 10) ;
 	GUIColor chipBg = Mix(bg, fg, 14), yel = ColorOf(CD_HILITE1) ;
-	// el título: el camino, o la pregunta
-	std::string t ;
-	for (size_t i = 0; i < embTrail_.size(); i++) t += (i ? " / " : "") + embTrail_[i].label ;
-	if (t.empty()) t = "¿QUE CARGAS?" ;
-	if (TextLen(t) > 24) t = ".." + t.substr(t.size() - 22) ;
-	DrawText(32, 24, t.c_str(), acc, 1) ;
-	// "SEL" sostenido
+	// "SEL" sostenido y cuántos
 	FillRect(PX + PW - 24 - 64, 18, 64, 28, yel, 12) ;
 	DrawText(PX + PW - 24 - 56, 24, "SEL", bg, 1) ;
-	int y = 60 ;
-	// el camino, en chips chiquitos
-	if (!embTrail_.empty()) {
-		int x = 24 ;
-		for (size_t i = 0; i < embTrail_.size(); i++) {
-			std::string l = embTrail_[i].label ;
-			int w = 8 * (int)TextLen(l) + 16 ;
-			if (x + w > PX + PW - 24) break ;
-			FillRect(x, y, w, 22, Mix(bg, acc, 25), 10) ;
-			DrawText(x + 8, y + 5, l.c_str(), acc, 0) ;
-			x += w + 4 ;
-			if (i + 1 < embTrail_.size()) { DrawText(x, y + 5, ">", dim, 0) ; x += 14 ; }
-		}
-		y += 30 ;
-	}
-	// cuántos (junto a SEL)
 	if (!entries_.empty() || embSel_ >= 0 || !embTrail_.empty()) {
 		char b[16] ;
 		snprintf(b, sizeof(b), "%d", (int)entries_.size()) ;
 		DrawText(PX + PW - 24 - 64 - 12 - 16 * (int)strlen(b), 24, b, yel, 1) ;
 	}
-	// las opciones (si no es el final)
-	if (!embList_) {
+	// los renglones del embudo, de arriba hacia abajo: los ya elegidos (lo
+	// elegido marcado, lo demás apagado) y, si no es el final, el de ahora
+	int y = 18 ;
+	const int RIGHT = PX + PW - 24 - 64 - 60 ;   // (deja lugar a SEL y al número en el primero)
+	int levels = (int)embLv_.size() + (embList_ ? 0 : 1) ;
+	for (int lv = 0; lv < levels; lv++) {
+		bool past = lv < (int)embLv_.size() ;
+		const std::vector<EmbOpt> &opts = past ? embLv_[lv] : embOpts_ ;
+		const EmbOpt *pick = past ? &embTrail_[lv] : 0 ;
 		int x = 24 ;
-		for (int i = 0; i < (int)embOpts_.size(); i++) {
-			std::string l = embOpts_[i].label ;
-			bool star = embOpts_[i].path == FAV ;
+		int right = lv == 0 ? RIGHT : PX + PW - 24 ;
+		for (int i = 0; i < (int)opts.size(); i++) {
+			std::string l = opts[i].label ;
+			bool star = opts[i].path == FAV ;
 			if (star) l = "Favoritos" ;
 			int w = 16 * (int)TextLen(l) + 24 + (star ? 22 : 0) ;
-			if (x + w > PX + PW - 24 - 48) { x = 24 ; y += 40 ; }
-			bool on = i == embSel_ ;
-			FillRect(x, y, w, 32, on ? fg : chipBg, 14) ;
+			if (x + w > right && x > 24) { x = 24 ; y += 38 ; right = PX + PW - 24 ; }
+			bool chosen = past ? (opts[i].path == pick->path && opts[i].tag == pick->tag) : i == embSel_ ;
+			GUIColor b0 = past ? (chosen ? Mix(bg, acc, 55) : Mix(bg, fg, 6)) : (chosen ? fg : chipBg) ;
+			GUIColor t0 = past ? (chosen ? fg : Mix(bg, fg, 30)) : (chosen ? bg : fg) ;
+			FillRect(x, y, w, 30, b0, 14) ;
 			int tx = x + 12 ;
-			if (star) { drawStar(tx, y + 8, on ? bg : acc) ; tx += 22 ; }
-			DrawText(tx, y + 8, l.c_str(), on ? bg : fg, 1) ;
+			if (star) { drawStar(tx, y + 7, t0) ; tx += 22 ; }
+			DrawText(tx, y + 7, l.c_str(), t0, 1) ;
 			x += w + 8 ;
 		}
-		y += 46 ;
+		y += 38 ;
 	}
+	y += 6 ;
 	// los sonidos
 	int n = (int)entries_.size() ;
 	const int RH = 46, LX = 24, LW = PW - 32 ;
