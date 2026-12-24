@@ -98,8 +98,17 @@ de 2027.
      instante sino cuando el sistema lo tenga listo (por ejemplo al
      empezar la siguiente vuelta del loop). El tono no afecta a Link ni
      al compás, así que esperar no desacomoda nada.
-   - Navegador (18 dic): darle una shineada a su organización. Primero
-     capturas de cómo está y lo que le estorba a Ernesto; luego mockup.
+   - Navegador (23 dic, mockup-navegador-embudo aprobado): sin la columna
+     de categorías fija. Select sostenido = embudo: arriba solo lo que acepta
+     la pista (MIDI: Kits · Multicapa · Sintes · Samples · ★; audio: Loops ·
+     Grabados · ★); ◀ ▶ elige, ▼ entra, ▲ regresa; el camino queda visible
+     (Sintes › bass); sin criterio no se muestra nada; en cuanto hay uno,
+     salen los resultados (con cuántos). Al final ▼ ▲ recorren y se oyen.
+     Al soltar Select: sobre un sonido lo carga (se deshace); sobre una
+     categoría te deja en esa ruta. X = ★ en todo (samples también),
+     Y sale a donde estabas, L2 pre-escucha. Fuera "X oye" y "Y cierra".
+     Después (parte 2): tags propios en carpetas y sonidos, con la lista de
+     los ya creados como al guardar un preset.
    - Deshacer global (23 dic): Select + L / R deshace lo último que se
      hizo en cualquier pantalla (Session, clip, instrumento, kit, onda,
      FX, mixer), como en Live; te quedas donde estás y el aviso dice
