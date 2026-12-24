@@ -133,5 +133,25 @@ private:
 	void setTag(int t) ;
 	void drawTags(int y, GUIColor fg, GUIColor bg, GUIColor acc, GUIColor dim) ;
 	SampleInstrument *curInstr() ;
+	// trk2als: el EMBUDO (Select sostenido): arriba solo lo que esta pista
+	// puede cargar; ◀ ▶ elige, ▼ entra, ▲ regresa; el camino queda visible;
+	// sin criterio no se muestra nada; al soltar Select, sobre un sonido lo
+	// carga y sobre una categoría te deja ahí
+	struct EmbOpt { std::string label ; std::string path ; int tag ; } ;
+	bool emb_ ;                       // Select sostenido
+	bool embList_ ;                   // al final del embudo: ya son sonidos
+	bool embListPush_ ;               // (se llegó a la lista entrando a una opción: al regresar, sale de ella)
+	int embSel_ ;                     // la opción de arriba (-1: ninguna)
+	std::vector<EmbOpt> embOpts_ ;
+	std::vector<EmbOpt> embTrail_ ;   // el camino (Sintes › bass)
+	std::string embFrom_ ;            // dónde estaba antes (si no se eligió nada, ahí se queda)
+	int embFromSel_, embFromCol_ ;
+	void embStart() ;
+	void embEnd() ;                   // soltó Select
+	bool embButton(unsigned short mask) ;
+	void embOptions(const EmbOpt *in) ;   // las opciones dentro de in (0: las de arriba)
+	void embResults() ;               // los sonidos de lo elegido (o del camino)
+	void embCollect(const std::string &path, int tag, std::vector<std::string> &out) ;
+	void drawEmb() ;
 } ;
 #endif

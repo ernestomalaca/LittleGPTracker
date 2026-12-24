@@ -41,6 +41,7 @@ static int autoCloseOn = -1 ;
 // renglón con su carpeta). Una categoría más, la última de la izquierda
 static const char *FAV = "*fav" ;   // (con * no puede ser una carpeta de verdad)
 static const char *TAGV = "*tag" ;   // trk2als: todos los de una etiqueta
+static const char *EMBV = "*emb" ;   // trk2als: lo que sale en el embudo (cada uno trae su carpeta)
 static std::vector<std::string> &favs() {
 	static std::vector<std::string> list ;
 	static bool loaded = false ;
@@ -111,6 +112,9 @@ PresetDialog::PresetDialog(View &view, bool forSave, int kind)
 	pickInstr_ = -1 ;
 	tag_ = -1 ;
 	bBack_ = bCombo_ = false ;
+	emb_ = embList_ = embListPush_ = false ;
+	embSel_ = -1 ;
+	embFromSel_ = 0 ; embFromCol_ = 1 ;
 	tagsOn_ = kind_ != InstrumentPresets::PK_KIT ;   // (los kits no llevan etiqueta)
 	InstrumentPresets::ForgetLibCounts() ;   // por si se agregaron samples (p. ej. desde chancho.local)
 	folder_ = InstrumentPresets::LastFolder() ;   // se abre donde se quedó
@@ -267,7 +271,7 @@ static bool splitSf2(const std::string &full, std::string &file, int &idx) {
 }
 
 std::string PresetDialog::full(const std::string &n) {
-	if (folder_ == FAV || folder_ == TAGV) return n ;   // en Favoritos (y en una etiqueta) cada uno trae su carpeta
+	if (folder_ == FAV || folder_ == TAGV || folder_ == EMBV) return n ;   // en Favoritos (y en una etiqueta) cada uno trae su carpeta
 	return folder_.empty() ? n : folder_ + "/" + n ;
 }
 
@@ -389,6 +393,20 @@ void PresetDialog::load() {
 	if (folder_ == FAV) {   // los favoritos que todavía existen (y son del tipo que se busca)
 		std::vector<std::string> &f = favs() ;
 		for (size_t i = 0; i < f.size(); i++) {
+			if (InstrumentPresets::IsLib(f[i])) {   // trk2als: un archivo de la samplelib (solo al elegir samples)
+				if (!pick_) continue ;
+				bool sf2 = isSf2Name(f[i]) ;
+				if (pick_ == PICK_SF2 && !sf2) continue ;
+				if ((pick_ == PICK_WAV || pick_ == PICK_LOOP) && sf2) continue ;
+				if (!InstrumentPresets::LibPath(f[i]).Exists()) continue ;
+				e.kind = K_PRESET ;
+				e.name = f[i] ;
+				e.ptype = sf2 ? InstrumentPresets::PK_MULTI : InstrumentPresets::PK_SAMPLE ;
+				e.zones = 0 ;
+				entries_.push_back(e) ;
+				continue ;
+			}
+			if (pick_) continue ;   // (al elegir samples: solo samples)
 			InstrumentPresets::Info info ;
 			if (!InstrumentPresets::Describe(f[i], info)) continue ;
 			if (kind_ >= 0 && info.kind != kind_) continue ;
@@ -989,6 +1007,7 @@ void PresetDialog::drawTags(int y, GUIColor fg, GUIColor bg, GUIColor acc, GUICo
 
 void PresetDialog::drawShapes() {
 	marqLen_ = marqRoom_ = 0 ;
+	if (emb_) { drawEmb() ; return ; }   // trk2als: el embudo
 	const int PX = 8, PY = 8, PW = 624, PH = 464 ;
 	DrawPanel(PX, PY, PW, PH) ;
 	GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL) ;
@@ -1079,7 +1098,7 @@ void PresetDialog::drawShapes() {
 			FillRect(sx, sy, ss, ss, c1, 7) ;
 			FillRect(sx + 13, sy + 13, ss - 13, ss - 13, c2, 9) ;
 			if (isCurrent(e)) checkBadge(sx + ss - 15, sy + ss - 15, fg, bg) ;   // el que tiene la pista
-			if (!pick_ && isFav(full(e.name))) {   // favorito: la estrellita arriba a la izquierda
+			if (isFav(full(e.name))) {   // favorito: la estrellita arriba a la izquierda
 				FillRect(sx - 4, sy - 4, 19, 19, bg, 9) ;
 				drawStar(sx - 2, sy - 2, acc) ;
 			}
@@ -1243,19 +1262,15 @@ void PresetDialog::drawShapes() {
 		DrawText(32, BY + 9, h, dim, 1) ;
 		if (!forSave_ && col_ != 2) {   // (en las etiquetas, la ayuda ocupa todo)
 			int x = R ;
-			if (launcher_) {
-				x -= 16 * 8 ;
-				DrawText(x, BY + 9, "Y cierra", autoClose() ? acc : dim, 1) ;
+			{   // trk2als: Y sale a donde estabas; X: el elegido a favoritos (o fuera)
+				x -= 16 * 6 ;
+				DrawText(x, BY + 9, "Y sale", dim, 1) ;
 				x -= 16 ;
-			}
-			if (!pick_) {   // X: el elegido a favoritos (o fuera)
 				bool on = col_ == 1 && !entries_.empty() && entries_[selected_].kind == K_PRESET &&
 				          isFav(full(entries_[selected_].name)) ;
-				x -= 16 * 5 ;
-				DrawText(x, BY + 9, "X fav", on ? acc : dim, 1) ;
-			} else {
-				x -= 16 * 5 ;
-				DrawText(x, BY + 9, "X oye", previewEnabled() ? acc : dim, 1) ;
+				x -= 16 * 3 ;
+				DrawText(x, BY + 9, "X", on ? acc : dim, 1) ;
+				drawStar(x + 22, BY + 10, on ? acc : dim) ;
 			}
 		}
 	}
@@ -1289,6 +1304,14 @@ void PresetDialog::OnDelete() {
 }
 
 void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
+	// trk2als: el EMBUDO: mientras Select está sostenido (la ventana no recibe
+	// Select en la máscara: se lee del botón físico)
+	{
+		bool selNow = (View::physMask_ & EPBM_SELECT) != 0 ;
+		if (!emb_ && selNow && pressed && mask == 0 && !forSave_ && !HasModal()) { embStart() ; return ; }
+		if (emb_ && !selNow) { embEnd() ; return ; }
+		if (emb_) { if (pressed) embButton(mask) ; isDirty_ = true ; return ; }
+	}
 	// trk2als: B + A sobre un sonido: borrarlo (antes pregunta; los de fábrica no)
 	if (pressed && (mask & EPBM_A) && (bAt_ || (mask & EPBM_B)) && col_ == 1 && !pick_ && !forSave_ &&
 	    !entries_.empty() && entries_[selected_].kind == K_PRESET) {
@@ -1338,11 +1361,13 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 	}
 	isDirty_ = true ;
 	int n = (int)entries_.size() ;
-	if (mask == EPBM_Y && launcher_ && !forSave_) {   // cerrar al cargar: sí / no
-		setAutoClose(!autoClose()) ;
+	if (mask == EPBM_Y && !forSave_) {   // trk2als: Y sale a donde estabas (lo que se cargó, se queda)
+		stopPreview() ;
+		if (pick_) pickLast() = folder_ ; else InstrumentPresets::LastFolder() = folder_ ;
+		EndModal(launcher_ ? PD_CLOSED : 0) ;
 		return ;
 	}
-	if (mask == EPBM_X && !forSave_ && !pick_) {   // trk2als: el sonido elegido, a favoritos (o fuera)
+	if (mask == EPBM_X && !forSave_) {   // trk2als: el sonido elegido, a favoritos (o fuera; samples también)
 		if (col_ != 1 || entries_.empty() || entries_[selected_].kind != K_PRESET) return ;
 		std::string name = full(entries_[selected_].name) ;
 		bool now = toggleFav(name) ;
@@ -1483,4 +1508,359 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 
 std::string PresetDialog::GetSelected() {
 	return chosen_ ;
+}
+
+// ===========================================================================
+// trk2als: el EMBUDO (Select sostenido)
+// ===========================================================================
+
+static std::string embLeaf(const std::string &n) {
+	std::string l = leafOf(n) ;
+	if (l.size() > 4 && (l.compare(l.size() - 4, 4, ".wav") == 0 || l.compare(l.size() - 4, 4, ".WAV") == 0))
+		l = l.substr(0, l.size() - 4) ;
+	return l ;
+}
+
+void PresetDialog::embStart() {
+	stopPreview() ;
+	embFrom_ = folder_ ;
+	embFromSel_ = selected_ ;
+	embFromCol_ = col_ ;
+	emb_ = true ;
+	embList_ = false ;
+	embTrail_.clear() ;
+	embOptions(0) ;
+	embSel_ = -1 ;
+	entries_.clear() ;
+	folder_ = EMBV ;
+	selected_ = top_ = 0 ;
+	isDirty_ = true ;
+}
+
+// las opciones: arriba, las categorías que acepta esta pista (las del árbol);
+// adentro, sus subcarpetas; una carpeta sin subcarpetas pero con sonidos de
+// varias etiquetas: las etiquetas
+void PresetDialog::embOptions(const EmbOpt *in) {
+	MixerYield yieldMixer ;
+	embOpts_.clear() ;
+	EmbOpt o ;
+	o.tag = -1 ;
+	if (!in) {
+		if (tree_.empty()) buildTree() ;
+		std::string lf = InstrumentPresets::LibFolder() ;
+		for (size_t i = 0; i < tree_.size(); i++) {
+			const Node &n = tree_[i] ;
+			if (n.depth != 0 || n.path.empty()) continue ;          // (los sueltos, no)
+			if (pick_ && n.path == lf) continue ;                     // (la raíz de la librería: ya son sus carpetas)
+			if (n.path == FAV) continue ;                             // (al final)
+			o.label = n.label ; o.path = n.path ;
+			embOpts_.push_back(o) ;
+		}
+		o.label = "* Favoritos" ; o.path = FAV ;
+		embOpts_.push_back(o) ;
+		return ;
+	}
+	if (in->path == FAV || in->tag >= 0) return ;   // (ya no hay más adentro)
+	std::vector<std::string> folders, files ;
+	if (InstrumentPresets::IsLib(in->path)) {
+		int what = pick_ ? pickWhat() : (int)InstrumentPresets::LIB_WAV ;
+		InstrumentPresets::ListLib(in->path, folders, files, what) ;
+		for (size_t i = 0; i < folders.size(); i++) {
+			std::string p = in->path + "/" + folders[i] ;
+			if (!InstrumentPresets::CountLib(p, what)) continue ;
+			o.label = folders[i] ; o.path = p ;
+			embOpts_.push_back(o) ;
+		}
+		return ;
+	}
+	InstrumentPresets::ListFolder(in->path, folders, files) ;
+	for (size_t i = 0; i < folders.size(); i++) {
+		std::string p = in->path + "/" + folders[i] ;
+		if (!folderOk(p)) continue ;
+		o.label = folders[i] ; o.path = p ;
+		embOpts_.push_back(o) ;
+	}
+	// (Samples: la librería de samples también es una opción)
+	if (in->path == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE) && InstrumentPresets::LibExists()) {
+		std::string lf = InstrumentPresets::LibFolder() ;
+		bool have = false ;
+		for (size_t i = 0; i < embOpts_.size(); i++) have = have || embOpts_[i].path == lf ;
+		if (!have) { o.label = leafOf(lf) ; o.path = lf ; embOpts_.push_back(o) ; }
+	}
+	if (!embOpts_.empty() || files.empty()) return ;
+	// sin subcarpetas: ¿etiquetas?
+	int seen[InstrumentPresets::TAG_COUNT] ;
+	for (int t = 0; t < InstrumentPresets::TAG_COUNT; t++) seen[t] = 0 ;
+	int kinds = 0 ;
+	for (size_t i = 0; i < files.size() && i < 200; i++) {
+		InstrumentPresets::Info info ;
+		if (!InstrumentPresets::Describe(in->path + "/" + files[i], info)) continue ;
+		if (info.tag >= 0 && info.tag < InstrumentPresets::TAG_COUNT && !seen[info.tag]++) kinds++ ;
+	}
+	if (kinds < 2) return ;
+	for (int t = 0; t < InstrumentPresets::TAG_COUNT; t++) {
+		if (!seen[t]) continue ;
+		o.label = InstrumentPresets::TagName(t) ; o.path = in->path ; o.tag = t ;
+		embOpts_.push_back(o) ;
+	}
+}
+
+// los sonidos de path (con lo de sus subcarpetas); tag >= 0: solo esos
+void PresetDialog::embCollect(const std::string &path, int tag, std::vector<std::string> &out) {
+	const size_t CAP = 400 ;
+	if (path == FAV) {
+		std::vector<std::string> &f = favs() ;
+		for (size_t i = 0; i < f.size() && out.size() < CAP; i++) {
+			bool lib = InstrumentPresets::IsLib(f[i]) ;
+			if (lib != (pick_ != 0)) continue ;   // (samples al elegir samples; si no, sonidos)
+			if (lib) {
+				bool sf2 = isSf2Name(f[i]) ;
+				if (pick_ == PICK_SF2 && !sf2) continue ;
+				if ((pick_ == PICK_WAV || pick_ == PICK_LOOP) && sf2) continue ;
+			} else if (kind_ >= 0) {
+				InstrumentPresets::Info info ;
+				if (!InstrumentPresets::Describe(f[i], info) || info.kind != kind_) continue ;
+			}
+			out.push_back(f[i]) ;
+		}
+		return ;
+	}
+	std::vector<std::string> folders, files ;
+	if (InstrumentPresets::IsLib(path)) {
+		int what = pick_ ? pickWhat() : (int)InstrumentPresets::LIB_WAV ;
+		InstrumentPresets::ListLib(path, folders, files, what) ;
+		for (size_t i = 0; i < files.size() && out.size() < CAP; i++) out.push_back(path + "/" + files[i]) ;
+		for (size_t i = 0; i < folders.size() && out.size() < CAP; i++) embCollect(path + "/" + folders[i], tag, out) ;
+		return ;
+	}
+	InstrumentPresets::ListFolder(path, folders, files) ;
+	for (size_t i = 0; i < files.size() && out.size() < CAP; i++) {
+		std::string p = path.empty() ? files[i] : path + "/" + files[i] ;
+		if (tag >= 0 || kind_ >= 0) {
+			InstrumentPresets::Info info ;
+			if (!InstrumentPresets::Describe(p, info)) continue ;
+			if (tag >= 0 && info.tag != tag) continue ;
+			if (kind_ >= 0 && info.kind != kind_) continue ;
+		}
+		out.push_back(p) ;
+	}
+	for (size_t i = 0; i < folders.size() && out.size() < CAP; i++) {
+		std::string p = path + "/" + folders[i] ;
+		if (folderOk(p)) embCollect(p, tag, out) ;
+	}
+	// (Samples: también la librería)
+	if (path == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE) && InstrumentPresets::LibExists() && out.size() < CAP)
+		embCollect(InstrumentPresets::LibFolder(), tag, out) ;
+}
+
+void PresetDialog::embResults() {
+	MixerYield yieldMixer ;
+	stopPreview() ;
+	entries_.clear() ;
+	selected_ = top_ = 0 ;
+	const EmbOpt *o = embSel_ >= 0 && embSel_ < (int)embOpts_.size() ? &embOpts_[embSel_] :
+	                  (!embTrail_.empty() ? &embTrail_.back() : 0) ;
+	if (!o) return ;   // sin criterio: nada
+	std::vector<std::string> names ;
+	embCollect(o->path, o->tag, names) ;
+	Entry e ;
+	e.kind = K_PRESET ;
+	e.zones = 0 ;
+	for (size_t i = 0; i < names.size(); i++) {
+		e.name = names[i] ;
+		e.ptype = InstrumentPresets::IsLib(names[i]) ? (isSf2Name(names[i]) ? InstrumentPresets::PK_MULTI : InstrumentPresets::PK_SAMPLE)
+		          : folderKind(names[i].substr(0, names[i].find('/'))) ;
+		if (e.ptype < 0) e.ptype = InstrumentPresets::PK_SAMPLE ;
+		entries_.push_back(e) ;
+	}
+}
+
+bool PresetDialog::embButton(unsigned short mask) {
+	int on = (int)embOpts_.size() ;
+	int n = (int)entries_.size() ;
+	if (embList_) {   // al final: los sonidos
+		if (mask == EPBM_DOWN && n) { selected_ = (selected_ + 1) % n ; schedulePreview() ; return true ; }
+		if (mask == EPBM_UP && selected_ > 0) { selected_-- ; schedulePreview() ; return true ; }
+		if (mask == EPBM_UP || mask == EPBM_LEFT) {   // de regreso al paso de antes
+			stopPreview() ;
+			embList_ = false ;
+			col_ = embFromCol_ ;
+			if (!embListPush_) { embSel_ = -1 ; embResults() ; return true ; }   // (las opciones de este mismo paso)
+			EmbOpt back = embTrail_.back() ;
+			embTrail_.pop_back() ;
+			embOptions(embTrail_.empty() ? 0 : &embTrail_.back()) ;
+			embSel_ = -1 ;
+			for (int i = 0; i < (int)embOpts_.size(); i++)
+				if (embOpts_[i].path == back.path && embOpts_[i].tag == back.tag) embSel_ = i ;
+			embResults() ;
+			return true ;
+		}
+		return true ;
+	}
+	if ((mask == EPBM_LEFT || mask == EPBM_RIGHT) && on) {
+		if (embSel_ < 0) embSel_ = mask == EPBM_RIGHT ? 0 : on - 1 ;
+		else embSel_ = (embSel_ + (mask == EPBM_RIGHT ? 1 : on - 1)) % on ;
+		embResults() ;
+		return true ;
+	}
+	if (mask == EPBM_DOWN) {
+		if (embSel_ < 0) {   // sin elegir arriba: a los sonidos del camino
+			if (!embTrail_.empty() && n) { embList_ = true ; embListPush_ = false ; col_ = 1 ; selected_ = 0 ; schedulePreview() ; }
+			return true ;
+		}
+		EmbOpt in = embOpts_[embSel_] ;
+		embTrail_.push_back(in) ;
+		embOptions(&embTrail_.back()) ;
+		embSel_ = -1 ;
+		embResults() ;
+		if (embOpts_.empty()) {   // fin del embudo: ya son sonidos
+			embList_ = true ;
+			embListPush_ = true ;
+			col_ = 1 ;
+			selected_ = 0 ;
+			schedulePreview() ;
+		}
+		return true ;
+	}
+	if (mask == EPBM_UP && !embTrail_.empty()) {
+		EmbOpt back = embTrail_.back() ;
+		embTrail_.pop_back() ;
+		embOptions(embTrail_.empty() ? 0 : &embTrail_.back()) ;
+		embSel_ = -1 ;
+		for (int i = 0; i < (int)embOpts_.size(); i++)
+			if (embOpts_[i].path == back.path && embOpts_[i].tag == back.tag) embSel_ = i ;
+		embResults() ;
+		return true ;
+	}
+	return true ;
+}
+
+// soltó Select
+void PresetDialog::embEnd() {
+	emb_ = false ;
+	isDirty_ = true ;
+	if (embList_ && !entries_.empty()) {   // sobre un sonido: se carga
+		std::string chosen = entries_[selected_].name ;
+		size_t sl = chosen.rfind('/') ;
+		folder_ = sl == std::string::npos ? std::string("") : chosen.substr(0, sl) ;
+		std::string leaf = sl == std::string::npos ? chosen : chosen.substr(sl + 1) ;
+		load() ;
+		buildTree() ;
+		selected_ = 0 ;
+		for (size_t i = 0; i < entries_.size(); i++) if (entries_[i].name == leaf) selected_ = int(i) ;
+		col_ = 1 ;
+		embList_ = false ;
+		if (!entries_.empty() && entries_[selected_].name == leaf) ProcessButtonMask(EPBM_A, true) ;
+		return ;
+	}
+	embList_ = false ;
+	const EmbOpt *o = embSel_ >= 0 && embSel_ < (int)embOpts_.size() ? &embOpts_[embSel_] :
+	                  (!embTrail_.empty() ? &embTrail_.back() : 0) ;
+	if (!o) {   // no eligió nada: como estaba
+		folder_ = embFrom_ ;
+		load() ;
+		selected_ = entries_.empty() ? 0 : std::min(embFromSel_, (int)entries_.size() - 1) ;
+		col_ = embFromCol_ ;
+		return ;
+	}
+	EmbOpt go = *o ;
+	if (go.tag >= 0) { allFolder_ = go.path ; tag_ = -1 ; setTag(go.tag) ; col_ = entries_.empty() ? 2 : 1 ; return ; }
+	folder_ = go.path ;
+	load() ;
+	buildTree() ;
+	col_ = entries_.empty() ? 0 : 1 ;
+	if (col_ == 1) schedulePreview() ;
+}
+
+void PresetDialog::drawEmb() {
+	const int PX = 8, PY = 8, PW = 624, PH = 464 ;
+	DrawPanel(PX, PY, PW, PH) ;
+	GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL) ;
+	GUIColor acc = ColorOf(CD_HILITE2), dim = Mix(bg, fg, 50), card = Mix(bg, fg, 10) ;
+	GUIColor chipBg = Mix(bg, fg, 14), yel = ColorOf(CD_HILITE1) ;
+	// el título: el camino, o la pregunta
+	std::string t ;
+	for (size_t i = 0; i < embTrail_.size(); i++) t += (i ? " / " : "") + embTrail_[i].label ;
+	if (t.empty()) t = "¿QUE CARGAS?" ;
+	if (TextLen(t) > 24) t = ".." + t.substr(t.size() - 22) ;
+	DrawText(32, 24, t.c_str(), acc, 1) ;
+	// "SEL" sostenido
+	FillRect(PX + PW - 24 - 64, 18, 64, 28, yel, 12) ;
+	DrawText(PX + PW - 24 - 56, 24, "SEL", bg, 1) ;
+	int y = 60 ;
+	// el camino, en chips chiquitos
+	if (!embTrail_.empty()) {
+		int x = 24 ;
+		for (size_t i = 0; i < embTrail_.size(); i++) {
+			std::string l = embTrail_[i].label ;
+			int w = 8 * (int)TextLen(l) + 16 ;
+			if (x + w > PX + PW - 24) break ;
+			FillRect(x, y, w, 22, Mix(bg, acc, 25), 10) ;
+			DrawText(x + 8, y + 5, l.c_str(), acc, 0) ;
+			x += w + 4 ;
+			if (i + 1 < embTrail_.size()) { DrawText(x, y + 5, ">", dim, 0) ; x += 14 ; }
+		}
+		y += 30 ;
+	}
+	// cuántos (junto a SEL)
+	if (!entries_.empty() || embSel_ >= 0 || !embTrail_.empty()) {
+		char b[16] ;
+		snprintf(b, sizeof(b), "%d", (int)entries_.size()) ;
+		DrawText(PX + PW - 24 - 64 - 12 - 16 * (int)strlen(b), 24, b, yel, 1) ;
+	}
+	// las opciones (si no es el final)
+	if (!embList_) {
+		int x = 24 ;
+		for (int i = 0; i < (int)embOpts_.size(); i++) {
+			std::string l = embOpts_[i].label ;
+			bool star = embOpts_[i].path == FAV ;
+			if (star) l = "Favoritos" ;
+			int w = 16 * (int)TextLen(l) + 24 + (star ? 22 : 0) ;
+			if (x + w > PX + PW - 24 - 48) { x = 24 ; y += 40 ; }
+			bool on = i == embSel_ ;
+			FillRect(x, y, w, 32, on ? fg : chipBg, 14) ;
+			int tx = x + 12 ;
+			if (star) { drawStar(tx, y + 8, on ? bg : acc) ; tx += 22 ; }
+			DrawText(tx, y + 8, l.c_str(), on ? bg : fg, 1) ;
+			x += w + 8 ;
+		}
+		y += 46 ;
+	}
+	// los sonidos
+	int n = (int)entries_.size() ;
+	const int RH = 46, LX = 24, LW = PW - 32 ;
+	int rows = (PY + PH - 50 - y) / RH ;
+	if (rows < 1) rows = 1 ;
+	if (n == 0) {
+		const char *m = (embSel_ < 0 && embTrail_.empty()) ? "elige con < >" : "nada aqui" ;
+		DrawText(PX + PW / 2 - 8 * (int)strlen(m), y + 40, m, dim, 1) ;
+	}
+	if (selected_ < top_) top_ = selected_ ;
+	if (selected_ >= top_ + rows) top_ = selected_ - rows + 1 ;
+	for (int i = 0; i < rows && top_ + i < n; i++) {
+		const Entry &e = entries_[top_ + i] ;
+		int ry = y + i * RH ;
+		bool sel = embList_ && top_ + i == selected_ ;
+		if (sel) { FillRect(LX, ry, LW, RH - 6, card, 8) ; FrameRect(LX, ry, LW, RH - 6, acc, 8, 2) ; }
+		GUIColor c1 = kindColor(e.ptype, false), c2 = kindColor(e.ptype, true) ;
+		if (!embList_) { c1 = Mix(bg, c1, 45) ; c2 = Mix(bg, c2, 45) ; }
+		FillRect(LX + 8, ry + 5, 30, 30, c1, 6) ;
+		FillRect(LX + 18, ry + 15, 20, 20, c2, 7) ;
+		std::string nm = embLeaf(e.name) ;
+		if (TextLen(nm) > 30) nm = nm.substr(0, 29) + ".." ;
+		DrawText(LX + 50, ry + 4, nm.c_str(), embList_ ? fg : dim, 1) ;
+		std::string sub = e.name.substr(0, e.name.rfind('/') == std::string::npos ? 0 : e.name.rfind('/')) ;
+		size_t s1 = sub.find('/') ;
+		if (s1 != std::string::npos) sub = sub.substr(s1 + 1) ;
+		for (size_t k = 0; (k = sub.find('/', k)) != std::string::npos; k += 3) sub.replace(k, 1, " / ") ;
+		if (TextLen(sub) > 60) sub = ".." + sub.substr(sub.size() - 58) ;
+		DrawText(LX + 50, ry + 24, sub.c_str(), dim, 0) ;
+		if (isFav(e.name)) drawStar(LX + LW - 30, ry + 12, acc) ;
+	}
+	// el pie
+	const int BY = PY + PH - 40 ;
+	if (embList_) DrawText(32, BY + 9, "v^ recorre <sale", dim, 1) ;
+	else DrawText(32, BY + 9, "<> elige v entra ^sale", dim, 1) ;
+	const char *rel = embList_ ? "suelta SEL: carga" : "suelta SEL" ;
+	DrawText(PX + PW - 24 - 16 * (int)TextLen(rel), BY + 9, rel, acc, 1) ;
 }
