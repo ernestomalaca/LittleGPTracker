@@ -598,15 +598,9 @@ void PresetDialog::goBack() {
 			if (entries_[i].kind == K_FOLDER && entries_[i].name == child) selected_ = int(i) ;
 		return ;
 	}
-	if (!forSave_) {   // trk2als: sin columna: de una categoría, a la raíz (sus carpetas)
-		if (!pick_ && !folder_.empty() && folder_ != FAV) {
-			std::string child = folder_ + "/" ;
-			folder_ = "" ;
-			load() ;
-			for (size_t i = 0; i < entries_.size(); i++)
-				if (entries_[i].kind == K_FOLDER && entries_[i].name == child) selected_ = int(i) ;
-		} else if (folder_ == FAV) { folder_ = "" ; load() ; }
-		col_ = 1 ;
+	if (!forSave_) {   // trk2als: sin columna: de la primera carpeta, B sale del navegador (como siempre)
+		if (pick_) pickLast() = folder_ ; else InstrumentPresets::LastFolder() = folder_ ;
+		EndModal(launcher_ ? PD_CLOSED : 0) ;
 		return ;
 	}
 	col_ = 0 ;
