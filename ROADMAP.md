@@ -118,6 +118,14 @@ de 2027.
      cada kit guarda su historia. Select + ▲ ▼ en FX intercambia FX 1 y
      FX 2 con sus curvas. Volumen master y de la consola sin clicks.
      Probado en el simulador.
+   - Presets unificados (23 dic): guardar = Select + A en cualquier pantalla
+     del instrumento (kits incluidos), con una ventana al estilo del embudo
+     (etiqueta, carpeta o nueva, nombre); fuera las cajas "cargar / guardar
+     preset" de MÁS. Los presets llevan sus FX (los dos lugares) y la
+     sugerencia de envíos (ECO / REV). Guardar nunca pisa el original: sale
+     "El espanto-1", "-2"... marcado como custom (los de fábrica del Chancho
+     core no se tocan). Pensado para el Chancho core (sonidos hechos desde
+     cero, con FX y envíos). Mockup antes de programar.
 5. **Mejoras chicas.** Link y MIDI de teclado (notas, conectar y
    desconectar sin sustos).
    MIDI por Bluetooth (14 dic): la consola sí lo acepta (BlueZ 5.82 con
@@ -189,6 +197,9 @@ de 2027.
    un teclado MIDI en la sexta pista, todo a la vez.
 
 ## 1.1 · Ida y vuelta con Live
+- (23 dic) Presets con FX y envíos: en el export, un Rack; o Chancho Sinte
+  con los efectos a bordo. Plugins de reverb y delay de Chancho para el
+  export (después).
 
 Que una rola hecha en Chancho suene igual en Live.
 
