@@ -222,7 +222,6 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
                     if (viewData_->mixerCol_ != last || !masterShown()) masterPrevCol_ = viewData_->mixerCol_;
                     masterOn_ = true;
                     viewData_->mixerCol_ = last;
-                    if (fxRow_ == ROW_VOL) fxRow_ = ROW_FX1;   // (el master no tiene fader que mover)
                 } else {
                     masterOn_ = false;
                     if (masterPrevCol_ >= 0) { viewData_->mixerCol_ = masterPrevCol_; masterPrevCol_ = -1; }
@@ -234,6 +233,7 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
         }
         // trk2als: A + L (como en el instrumento) o Select + A: la curva de
         // ese renglón en el clip que suena
+        if ((p == (EPBM_A | EPBM_L) || p == (EPBM_SELECT | EPBM_A)) && fxRow_ == ROW_VOL && viewData_->mixerCol_ == stripCols() - 1 && masterShown()) return;   // (el master no lleva curva)
         if (p == (EPBM_A | EPBM_L) || p == (EPBM_SELECT | EPBM_A)) {
             aSnapOn_ = false;
             if (touching_ || capping_) moveEnd();
@@ -250,6 +250,27 @@ void MixerView::ProcessButtonMask(unsigned short mask, bool pressed) {
             if ((mask & EPBM_B) && (mask & EPBM_A)) { aSnapOn_ = false; fxDelete(); return; }
             if (mask == EPBM_A) { aSnapOn_ = false; fxOpen(); return; }
             if (mask & EPBM_A) return;   // (A + flechas: nada aquí)
+        }
+        // trk2als: el fader del master: el volumen del proyecto (el mismo de
+        // Proyecto > Volumen). A + arriba / abajo de 1 dB en 1 dB, A + lados
+        // fino, B + A a 0 dB. Sin mute ni solo (el master no se mutea)
+        if (fxRow_ == ROW_VOL && viewData_->mixerCol_ == stripCols() - 1 && masterShown()) {
+            Variable *mv = viewData_->project_->FindVariable(VAR_MASTERVOL);
+            if (mv && (mask & EPBM_B) && (mask & EPBM_A)) { mv->SetInt(100); isDirty_ = true; return; }
+            if (mv && (mask & EPBM_A) && (mask & (EPBM_UP | EPBM_DOWN | EPBM_LEFT | EPBM_RIGHT))) {
+                int v = mv->GetInt(), nv = v;
+                if (mask & (EPBM_UP | EPBM_DOWN)) {   // (la ganancia es (v/100)^4: 80·log10 dB)
+                    float db = floorf(80.0f * log10f(v / 100.0f) + 0.5f) + ((mask & EPBM_UP) ? 1.0f : -1.0f);
+                    nv = int(100.0f * powf(10.0f, db / 80.0f) + 0.5f);
+                    if ((mask & EPBM_UP) && nv <= v) nv = v + 1;
+                    if ((mask & EPBM_DOWN) && nv >= v) nv = v - 1;
+                } else nv = v + ((mask & EPBM_RIGHT) ? 1 : -1);
+                if (nv < 10) nv = 10;
+                if (nv > 100) nv = 100;
+                if (nv != v) { mv->SetInt(nv); isDirty_ = true; }
+                return;
+            }
+            if ((p & EPBM_B) && (p & (EPBM_SELECT | EPBM_START))) return;
         }
         // mute y solo como en la Session (el gesto de LSDJ): B + Select mutea
         // la pista elegida, B + Start la deja sola; B sola quita lo que haya
@@ -552,7 +573,7 @@ void MixerView::DrawView() {
         mixerRow_ = 1;
         drawStrips();
         drawHelpBar(fxRow_ <= ROW_FX2 ? "A:abrir el efecto;B+SEL:apagar / prender;B+A:borrarlo;SEL+L:deshacer;SEL+R:rehacer;^v:FX, envíos, volumen;<>:elegir pista;START:play / stop"
-                    : fxRow_ == ROW_VOL ? "<>:elegir pista;^:sus envíos y efectos;A+^v:volumen;A+<>:volumen, fino;B+A:volumen a tope;B+SEL:mute;B+START:solo;B:quitar mutes y solos;R:ver el master;L:quitarlo;START:play / stop;SEL+^:a la Session"
+                    : fxRow_ == ROW_VOL ? "<>:elegir pista;^:sus envíos y efectos;A+^v:volumen;A+<>:volumen, fino;B+A:volumen a tope;B+SEL:mute;B+START:solo;B:quitar mutes y solos;R:ver el master;master:su fader es el volumen del proyecto;L:quitarlo;START:play / stop;SEL+^:a la Session"
                                : "<>:elegir pista;^v:FX, envíos, volumen;A+^v:cuánto manda;A+<>:de 1 en 1;B+A:no manda nada;SEL+clic de palanca:mapear el envío;clic con la palanca empujada:fijar;master, ECO:A+<> cada cuánto;master, ECO:A+^v cuánto regresa;master, REV:A+^v tamaño;master, REV:A+<> brillo;START:play / stop;SEL+^:a la Session");
         if (mapState_) {   // trk2als: mapear el envío
             std::string name, line;
@@ -1085,7 +1106,25 @@ void MixerView::drawStrips() {
         FillRect(x, PY, w, PH, panel, 8);
         if (!lastFree) FrameRect(x, PY, w, PH, dim, 8, 2);   // encima de una pista: se nota que es otra cosa
         DrawText(x + (w - 48) / 2, PY + 10, "MAS", dim, 1);
-        drawMeter(x + (w - 23) / 2, TOP + 12, HT - 14, vuShown_[16], vuShown_[17], slot, player->Clipped());
+        // trk2als: su fader, como el de las pistas: el triángulo pegado al
+        // medidor y abajo los dB (el volumen del proyecto)
+        const int MT = TOP + 12, MH = HT - 14;
+        int mx = x + (w - 23) / 2 + 7;
+        drawMeter(mx, MT, MH, vuShown_[16], vuShown_[17], slot, player->Clipped());
+        int mvol = project->GetMasterVolume();
+        float mdb = 80.0f * log10f((mvol > 0 ? mvol : 1) / 100.0f);
+        float mfr = (mdb + 48.0f) / 48.0f;
+        if (mfr < 0) mfr = 0;
+        {
+            int vy = MT + MH - int(MH * mfr);
+            for (int k = 0; k < 14; k++) { int hh = 5 - 5 * k / 14 ; FillRect(mx - 18 + k, vy - hh, 1, 2 * hh + 1, fg); }
+        }
+        {
+            char t[8];
+            snprintf(t, sizeof(t), "%+d", int(mdb < 0 ? mdb - 0.5f : mdb + 0.5f));
+            DrawText(x + (w - 16 * int(strlen(t))) / 2 + 1, TOP + HT + 7, t, fg, 1);
+        }
+        if (viewData_->mixerCol_ == NCOL - 1 && fxRow_ == ROW_VOL && !surfCursorHidden_) FrameRect(x - 3, PY - 3, w + 6, PH + 6, fg, 10, 3);
     }
 }
 
