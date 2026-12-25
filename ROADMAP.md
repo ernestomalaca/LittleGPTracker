@@ -242,6 +242,11 @@ Que una rola hecha en Chancho suene igual en Live.
   al prender. Antes de repartir la imagen, avisarle al autor.
   (Si los cuetazos del 1.0 se resisten, esto se adelanta: un sistema sin
   nada más corriendo puede ayudar.)
+  (24 dic) Al lanzar, valorar en serio un Chancho OS propio: dArkOS es una
+  distro (Ubuntu con su kernel para la RK3566) y su configuración se puede
+  replicar. Se reusa lo abierto (kernel, device tree, u-boot, firmware de
+  WiFi/BT) sobre un Debian/Ubuntu mínimo; lo que pesa es mantenerlo
+  (actualizaciones, batería y energía, compartir las fuentes por la GPL).
 - **Página del producto y manual completo.** Qué es, cómo se instala y
   cómo se usa, pantalla por pantalla.
 
