@@ -1081,6 +1081,34 @@ void ClipView::MidiActivity(int ch, int pitch, bool on) {
     isDirty_ = true;
 }
 
+// trk2als: R2 + flecha: el cursor salta a la siguiente nota en esa dirección.
+// ← → : la de antes / después (cualquier renglón; empate: la más cercana en tono)
+// ↑ ↓ : la más cercana arriba / abajo (primero el paso más próximo, luego el tono)
+// Sin más notas hacia allá, no se mueve
+bool ClipView::JumpNote(int dx, int dy) {
+    if (audio() || curveOn() || pasting_) return false;
+    std::vector<Note> notes;
+    readNotes(notes);
+    int best = -1;
+    long bk1 = 0, bk2 = 0;
+    for (size_t i = 0; i < notes.size(); i++) {
+        const Note &n = notes[i];
+        if (kit() && rowOf(n.pitch) < 0) continue;
+        long k1, k2;
+        if (dx > 0) { if (n.start <= cursorStep_) continue; k1 = n.start - cursorStep_; k2 = abs(n.pitch - cursorPitch_); }
+        else if (dx < 0) { if (n.start >= cursorStep_) continue; k1 = cursorStep_ - n.start; k2 = abs(n.pitch - cursorPitch_); }
+        else if (dy > 0) { if (n.pitch <= cursorPitch_) continue; k1 = abs(n.start - cursorStep_); k2 = n.pitch - cursorPitch_; }
+        else { if (n.pitch >= cursorPitch_) continue; k1 = abs(n.start - cursorStep_); k2 = cursorPitch_ - n.pitch; }
+        if (best < 0 || k1 < bk1 || (k1 == bk1 && k2 < bk2)) { best = int(i); bk1 = k1; bk2 = k2; }
+    }
+    if (best < 0) return false;
+    cursorStep_ = notes[best].start;
+    cursorPitch_ = notes[best].pitch;
+    keepVisible();
+    isDirty_ = true;
+    return true;
+}
+
 void ClipView::keepVisible() {
     if (kit()) {
         int b = kitBase();
@@ -1913,7 +1941,7 @@ void ClipView::DrawView() {
         drawHelpBar("flechas:marcar;B:copiar;B+A:cortar;A+<>:mover;SEL+A:duplicar;A:salir");
     else
         drawHelpBar(pasting_ ? "suelta A:pegar;flechas:acomodar;B:cancelar"
-                             : "A:nota (suena al ponerla o moverla);X:largo/vel;B+A:cortar;SEL+A:pegar;SEL,B:marcar (más B: pasos, compás, todo);B+SEL:desactivar la nota;B+<>:de compás en compás;B+v:candado en este compás;B+^:quitar el candado;B+L/R:el loop a mano;START:tocar / parar la sesión;SEL+L/R:deshacer / rehacer;SEL+<>:otra pantalla");
+                             : "A:nota (suena al ponerla o moverla);X:largo/vel;R2+flechas:a la siguiente nota;B+A:cortar;SEL+A:pegar;SEL,B:marcar (más B: pasos, compás, todo);B+SEL:desactivar la nota;B+<>:de compás en compás;B+v:candado en este compás;B+^:quitar el candado;B+L/R:el loop a mano;START:tocar / parar la sesión;SEL+L/R:deshacer / rehacer;SEL+<>:otra pantalla");
 }
 
 void ClipView::OnPlayerUpdate(PlayerEventType, unsigned int) {

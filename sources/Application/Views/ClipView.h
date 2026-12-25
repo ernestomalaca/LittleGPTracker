@@ -41,6 +41,7 @@ class ClipView : public View {
     Clip &clip();
   public:
     void MidiQuantize() { quantize(); }   // trk2als: el controlador (Quantize)
+    bool JumpNote(int dx, int dy);        // trk2als: R2 + flecha: a la siguiente nota en esa dirección
   private:
     const char *StickBA(int p);
     void readNotes(std::vector<Note> &out);

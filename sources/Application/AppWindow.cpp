@@ -1410,6 +1410,17 @@ bool AppWindow::onEvent(GUIEvent &event) {
             break;
         }
         bool repeat = (_mask & v) != 0;
+        // trk2als: R2 sostenida + flecha en el clip: a la siguiente nota en esa dirección
+        if ((_helpMask & (1 << EPBT_R2)) && !View::tocarOn_ && _currentView == (View *)_clipView &&
+            !_currentView->HasModal() && (v & ((1 << EPBT_LEFT) | (1 << EPBT_RIGHT) | (1 << EPBT_UP) | (1 << EPBT_DOWN)))) {
+            _r2Solo = false;
+            int dx = (v & (1 << EPBT_RIGHT)) ? 1 : (v & (1 << EPBT_LEFT)) ? -1 : 0;
+            int dy = (v & (1 << EPBT_UP)) ? 1 : (v & (1 << EPBT_DOWN)) ? -1 : 0;
+            _clipView->JumpNote(dx, dy);
+            _swallow |= v;   // (su soltar tampoco llega a la pantalla)
+            _isDirty = true;
+            break;
+        }
         _mask |= v;
         if (_currentView)
             joyButton(v, true, repeat);
