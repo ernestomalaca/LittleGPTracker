@@ -3100,7 +3100,7 @@ void InstrumentView::drawWaveform() {
 		}
 		if (!nm.empty()) ctx=nm ;
 	} else if (!topInfo_.empty()) ctx+="  "+topInfo_ ;
-	drawTopBar(TAB_INST,ctx.c_str()) ;
+	drawTopBar(fxMode_?(viewData_->fxChainOverride_>=0?TAB_MIX:TAB_FX):TAB_INST,ctx.c_str()) ;
 	if (gridMode_) {
 		// trk2als: la ayuda (L2 + R2) de la rejilla: lo que hacen los botones
 		// donde se está ahora. Atajos de hasta 7 letras, para que quepa el texto

@@ -1608,6 +1608,14 @@ void ClipView::DrawView() {
     }
     if (audio()) { g_gridX = 8; g_stepW = 39; drawAudio(); return; }   // trk2als: el loop de audio (a todo lo ancho: no hay teclas)
 
+    // trk2als: en un kit los renglones son sus 16 pads; si quedaron los de
+    // otro clip o de otro kit (el clip vacío que se vuelve clip al capturar,
+    // cambiar de kit), se rehacen aquí (antes la silueta y lo capturado no se
+    // veían hasta salir y volver a entrar)
+    if (SampleInstrument *ks = kit()) {
+        int b = ks->KitBase();
+        if (rows_.size() != 16 || rows_.front() != b + 15 || rows_.back() != b) keepVisible();
+    }
     std::vector<Note> notes;
     readNotes(notes);
     int npages = pages();

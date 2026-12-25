@@ -678,10 +678,12 @@ bool View::drawTopBar(int tab, const char *context) {
 	DrawText(x,TY,set.c_str(),hi2,1) ;
 	x+=16*int(set.size())+12 ;
 	// pestañas de tres letras
-	static const char *tabs[4]={"SES","CLP","INS","MIX"} ;
+	// trk2als: el 4º lugar es FX (a la derecha del instrumento); en la mixer (abajo) dice MIX
+	const char *tabs[4]={"SES","CLP","INS",tab==TAB_MIX?"MIX":"FX"} ;
+	int on=tab==TAB_FX?TAB_MIX:tab ;
 	for (int t=0;t<4 && tab>=0;t++) {
 		int w=16*3+8 ;
-		if (t==tab) {
+		if (t==on) {
 			FillRect(x,3,w,H-8,hi2,3) ;
 			DrawText(x+4,TY,tabs[t],bg,1) ;
 		} else {

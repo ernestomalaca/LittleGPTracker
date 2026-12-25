@@ -222,7 +222,7 @@ class View : public Observable {
     // las pestañas SES CLIP INST MIX (tab = la activa; -1 ninguna), el
     // contexto de la vista y a la derecha tempo y reproducción. Devuelve false
     // si la pantalla no dibuja formas (entonces la vista pone su título de antes)
-    enum { TAB_SES = 0, TAB_CLIP, TAB_INST, TAB_MIX };
+    enum { TAB_SES = 0, TAB_CLIP, TAB_INST, TAB_MIX, TAB_FX };   // (TAB_FX: el 4º lugar dice FX; en la mixer, MIX)
     bool drawTopBar(int tab, const char *context);
     // Barra de ayuda abajo: "A:poner nota;B+<>:página" (tecla:acción, separados por ';')
     bool drawHelpBar(const char *items);
