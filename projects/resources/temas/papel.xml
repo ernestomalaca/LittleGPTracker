@@ -18,4 +18,9 @@
     <TRACKCOLORS value = "1A1A1A,333333,4D4D4D,262626,404040,595959,2B2B2B,474747" />
     <GREENCOLOR value = "141414" />
     <ICONCOLORS value = "3A3A3A,5A5A5A,7A7A7A" />
+    <WAVEBG value = "" />   <!-- todo papel: la onda en tinta sobre el papel (sin panel oscuro) -->
+    <WAVEFG value = "" />
+    <ENVCOLOR value = "" />
+    <NODECOLOR value = "" />
+    <PADSEL value = "" />
 </TEMA>

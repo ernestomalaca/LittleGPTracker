@@ -8862,7 +8862,7 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 	bool liveWave=ThemeColor("WAVEBG",wbg) ;
 	if (!ThemeColor("WAVEFG",wfg)) wfg=Mix(wbg,GUIColor(255,255,255),70) ;
 	FillRect(WX,WY,WW,WH,liveWave?wbg:Tint(panel,viewData_->songX_),8) ;
-	GUIColor flagC=liveWave?Mix(wbg,GUIColor(255,255,255),85):fg ;
+	GUIColor flagC=liveWave?wfg:fg ;   // (las banderas, del color de la onda)
 	int note=base+sel ;
 	std::string wav=si->PadSample(note) ;
 	char info[96] ;

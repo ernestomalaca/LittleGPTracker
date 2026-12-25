@@ -24,5 +24,4 @@
     <WAVEFG       value = "B8C3FF" />   <!-- ...en lavanda clara -->
     <ENVCOLOR     value = "3ECFAA" />   <!-- las envolventes, verde menta -->
     <NODECOLOR    value = "FFE81A" />   <!-- y sus nodos amarillos -->
-    <PADSEL       value = "2E3150" />   <!-- el pad elegido, lavanda oscuro -->
 </CONFIG>

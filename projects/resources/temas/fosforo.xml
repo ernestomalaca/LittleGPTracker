@@ -18,4 +18,9 @@
     <TRACKCOLORS value = "3CFF6E,2ED65A,7DFFA0,24B84C,52FF84,33E866,1FA045,66FF91" />
     <GREENCOLOR value = "9CFFB4" />
     <ICONCOLORS value = "3CFF6E,2ED65A,7DFFA0" />
+    <WAVEBG value = "030A05" />   <!-- todo fósforo: la onda sobre el negro de la pantalla... -->
+    <WAVEFG value = "3CFF6E" />   <!-- ...en verde -->
+    <ENVCOLOR value = "9CFFB4" />   <!-- las envolventes, verde claro -->
+    <NODECOLOR value = "3CFF6E" />
+    <PADSEL value = "" />   <!-- el pad elegido: solo su marco -->
 </TEMA>
