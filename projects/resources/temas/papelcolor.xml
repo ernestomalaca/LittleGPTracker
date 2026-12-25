@@ -24,4 +24,5 @@
     <WAVEFG value = "F2C81E" />   <!-- ...y la onda amarilla -->
     <ENVCOLOR value = "3FB7E8" />   <!-- envolventes celestes (como Wavetable) -->
     <NODECOLOR value = "F2C81E" />   <!-- y sus nodos amarillos -->
+    <AUDIOBG value = "C4C4C4" />   <!-- el clip de audio: fondo gris, como en Live -->
 </TEMA>

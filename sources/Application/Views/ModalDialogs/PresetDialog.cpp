@@ -225,6 +225,15 @@ void PresetDialog::SetLauncher(PresetLauncher *l) {
 			load() ;
 		}
 	}
+	{   // trk2als: a la izquierda, la categoría donde se abrió (no la de la última vez)
+		size_t best = 0 ;
+		for (size_t i = 0; i < tree_.size(); i++) {
+			const std::string &p = tree_[i].path ;
+			bool prefix = p.empty() ? folder_.empty()
+			              : (folder_ == p || folder_.compare(0, p.size() + 1, p + "/") == 0) ;
+			if (prefix && p.size() + 1 > best) { best = p.size() + 1 ; treeSel_ = int(i) ; }
+		}
+	}
 	// trk2als: la etiqueta del sonido que tiene esa pista (un kit: las carpetas)
 	if (tagsOn_ && !forSave_ && cur.find('/') != std::string::npos) {
 		int tg = InstrumentPresets::TagOf(cur) ;
@@ -601,7 +610,7 @@ void PresetDialog::load() {
 		e.zones = 0 ;
 	}
 	// trk2als: en la raíz, las categorías como carpetas (ya no hay columna a la izquierda)
-	if (folder_.empty() && !forSave_) {
+	if (false && folder_.empty() && !forSave_) {   // trk2als: (ya no: las categorías están otra vez a la izquierda)
 		if (tree_.empty()) buildTree() ;
 		for (size_t i = 0; i < tree_.size(); i++) {
 			const Node &nd = tree_[i] ;
@@ -716,7 +725,7 @@ void PresetDialog::goBack() {
 	}
 	// trk2als: de una categoría (Kits, Sintes...), B sube a la raíz, donde
 	// están todas; de la raíz, B sale del navegador
-	if (!forSave_ && !pick_ && depthOf(folder_) == 1 && folder_[0] != '*') {
+	if (false && !forSave_ && !pick_ && depthOf(folder_) == 1 && folder_[0] != '*') {   // (ya no: B va a la columna)
 		std::string child = folder_ + "/" ;
 		folder_ = "" ;
 		load() ;
@@ -725,7 +734,7 @@ void PresetDialog::goBack() {
 		if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
 		return ;
 	}
-	if (!forSave_) {   // trk2als: sin columna: de la raíz (o Favoritos), B sale del navegador
+	if (false && !forSave_) {   // trk2als: (ya no: de la lista, B va a la columna; de la columna, B sale)
 		if (pick_) pickLast() = folder_ ; else InstrumentPresets::LastFolder() = folder_ ;
 		EndModal(launcher_ ? PD_CLOSED : 0) ;
 		return ;
@@ -1174,7 +1183,7 @@ void PresetDialog::drawShapes() {
 	int top0 = 56 ;
 	if (tagsOn_) { drawTags(56, fg, bg, acc, dim) ; top0 = 100 ; }
 	bool byTag = folder_ == TAGV ;   // (una etiqueta: sin carpetas)
-	bool wide = byTag || !forSave_ ;  // trk2als: sin columna: la lista a lo ancho
+	bool wide = byTag ;  // trk2als: vuelve la columna: el árbol a la izquierda, lo de cada carpeta a la derecha
 
 	// columna de carpetas
 	const int TX = 24, TY = top0, TW = 196, TH = tagsOn_ ? 296 : 340, TR = 40 ;
@@ -1855,7 +1864,6 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 		}
 		return ;
 	}
-	if (col_ == 0 && !forSave_) col_ = 1 ;   // trk2als: (sin columna de categorías: la lista)
 	if (col_ == 0) {   // las categorías
 		if (mask & EPBM_B) {   // ya afuera: se cierra
 			stopPreview() ;
