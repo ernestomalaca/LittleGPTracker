@@ -135,7 +135,7 @@ de 2027.
    - User (24 dic, probado en el simulador): todo lo del usuario vive en
      presets/User (una sola carpeta, arriba); lo de fuera es de fábrica (DX,
      la Librería) y no se toca. Al arrancar, una vez, lo de antes (todo menos
-     DX) pasó a User con sus mismas carpetas; los favoritos y las canciones
+     DX; lo que guardaste dentro de DX sí) pasó a User con sus mismas carpetas; los favoritos y las canciones
      siguen encontrando sus samples (presets/.rutas.txt anota de dónde a
      dónde). En el embudo la ficha User reemplaza a "custom"; Kits / Sintes /
      Samples también muestran lo tuyo de ese tipo. Guardar va siempre a User.

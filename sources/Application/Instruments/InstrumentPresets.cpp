@@ -362,7 +362,31 @@ bool InstrumentPresets::MigrateToUser() {
 		all.insert(all.end(), pr.begin(), pr.end()) ;
 		for (size_t k = 0; k < all.size(); k++) {
 			std::string from = r + "/" + all[k] ;
-			if (sortKey(from + "/").find("sintes/dx/") == 0 || IsLib(from)) continue ;   // (de fábrica)
+			if (sortKey(from + "/").find("sintes/dx/") == 0 || IsLib(from)) {   // (de fábrica)
+				// ...pero lo que guardó el usuario ahí adentro (con la marca) sí se va
+				struct D {
+					static void walk(const std::string &f, std::vector<std::string> &o, int d) {
+						std::vector<std::string> fo, pr ;
+						InstrumentPresets::ListFolder(f, fo, pr) ;
+						for (size_t i = 0; i < pr.size(); i++) {
+							InstrumentPresets::Info inf ;
+							if (InstrumentPresets::Describe(f + "/" + pr[i], inf) && inf.custom) o.push_back(f + "/" + pr[i]) ;
+						}
+						if (d < 5) for (size_t i = 0; i < fo.size(); i++) walk(f + "/" + fo[i], o, d + 1) ;
+					}
+				} ;
+				std::vector<std::string> mine ;
+				if (!IsLib(from)) {
+					if (Exists(from)) { Info inf ; if (Describe(from, inf) && inf.custom) mine.push_back(from) ; }
+					else D::walk(from, mine, 0) ;
+				}
+				for (size_t m = 0; m < mine.size(); m++) {
+					std::string to = user + "/" + mine[m] ;
+					ensureFolder(to.substr(0, to.rfind('/'))) ;
+					if (moveDir(mine[m], to)) moved.push_back(std::make_pair(mine[m], to)) ;
+				}
+				continue ;
+			}
 			ensureFolder(user + "/" + r) ;
 			std::string to = user + "/" + from ;
 			if (moveDir(from, to)) moved.push_back(std::make_pair(from, to)) ;
