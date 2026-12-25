@@ -1005,13 +1005,15 @@ void MixerView::drawStrips() {
         if (fr < 0) fr = 0;
         // trk2als: como en Live: un solo medidor estéreo y, pegado a su
         // izquierda, el triángulo del volumen (todo en uno)
-        int mx = x + (w - 16) / 2 + 6;
-        drawMeter(mx, TOP, HT, exists ? vuShown_[i * 2] : 0, exists ? vuShown_[i * 2 + 1] : 0, slot);
+        // (más bajito que antes: el triángulo arriba no choca con el nombre)
+        const int MT = TOP + 12, MH = HT - 14;
+        int mx = x + (w - 23) / 2 + 7;
+        drawMeter(mx, MT, MH, exists ? vuShown_[i * 2] : 0, exists ? vuShown_[i * 2 + 1] : 0, slot);
         if (!exists) continue;
-        {
-            int vy = TOP + HT - int(HT * fr);
+        {   // el triángulo, chato (14 de ancho, 11 de alto)
+            int vy = MT + MH - int(MH * fr);
             GUIColor tri = muted ? Mix(bg, fg, 35) : fg;
-            for (int k = 0; k <= 8; k++) FillRect(mx - 14 + k, vy - (8 - k), 1, 2 * (8 - k) + 1, tri);
+            for (int k = 0; k < 14; k++) { int hh = 5 - 5 * k / 14 ; FillRect(mx - 18 + k, vy - hh, 1, 2 * hh + 1, tri); }
         }
         if (muted || soloChannel_ == i) {
             // los mismos colores que la M y la S de la Session
@@ -1083,7 +1085,7 @@ void MixerView::drawStrips() {
         FillRect(x, PY, w, PH, panel, 8);
         if (!lastFree) FrameRect(x, PY, w, PH, dim, 8, 2);   // encima de una pista: se nota que es otra cosa
         DrawText(x + (w - 48) / 2, PY + 10, "MAS", dim, 1);
-        drawMeter(x + (w - 16) / 2, TOP, HT, vuShown_[16], vuShown_[17], slot, player->Clipped());
+        drawMeter(x + (w - 23) / 2, TOP + 12, HT - 14, vuShown_[16], vuShown_[17], slot, player->Clipped());
     }
 }
 
@@ -1167,15 +1169,16 @@ void MixerView::drawFxSlot(int x, int y, int w, int h, int chain, int slot, GUIC
 void MixerView::drawMeter(int x, int top, int ht, int vl, int vr, GUIColor slot, bool clip) {
     GUIColor green(46, 170, 80), yellow(232, 190, 40), red(230, 70, 60);
     int yel = top + ht - ht * 3 / 4;   // desde aquí, amarillo
+    const int BW = 10;   // (más gorditas)
     for (int k = 0; k < 2; k++) {
-        int bx = x + k * 9, v = k ? vr : vl;
-        FillRect(bx, top, 7, ht, slot, 2);
+        int bx = x + k * (BW + 3), v = k ? vr : vl;
+        FillRect(bx, top, BW, ht, slot, 3);
         int vh = ht * v / 10;
         if (vh <= 2) continue;
         int y0 = top + ht - vh;
-        if (clip) { FillRect(bx, y0, 7, vh, red, 2); continue; }
-        FillRect(bx, y0 > yel ? y0 : yel, 7, top + ht - (y0 > yel ? y0 : yel), green, 2);
-        if (y0 < yel) FillRect(bx, y0, 7, yel - y0, yellow, 2);
+        if (clip) { FillRect(bx, y0, BW, vh, red, 3); continue; }
+        FillRect(bx, y0 > yel ? y0 : yel, BW, top + ht - (y0 > yel ? y0 : yel), green, 3);
+        if (y0 < yel) FillRect(bx, y0, BW, yel - y0, yellow, 3);
     }
 }
 
