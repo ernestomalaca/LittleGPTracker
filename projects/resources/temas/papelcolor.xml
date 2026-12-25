@@ -1,0 +1,21 @@
+<!-- Chancho 6 · tema papel color: el papel con los colores de las pistas
+     animados (como Live en Light). Se elige en Proyecto > TEMA. -->
+<TEMA>
+    <BACKGROUND value = "F4F3EF" />
+    <FOREGROUND value = "141414" />
+    <BORDER value = "141414" />
+    <HICOLOR1 value = "3A3A3A" />
+    <HICOLOR2 value = "2F55D4" />
+    <SONGVIEW_FE value = "9A9994" />
+    <SONGVIEW_00 value = "D6D5CF" />
+    <CURSORCOLOR value = "141414" />
+    <PLAYCOLOR value = "1F8A3A" />
+    <MUTECOLOR value = "8A8984" />
+    <ROWCOLOR1 value = "A8A7A2" />
+    <ROWCOLOR2 value = "141414" />
+    <MAJORBEAT value = "3A3A3A" />
+    <COL_TITLE value = "8A8984" />
+    <TRACKCOLORS value = "E8542E,2FA8C8,E0B21E,7C52D6,3FA34D,E8862A,3B63E0,D8478E" />
+    <GREENCOLOR value = "1F8A3A" />
+    <ICONCOLORS value = "E8862A,2FA8C8,7C52D6" />
+</TEMA>
