@@ -982,7 +982,10 @@ void AppWindow::Flush() {
             if (count > 0) noticeRedo = true;
         } else if (noticeOver) {
             // encima de lo que haya: la letra con un borde del color del fondo
-            // para que se lea sobre las notas o la onda
+            // para que se lea sobre las notas o la onda. trk2als: en un tema
+            // claro, al revés: letra clara con borde de tinta (si no, la letra
+            // negra con borde blanco se veía doble sobre la onda oscura)
+            if (bg._r + bg._g + bg._b > fg._r + fg._g + fg._b) { GUIColor t = bg; bg = fg; fg = t; }
             for (int line = 0; line < 2; line++) {
                 const std::string &t = line ? l2 : l1;
                 if (t.empty()) continue;

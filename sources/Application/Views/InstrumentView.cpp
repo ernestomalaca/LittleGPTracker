@@ -1628,6 +1628,29 @@ void InstrumentView::ProcessButtonMask(unsigned short mask,bool pressed) {
 		isDirty_=true ;
 		return ;
 	}
+	// trk2als: en el kit, sobre los pads: B + Select mutea el pad, B + Start lo
+	// solea (el gesto de la Session, como LSDJ); otra vez lo quita
+	bool bSolo=(View::physMask_&(EPBM_B|EPBM_START))==(EPBM_B|EPBM_START) ;   // (como lo lee la Session)
+	bool bMute=(View::physMask_&(EPBM_B|EPBM_SELECT))==(EPBM_B|EPBM_SELECT) ;
+	if (kitMode_ && padGridFocus() && pressed && current_ && current_->GetType()==IT_SAMPLE && !kitRec_ && !kitTrim_ &&
+	    (mask&(EPBM_R|EPBM_START|EPBM_SELECT)) && (bSolo || bMute || mask==(EPBM_R|EPBM_B))) {
+		selTap_=false ;
+		SampleInstrument *si=(SampleInstrument *)current_ ;
+		int note=si->KitBase()+padSelVar_.GetInt() ;
+		char b[48] ;
+		if (bSolo) {   // solo (no se guarda, como en el Mikro)
+			si->kitSolo_=si->kitSolo_==note?-1:note ;
+			snprintf(b,sizeof(b),si->kitSolo_>=0?"solo: pad %d":"sin solo",padSelVar_.GetInt()+1) ;
+		} else {
+			PadParams pp=si->GetPad(note) ;
+			pp.mute=pp.mute?0:1 ;
+			si->SetPad(note,pp) ;
+			snprintf(b,sizeof(b),pp.mute?"pad %d silenciado":"pad %d con sonido",padSelVar_.GetInt()+1) ;
+		}
+		View::SetNotification(b) ;
+		isDirty_=true ;
+		return ;
+	}
 	if (fxMode_ && pressed && (mask==(EPBM_R|EPBM_B) || mask==(EPBM_B|EPBM_SELECT))) {   // (B y luego Select llega como R + B, el mute de la Session)
 		selTap_=false ;
 		Mixer *mx=Mixer::GetInstance() ;
@@ -3110,7 +3133,7 @@ void InstrumentView::drawWaveform() {
 			UIField *kf=GetFocus() ;
 			bool onPad=kf && !kf->IsStatic() && ((UIIntVarField *)kf)->GetVariableID()==IV_PADSEL ;
 			if (onPad) gh=(page_[1]==0)
-				? "flechas:de pad en pad;A:tocar el pad;A larga:cambiar su sonido;A+^v:volumen del pad;A+<>:largo del pad;L+<>:inicio;X:DUCK sí / no;B:copiar el pad;B+A:cortarlo;SEL+A:pegarlo;SEL:las cajas del pad;L/R:otra pestaña;SEL+<>:otra pantalla"
+				? "flechas:de pad en pad;A:tocar el pad;A larga:cambiar su sonido;A+^v:volumen del pad;A+<>:largo del pad;L+<>:inicio;X:DUCK sí / no;B+SEL:mutear el pad;B+START:solo del pad;B:copiar el pad;B+A:cortarlo;SEL+A:pegarlo;SEL:las cajas del pad;L/R:otra pestaña;SEL+<>:otra pantalla"
 				: "flechas:de pad en pad;A:tocar el pad;A larga:cambiar su sonido;A+^v:volumen del pad;A+<>:largo del pad;B:copiar el pad;B+A:cortarlo;SEL+A:pegarlo;SEL:las cajas del filtro;L/R:otra pestaña;SEL+<>:otra pantalla" ;
 			else gh=(page_[1]<2)
 				? "flechas:mover la cruz;^v:la otra fila;A+<>:cambia el valor;A+^v:lo cambia de a mucho;Y+<>^v:otro pad, misma caja;SEL:de vuelta a los pads;L/R:otra pestaña;SEL+<>:otra pantalla"
@@ -8784,9 +8807,15 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 		else {
 			GUIColor selC(0,0,0) ;
 			if (!ThemeColor("PADSEL",selC)) selC=Tint(panel,viewData_->songX_,3) ;
-			FillRect(x,y,PW,PH,lit?play:(on?selC:panel),5) ;   // (el elegido, del color de la pista si el tema tiñe)
+			FillRect(x,y,PW,PH,lit?LinkGreen():(on?selC:panel),5) ;   // (el que suena, en verde)   // (el elegido, del color de la pista si el tema tiñe)
 			std::string ab=padAbbrev(name) ;
-			DrawText(x+(PW-16*int(ab.size()))/2+1,y+(PH-16)/2,ab.c_str(),lit?bg:fg,1) ;
+			bool pm=si->GetPad(base+idx).mute!=0, ps=si->kitSolo_==base+idx, off=si->KitPadMuted(base+idx) ;
+			DrawText(x+(PW-16*int(ab.size()))/2+1,y+(PH-16)/2,ab.c_str(),lit?bg:(off?Mix(bg,fg,35):fg),1) ;
+			if (pm || ps) {   // trk2als: la M y la S de la Session, en su esquina
+				GUIColor mc=ps?ColorOf(CD_HILITE2):ColorOf(CD_MUTE) ;
+				FillRect(x+4,y+4,18,18,mc,4) ;
+				DrawText(x+5,y+5,ps?"S":"M",bg,1) ;
+			}
 		}
 		if (!name.empty() && si->GetPad(note).duck) {   // trk2als: el pad que dispara el DUCK: triangulito amarillo
 			GUIColor yel(0xFF,0xCC,0x00) ;

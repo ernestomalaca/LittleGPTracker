@@ -1752,9 +1752,9 @@ void ClipView::DrawView() {
         if (isRoot) key = Mix(bg, hi, 75);
         if (pitch == cursorPitch_) key = fg;   // la del cursor, en blanco
         bool held = std::find(held_.begin(), held_.end(), pitch) != held_.end();
-        if (held) {   // trk2als: la que estás tocando en el teclado MIDI, prendida (como en Note)
-            key = hi2;
-            FillRect(GRID_X, y, gw, RH, Mix(Mix(bg, fg, GridPct(shade)), hi2, 22));
+        if (held) {   // trk2als: la que estás tocando en el teclado MIDI, prendida (en verde: lo que suena)
+            key = LinkGreen();
+            FillRect(GRID_X, y, gw, RH, Mix(Mix(bg, fg, GridPct(shade)), key, 22));
         }
         FillRect(8, y + 1, GRID_X - 12, RH - 2, key, 2);
         if (kitInstr) {   // cada pad con su sample (los vacíos, apagados)
