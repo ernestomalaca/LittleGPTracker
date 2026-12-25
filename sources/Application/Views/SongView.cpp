@@ -3294,7 +3294,7 @@ void SongView::DrawView() {
             drawHelpBar("suelta A:pegar;flechas:acomodar;B:cancelar");
         else
             drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:MIDI;B+A:borrar pista;<>:pista;v:a los clips"
-                                    : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                                    : "A:poner/abrir;A mantenida:clonar el clip;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (o su stop);SEL,B:marcar;SEL+A:pegar;SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
         return;
     }
 
@@ -3441,7 +3441,7 @@ void SongView::DrawView() {
         drawHelpBar("A:lanzar la escena;Y+^v:vueltas;Y+<:y se detiene;Y+>:sin stop;SEL+START:detener todo;B+Y:vueltas sí / no;>:a las pistas");
     else
     drawHelpBar(headerMode_ ? "A:sonido / agregar;SEL+A:MIDI;B+A:borrar pista;<>:pista;v:a los clips"
-                            : "A:poner/abrir;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (vacío: quita su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
+                            : "A:poner/abrir;A mantenida:clonar el clip;A+<>:elegir;L+START:lanzar la escena;*:grabar;SEL+*:capturar;L2+R2:tocar;X+Y:cuantizar;Y+^v:vueltas del clip;Y+<:y se detiene;Y+>:sin stop;B+X:desactivar el clip;B+A:borrar (o su stop);SEL+<>:pantalla;SEL+L:deshacer;SEL+R:rehacer");
 };
 
 /******************************************************

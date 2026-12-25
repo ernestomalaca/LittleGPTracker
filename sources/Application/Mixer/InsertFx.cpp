@@ -30,7 +30,7 @@ static const ParamDef DEFS[InsertFx::TYPES][InsertFx::PARAMS]={
 	{ {"DRIVE",0,100,30,1,10}, {"TONO",0,100,70,1,10}, {"TECHO",-12,0,-1,1,3}, {"MEZCLA",0,100,100,1,10} },
 	// DUCK
 	// (RATIO: -1 2:1 · 0 4:1 · +1 10:1; así los proyectos de antes quedan en 4:1)
-	{ {"TECHO",-40,0,-12,1,3}, {"ATAQUE",0,50,5,1,5}, {"REGRESO",10,1000,150,10,50},
+	{ {"TECHO",-40,0,0,1,3}, {"ATAQUE",0,50,5,1,5}, {"REGRESO",10,1000,150,10,50},
 	  {"RATIO",-1,1,0,1,1}, {"MAKEUP",0,12,0,1,3}, {"CLIPPER",0,1,0,1,1} },
 	// CRUSH
 	{ {"BITS",2,16,8,1,2}, {"MUESTREO",1,44,11,1,5}, {"MEZCLA",0,100,100,1,10} },

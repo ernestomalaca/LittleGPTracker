@@ -127,7 +127,11 @@ bool ClipView::loopOf(int &s, int &e) {
 }
 
 int ClipView::pages() {
-    return clip().pages;
+    // trk2als: un clip que se quedó vacío (p. ej. deshacer la nota que lo
+    // creó, estando adentro) tiene 0 compases: se ve y se edita como de 1
+    // (antes la rejilla quedaba en blanco hasta poner una nota)
+    int p = clip().pages;
+    return p < 1 ? 1 : p;
 }
 
 // trk2als: el clip guarda sus notas directo (ver Model/Clip.h)

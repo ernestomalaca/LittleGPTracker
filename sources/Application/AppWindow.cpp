@@ -2616,7 +2616,7 @@ void AppWindow::showHelp() {
     std::string all = _currentView->GetHelpItems();
     std::vector<std::string> keys, whats;
     size_t pos = 0, keyLen = 0;
-    while (pos < all.size() && keys.size() < 15) {
+    while (pos < all.size() && keys.size() < 20) {   // trk2als: hasta 20 (con más, los renglones se juntan)
         size_t end = all.find(';', pos);
         if (end == std::string::npos) end = all.size();
         std::string item = all.substr(pos, end - pos);
@@ -2639,10 +2639,11 @@ void AppWindow::showHelp() {
                  (bg._b * 45 + fg._b * 55) / 100);
     GUIColor panel((bg._r * 88 + fg._r * 12) / 100, (bg._g * 88 + fg._g * 12) / 100,
                    (bg._b * 88 + fg._b * 12) / 100);
-    const int X = 32, W = 640 - 2 * X, LINE = 24;
+    const int X = 32, W = 640 - 2 * X, LINE = keys.size() > 15 ? 20 : 24;
     int h = 20 + 16 + 16 + int(keys.size()) * LINE + 12;   // (sin el renglón de "cómo se cierra")
     int Y = (480 - h) / 2;
-    if (Y < 36) Y = 36;
+    if (Y < 36 && keys.size() <= 15) Y = 36;
+    if (Y < 4) Y = 4;
     _overlay.clear();
     Shape sh;
     sh.type = 0; sh.thick = 0; sh.radius = 6;
