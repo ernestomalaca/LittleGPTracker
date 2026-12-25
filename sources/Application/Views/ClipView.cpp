@@ -1241,6 +1241,21 @@ void ClipView::OnFocus() {
         playStep_ = -1;
         return;
     }
+    // trk2als: un clip que se quedó vacío en su celda (te saliste sin ponerle
+    // nada) se trata como el clip nuevo: se ve la silueta y capturar lo llena
+    // ahí mismo (antes capturaba en la celda de abajo y aquí no se veía nada)
+    if (viewData_->virtualCell_ < 0 && viewData_->currentChain_ >= 0) {
+        Clip &c = clip();
+        int ch = viewData_->songX_;
+        if (c.notes.empty() && c.lanes.empty() && ch >= 0 && ch < SONG_CHANNEL_COUNT) {
+            int cursorRow = viewData_->songY_ + viewData_->songOffset_, at = -1;
+            unsigned char *d = viewData_->song_->data_;
+            if (cursorRow >= 0 && cursorRow < SONG_ROW_COUNT && d[ch + SONG_CHANNEL_COUNT * cursorRow] == viewData_->currentChain_) at = cursorRow;
+            for (int r = 0; r < SONG_ROW_COUNT && at < 0; r++)
+                if (d[ch + SONG_CHANNEL_COUNT * r] == viewData_->currentChain_) at = r;
+            if (at >= 0) viewData_->virtualCell_ = ch + SONG_CHANNEL_COUNT * at;
+        }
+    }
     if (chainShown_ != viewData_->currentChain_) {
         chainShown_ = viewData_->currentChain_;
         marking_ = false;   // (el historial ya no se borra: es del deshacer global)
