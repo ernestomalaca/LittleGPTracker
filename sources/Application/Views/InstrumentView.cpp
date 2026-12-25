@@ -3636,7 +3636,7 @@ void InstrumentView::drawWaveformBody() {
 	// trk2als: el sinte como en Wavetable (si el tema trae WAVEBG): panel oscuro y onda amarilla
 	struct PanelGuard { ~PanelGuard() { View::panelOn_=false ; } } panelGuard ;
 	GUIColor wbg(0,0,0), wfg(0,0,0) ;
-	bool darkSyn=isSynth() && gridMode_ && !fxMode_ && ThemeColor("WAVEBG",wbg) ;
+	bool darkSyn=(isSynth() || (simplerView_ && !kitMode_ && !audioMode_ && !sfMode_)) && gridMode_ && !fxMode_ && ThemeColor("WAVEBG",wbg) ;   // (sinte y Sampler)
 	if (darkSyn && !ThemeColor("WAVEFG",wfg)) wfg=GUIColor(242,200,30) ;
 	if (darkSyn) FillRect(X-8,Y-4,W+16,H+8,wbg,8) ;
 	else if (!(kitMode_ && gridMode_)) FillRect(X-8,Y-4,W+16,H+8,fxMode_?Mix(bg,fg,9):Tint(Mix(bg,fg,9),viewData_->songX_),8) ;   // (con tema que tiñe: del color del clip; en FX, sin teñir)
@@ -8805,9 +8805,7 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 		// lleno = está sonando; marco = el elegido; doble marco = la cruz está aquí
 		if (name.empty()) FrameRect(x,y,PW,PH,Mix(bg,fg,22),5,2) ;
 		else {
-			GUIColor selC(0,0,0) ;
-			if (!ThemeColor("PADSEL",selC)) selC=Tint(panel,viewData_->songX_,3) ;
-			FillRect(x,y,PW,PH,lit?LinkGreen():(on?selC:panel),5) ;   // (el que suena, en verde)   // (el elegido, del color de la pista si el tema tiñe)
+			FillRect(x,y,PW,PH,lit?LinkGreen():panel,5) ;   // (el que suena, en verde; el elegido solo lleva su marco)
 			std::string ab=padAbbrev(name) ;
 			bool pm=si->GetPad(base+idx).mute!=0, ps=si->kitSolo_==base+idx, off=si->KitPadMuted(base+idx) ;
 			DrawText(x+(PW-16*int(ab.size()))/2+1,y+(PH-16)/2,ab.c_str(),lit?bg:(off?Mix(bg,fg,35):fg),1) ;

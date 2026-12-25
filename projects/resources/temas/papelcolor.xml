@@ -22,7 +22,6 @@
     <OUTLINE value = "1" />   <!-- notas y tarjetas de FX con borde de tinta -->
     <WAVEBG value = "1E1E1E" />   <!-- la onda como en Live: fondo oscuro... -->
     <WAVEFG value = "F2C81E" />   <!-- ...y la onda amarilla -->
-    <PADSEL value = "B9B8B2" />   <!-- el pad elegido, en otro gris -->
     <ENVCOLOR value = "3FB7E8" />   <!-- envolventes celestes (como Wavetable) -->
     <NODECOLOR value = "F2C81E" />   <!-- y sus nodos amarillos -->
 </TEMA>
