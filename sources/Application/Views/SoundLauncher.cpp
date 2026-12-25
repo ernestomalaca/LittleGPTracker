@@ -97,6 +97,17 @@ bool SoundLauncher::LaunchPlaying() { return Player::GetInstance()->IsRunning() 
 
 std::string SoundLauncher::LaunchCurrent() { return currentOf(target_) ; }
 
+int SoundLauncher::LaunchKind() {
+	if (target_ < 0 || target_ >= MAX_SAMPLEINSTRUMENT_COUNT || !vd_ || !vd_->project_) return -1 ;
+	I_Instrument *ins = vd_->project_->GetInstrumentBank()->GetInstrument(target_) ;
+	if (!ins || ins->GetType() != IT_SAMPLE) return -1 ;
+	SampleInstrument *si = (SampleInstrument *)ins ;
+	if (si->IsKit()) return InstrumentPresets::PK_KIT ;
+	if (si->IsZoned()) return InstrumentPresets::PK_MULTI ;
+	if (si->GetSimpler(SIP_S_MODE) == SM_SYNTH) return InstrumentPresets::PK_SYNTH ;
+	return InstrumentPresets::PK_SAMPLE ;
+}
+
 void SoundLauncher::Launch(const std::string &name) {
 	if (name.empty() || target_ < 0 || target_ >= MAX_SAMPLEINSTRUMENT_COUNT) return ;
 	InstrumentPresets::PreloadRelease(job_) ;   // si había otro en camino: gana este

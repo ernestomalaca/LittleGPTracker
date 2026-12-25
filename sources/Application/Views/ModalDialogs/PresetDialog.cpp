@@ -207,6 +207,24 @@ void PresetDialog::SetLauncher(PresetLauncher *l) {
 	launcher_ = l ;
 	if (!l) return ;
 	std::string cur = l->LaunchCurrent() ;
+	// trk2als: se abre donde vive el sonido que tiene la pista (un sinte, en
+	// sus Sintes; no en la última carpeta de otra pista), con él elegido
+	if (!forSave_ && !pick_ && cur.find('/') != std::string::npos) {
+		std::string f = cur.substr(0, cur.rfind('/')) ;
+		if (InstrumentPresets::IsLib(f) || InstrumentPresets::FolderExists(f)) {
+			folder_ = f ;
+			load() ;
+			for (size_t i = 0; i < entries_.size(); i++)
+				if (entries_[i].kind == K_PRESET && full(entries_[i].name) == cur) selected_ = (int)i ;
+			if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
+		}
+	} else if (!forSave_ && !pick_ && folder_ != TAGV) {   // (no se sabe cuál: la categoría de su tipo)
+		int k = l->LaunchKind() ;
+		if (k >= 0 && folderKind(folder_.substr(0, folder_.find('/'))) != k) {
+			folder_ = InstrumentPresets::KindFolder(k) ;
+			load() ;
+		}
+	}
 	// trk2als: la etiqueta del sonido que tiene esa pista (un kit: las carpetas)
 	if (tagsOn_ && !forSave_ && cur.find('/') != std::string::npos) {
 		int tg = InstrumentPresets::TagOf(cur) ;
@@ -696,7 +714,18 @@ void PresetDialog::goBack() {
 			if (entries_[i].kind == K_FOLDER && entries_[i].name == child) selected_ = int(i) ;
 		return ;
 	}
-	if (!forSave_) {   // trk2als: sin columna: de la primera carpeta, B sale del navegador (como siempre)
+	// trk2als: de una categoría (Kits, Sintes...), B sube a la raíz, donde
+	// están todas; de la raíz, B sale del navegador
+	if (!forSave_ && !pick_ && depthOf(folder_) == 1 && folder_[0] != '*') {
+		std::string child = folder_ + "/" ;
+		folder_ = "" ;
+		load() ;
+		for (size_t i = 0; i < entries_.size(); i++)
+			if (entries_[i].kind == K_FOLDER && entries_[i].name == child) selected_ = int(i) ;
+		if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
+		return ;
+	}
+	if (!forSave_) {   // trk2als: sin columna: de la raíz (o Favoritos), B sale del navegador
 		if (pick_) pickLast() = folder_ ; else InstrumentPresets::LastFolder() = folder_ ;
 		EndModal(launcher_ ? PD_CLOSED : 0) ;
 		return ;
@@ -1957,6 +1986,18 @@ void PresetDialog::embStart() {
 	entries_.clear() ;
 	folder_ = EMBV ;
 	selected_ = top_ = 0 ;
+	// trk2als: de entrada, la categoría del sonido que tiene la pista (en un
+	// sinte, Sintes) con sus resultados; vacío solo si la pista no tiene nada
+	{
+		int k = launcher_ ? launcher_->LaunchKind() : kind_ ;
+		std::string want = k >= 0 ? std::string(InstrumentPresets::KindFolder(k)) : std::string() ;
+		if (want.empty() && !embFrom_.empty() && embFrom_[0] != '*' && !InstrumentPresets::IsLib(embFrom_))
+			want = embFrom_.substr(0, embFrom_.find('/')) ;
+		if (pick_ && InstrumentPresets::IsLib(embFrom_)) want.clear() ;
+		for (size_t i = 0; i < embOpts_.size() && !want.empty(); i++)
+			if (embOpts_[i].path == want) { embSel_ = (int)i ; break ; }
+		if (embSel_ >= 0) embResults() ;
+	}
 	isDirty_ = true ;
 }
 

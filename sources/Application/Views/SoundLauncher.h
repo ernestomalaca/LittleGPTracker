@@ -48,6 +48,7 @@ public:
 	virtual int LaunchState(const std::string &name, int &permille) ;
 	virtual bool LaunchPlaying() ;
 	virtual std::string LaunchCurrent() ;
+	virtual int LaunchKind() ;
 	virtual bool LaunchPreview(const std::string &name) ;
 	virtual void LaunchPreviewStop() ;
 

@@ -35,6 +35,8 @@ public:
 	virtual bool LaunchPlaying() = 0 ;   // ¿la música está andando? (entonces no hay pre-escucha)
 	// el sonido que tiene la pista ("Kits/Cumbia/KIT 1", o solo "KIT 1" si no se sabe de dónde)
 	virtual std::string LaunchCurrent() = 0 ;
+	// trk2als: qué tipo de sonido tiene la pista (InstrumentPresets::PK_*; -1 si no se sabe)
+	virtual int LaunchKind() { return -1 ; }
 	// trk2als: la pre-escucha en el clip: si en la pista suena un clip MIDI,
 	// ese clip toca con este sonido (true) sin cambiar el de la pista
 	virtual bool LaunchPreview(const std::string &name) { return false ; }
