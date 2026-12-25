@@ -105,6 +105,7 @@ static void favGone(const std::string &p) {   // (se borró: fuera de favoritos,
 }
 // el tipo por la carpeta de arriba (dentro de User, la que sigue)
 static int catKind(const std::string &path) ;
+static int folderKind(const std::string &f) ;
 static std::string leafOf(const std::string &n) {
 	size_t p = n.rfind('/') ;
 	return p == std::string::npos ? n : n.substr(p + 1) ;
@@ -418,6 +419,17 @@ void PresetDialog::buildTree() {
 
 void PresetDialog::load() {
 	MixerYield yieldMixer ;
+	// trk2als: la carpeta ya no está (se movió a User, se renombró, se borró):
+	// a donde se fue; si no, la de arriba que sí exista
+	if (!folder_.empty() && folder_[0] != '*' && !InstrumentPresets::IsLib(folder_) && !InstrumentPresets::FolderExists(folder_)) {
+		std::string nk = InstrumentPresets::Redirect("root:presets/" + folder_) ;
+		std::string to = nk.substr(std::string("root:presets/").size()) ;
+		if (to != folder_ && InstrumentPresets::FolderExists(to)) folder_ = to ;
+		while (!folder_.empty() && !InstrumentPresets::FolderExists(folder_)) {
+			size_t sl = folder_.rfind('/') ;
+			folder_ = sl == std::string::npos ? std::string() : folder_.substr(0, sl) ;
+		}
+	}
 	std::vector<std::string> folders, presets ;
 	entries_.clear() ;
 	Entry e ;
@@ -569,6 +581,30 @@ void PresetDialog::load() {
 		e.zones = InstrumentPresets::CountLib(lf) ;
 		entries_.push_back(e) ;
 		e.zones = 0 ;
+	}
+	// trk2als: en la raíz, las categorías como carpetas (ya no hay columna a la izquierda)
+	if (folder_.empty() && !forSave_) {
+		if (tree_.empty()) buildTree() ;
+		for (size_t i = 0; i < tree_.size(); i++) {
+			const Node &nd = tree_[i] ;
+			if (nd.depth != 0 || nd.path.empty() || nd.path[0] == '*') continue ;
+			e.kind = K_FOLDER ;
+			e.name = nd.path + "/" ;
+			e.zones = countSounds(nd.path) ;
+			entries_.push_back(e) ;
+			e.zones = 0 ;
+		}
+	}
+	// trk2als: en una categoría (Kits, Sintes...): lo tuyo de ese tipo, en User
+	if (!forSave_ && !pick_ && depthOf(folder_) == 1 && folderKind(folder_) >= 0) {
+		std::string mine = std::string(InstrumentPresets::UserFolder()) + "/" + folder_ ;
+		if (InstrumentPresets::FolderExists(mine) && folderOk(mine)) {
+			e.kind = K_FOLDER ;
+			e.name = std::string(InstrumentPresets::UserFolder()) + "/" ;
+			e.zones = countSounds(mine) ;
+			entries_.push_back(e) ;
+			e.zones = 0 ;
+		}
 	}
 	// las subcategorías (en la raíz, las categorías están a la izquierda)
 	if (depthOf(folder_) >= 1) {
@@ -1828,7 +1864,9 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 			goBack() ;
 			break ;
 		case K_FOLDER:
-			folder_ = full(e.name.substr(0, e.name.size() - 1)) ;
+			if (e.name == std::string(InstrumentPresets::UserFolder()) + "/" && depthOf(folder_) == 1 && folderKind(folder_) >= 0)
+				folder_ = std::string(InstrumentPresets::UserFolder()) + "/" + folder_ ;   // trk2als: User/Kits
+			else folder_ = full(e.name.substr(0, e.name.size() - 1)) ;
 			load() ;
 			schedulePreview() ;
 			break ;
