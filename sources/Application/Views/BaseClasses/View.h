@@ -230,6 +230,13 @@ class View : public Observable {
     // ondas y lo elegido (COLORTINT, en %; 0 = sin teñir). Tint() lo aplica
     static int ColorTint();
     GUIColor Tint(GUIColor base, int track, int mult = 1);
+    // trk2als: más del tema: un color "RRGGBB" (false si el tema no lo trae);
+    // OUTLINE: notas y tarjetas con borde de tinta
+    static bool Outline();
+    // trk2als: un panel oscuro (la onda del sinte como en Wavetable): mientras
+    // está puesto, el fondo y la tinta son los del panel
+    static bool panelOn_;
+    static GUIColor panelBg_, panelFg_;
 public:
     // trk2als: los atajos de la pantalla ("A:nota;X:largo"); ya no van en una
     // barra fija: se muestran en un recuadro si uno se queda quieto

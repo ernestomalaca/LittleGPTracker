@@ -1848,9 +1848,11 @@ void ClipView::DrawView() {
                 int h = int((RH - 2) * f);
                 if (h < 3) h = 3;
                 FillRect(a, y + (RH - 2) - h, b - a, h, c, 2);
+                if (Outline()) FrameRect(a, y + (RH - 2) - h, b - a, h, fg, 2, 1);   // (tema con borde: cada golpecito)
             }
         } else if (!n.off) {
             FillRect(x, y, w, RH - 2, picked(n) ? Mix(c, fg, 70) : c, 3);   // (las marcadas en el Mikro: claras)
+            if (Outline()) FrameRect(x, y, w, RH - 2, fg, 3, 1);   // trk2als: tema con borde de tinta
         }
         if (picked(n)) FrameRect(x - 2, y - 2, w + 4, RH + 2, Mix(bg, fg, 80), 3, 1);
         if (n.off) {   // desactivada: solo el contorno

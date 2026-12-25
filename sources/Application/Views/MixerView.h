@@ -71,6 +71,7 @@ private:
     void fxDelete();
     void fxOpen();
     bool sendCurveDelete(int col, int w);
+    void drawMeter(int x, int top, int ht, int vl, int vr, GUIColor slot, bool clip = false);
     void drawFxSlot(int x, int y, int w, int h, int chain, int slot, GUIColor bgc);
     // trk2als: deshacer / rehacer de la mixer (efectos, envíos y volúmenes)
     struct MixSnap {

@@ -385,7 +385,13 @@ int View::GridPct(int p) {
 	return light ? (p * 2 < p + 14 ? p * 2 : p + 14) : p ;
 }
 
-GUIColor View::ColorOf(ColorDefinition cd) { return ((AppWindow &)w_).GetColor(cd); }
+bool View::panelOn_ = false;
+GUIColor View::panelBg_(0, 0, 0), View::panelFg_(255, 255, 255);
+GUIColor View::ColorOf(ColorDefinition cd) {
+	if (panelOn_ && cd == CD_BACKGROUND) return panelBg_;
+	if (panelOn_ && cd == CD_NORMAL) return panelFg_;
+	return ((AppWindow &)w_).GetColor(cd);
+}
 GUIColor View::Mix(GUIColor a, GUIColor b, int t) {
 	// t en porcentaje: 0 = a, 100 = b
 	return GUIColor((a._r * (100 - t) + b._r * t) / 100, (a._g * (100 - t) + b._g * t) / 100,
@@ -796,6 +802,17 @@ bool View::drawTopBar(int tab, const char *context) {
 		if (room>0) DrawText(x,TY,FromLatin1(c).c_str(),fg,1) ;
 	}
 	return true ;
+}
+
+bool View::Outline() {
+	static int gen = -1 ;
+	static bool v = false ;
+	if (gen != Config::Generation()) {
+		gen = Config::Generation() ;
+		const char *s = Config::GetInstance()->GetValue("OUTLINE") ;
+		v = s && atoi(s) > 0 ;
+	}
+	return v ;
 }
 
 int View::ColorTint() {

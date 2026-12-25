@@ -943,8 +943,6 @@ void MixerView::drawStrips() {
     // el master: en la última columna si está libre; si no, encima de ella con R (L lo quita)
     bool lastFree = !project->TrackExists(NCOL - 1);
     bool master = lastFree || masterOn_;
-    const int fw = (w >= 80) ? 32 : 24, mw = (w >= 80) ? 12 : 8;
-    const int fx0 = (w - fw - 6 - mw) / 2;
     for (int i = 0; i < NCOL && i < 8; i++) {
         if (master && i == NCOL - 1) break;
         int x = X0 + i * COLW;
@@ -1005,15 +1003,16 @@ void MixerView::drawStrips() {
         float db = (vol > 0) ? 20.0f * log10f(vol / 255.0f) : -99.0f;
         float fr = (db + 48.0f) / 48.0f;
         if (fr < 0) fr = 0;
-        FillRect(x + fx0, TOP, fw, HT, slot, 5);
+        // trk2als: como en Live: un solo medidor estéreo y, pegado a su
+        // izquierda, el triángulo del volumen (todo en uno)
+        int mx = x + (w - 16) / 2 + 6;
+        drawMeter(mx, TOP, HT, exists ? vuShown_[i * 2] : 0, exists ? vuShown_[i * 2 + 1] : 0, slot);
         if (!exists) continue;
-        int h = int(HT * fr);
-        if (h > 0) FillRect(x + fx0, TOP + HT - (h < 10 ? 10 : h), fw, h < 10 ? 10 : h, muted ? Mix(bg, fg, 35) : fg, 5);
-        FillRect(x + fx0 + fw + 6, TOP, mw, HT, slot, 3);
-        // (a escalones: lo mismo que se compara para decidir si se repinta)
-        int vq = vuShown_[i * 2] > vuShown_[i * 2 + 1] ? vuShown_[i * 2] : vuShown_[i * 2 + 1];
-        int vh = HT * vq / 10;
-        if (vh > 3) FillRect(x + fx0 + fw + 6, TOP + HT - vh, mw, vh, tc, 3);
+        {
+            int vy = TOP + HT - int(HT * fr);
+            GUIColor tri = muted ? Mix(bg, fg, 35) : fg;
+            for (int k = 0; k <= 8; k++) FillRect(mx - 14 + k, vy - (8 - k), 1, 2 * (8 - k) + 1, tri);
+        }
         if (muted || soloChannel_ == i) {
             // los mismos colores que la M y la S de la Session
             bool solo = (soloChannel_ == i);
@@ -1084,13 +1083,7 @@ void MixerView::drawStrips() {
         FillRect(x, PY, w, PH, panel, 8);
         if (!lastFree) FrameRect(x, PY, w, PH, dim, 8, 2);   // encima de una pista: se nota que es otra cosa
         DrawText(x + (w - 48) / 2, PY + 10, "MAS", dim, 1);
-        int bw = (w - 30) / 2;
-        for (int k = 0; k < 2; k++) {
-            int mx = x + 12 + k * (bw + 6);
-            FillRect(mx, TOP, bw, HT, slot, 4);
-            int vh = HT * vuShown_[16 + k] / 10;
-            if (vh > 3) FillRect(mx, TOP + HT - vh, bw, vh, player->Clipped() ? ColorOf(CD_HILITE2) : fg, 4);
-        }
+        drawMeter(x + (w - 16) / 2, TOP, HT, vuShown_[16], vuShown_[17], slot, player->Clipped());
     }
 }
 
@@ -1166,6 +1159,23 @@ void MixerView::drawFxSlot(int x, int y, int w, int h, int chain, int slot, GUIC
         snprintf(b, sizeof(b), "<%s", InsertFx::DuckPadLabel());
         int bn = int(strlen(b));
         DrawText(x + (w - 16 * bn) / 2 + 1, y + h - 20, b, off ? Mix(bg, fg, 40) : GUIColor(0xFF, 0xCC, 0x00), 1);
+    }
+}
+
+// trk2als: el medidor estéreo, como en Live: dos barritas, verde y arriba amarillo
+// (vu: 0..10, a escalones); rojo si el master se pasa
+void MixerView::drawMeter(int x, int top, int ht, int vl, int vr, GUIColor slot, bool clip) {
+    GUIColor green(46, 170, 80), yellow(232, 190, 40), red(230, 70, 60);
+    int yel = top + ht - ht * 3 / 4;   // desde aquí, amarillo
+    for (int k = 0; k < 2; k++) {
+        int bx = x + k * 9, v = k ? vr : vl;
+        FillRect(bx, top, 7, ht, slot, 2);
+        int vh = ht * v / 10;
+        if (vh <= 2) continue;
+        int y0 = top + ht - vh;
+        if (clip) { FillRect(bx, y0, 7, vh, red, 2); continue; }
+        FillRect(bx, y0 > yel ? y0 : yel, 7, top + ht - (y0 > yel ? y0 : yel), green, 2);
+        if (y0 < yel) FillRect(bx, y0, 7, yel - y0, yellow, 2);
     }
 }
 

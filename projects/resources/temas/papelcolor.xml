@@ -5,7 +5,7 @@
     <FOREGROUND value = "141414" />
     <BORDER value = "141414" />
     <HICOLOR1 value = "3A3A3A" />
-    <HICOLOR2 value = "2F55D4" />
+    <HICOLOR2 value = "141414" />
     <SONGVIEW_FE value = "9A9994" />
     <SONGVIEW_00 value = "D6D5CF" />
     <CURSORCOLOR value = "141414" />
@@ -19,4 +19,10 @@
     <GREENCOLOR value = "1F8A3A" />
     <ICONCOLORS value = "E8862A,2FA8C8,7C52D6" />
     <COLORTINT value = "22" />   <!-- fondos de las ondas y lo elegido, teñidos del color de la pista (%) -->
+    <OUTLINE value = "1" />   <!-- notas y tarjetas de FX con borde de tinta -->
+    <WAVEBG value = "1E1E1E" />   <!-- la onda como en Live: fondo oscuro... -->
+    <WAVEFG value = "F2C81E" />   <!-- ...y la onda amarilla -->
+    <PADSEL value = "B9B8B2" />   <!-- el pad elegido, en otro gris -->
+    <ENVCOLOR value = "3FB7E8" />   <!-- envolventes celestes (como Wavetable) -->
+    <NODECOLOR value = "F2C81E" />   <!-- y sus nodos amarillos -->
 </TEMA>

@@ -3433,6 +3433,7 @@ void InstrumentView::drawFxCard(int s,int X,int Y,int W,int H) {
 	for (int k=0;k<6;k++) p[k]=(short)InsertFx::Value(c,s,k) ;   // (con lo que mueven las curvas)
 	FillRect(X,Y,W,H,card,8) ;
 	if (on) FrameRect(X,Y,W,H,fg,8,3) ;
+	else if (Outline()) FrameRect(X,Y,W,H,fg,8,1) ;   // trk2als: tema con borde de tinta
 	char b[40] ;
 	snprintf(b,sizeof(b),"FX %d",s+1) ;
 	DrawText(X+12,Y+10,b,dim,1) ;
@@ -3609,7 +3610,14 @@ void InstrumentView::drawWaveformBody() {
 
 	const int X=16, Y=gridMode_?48:(kitMode_?56:34), W=WF_BARS*8 ;
 	int H=gridMode_?((oneRow() && !kitMode_)?282:186):(kitMode_?144:(simplerView_?80:112)) ;
-	if (!(kitMode_ && gridMode_)) FillRect(X-8,Y-4,W+16,H+8,Tint(Mix(bg,fg,9),viewData_->songX_),8) ;   // (con tema que tiñe: del color del clip)
+	// trk2als: el sinte como en Wavetable (si el tema trae WAVEBG): panel oscuro y onda amarilla
+	struct PanelGuard { ~PanelGuard() { View::panelOn_=false ; } } panelGuard ;
+	GUIColor wbg(0,0,0), wfg(0,0,0) ;
+	bool darkSyn=isSynth() && gridMode_ && !fxMode_ && ThemeColor("WAVEBG",wbg) ;
+	if (darkSyn && !ThemeColor("WAVEFG",wfg)) wfg=GUIColor(242,200,30) ;
+	if (darkSyn) FillRect(X-8,Y-4,W+16,H+8,wbg,8) ;
+	else if (!(kitMode_ && gridMode_)) FillRect(X-8,Y-4,W+16,H+8,fxMode_?Mix(bg,fg,9):Tint(Mix(bg,fg,9),viewData_->songX_),8) ;   // (con tema que tiñe: del color del clip; en FX, sin teñir)
+	if (darkSyn) { View::panelBg_=wbg ; View::panelFg_=wfg ; View::panelOn_=true ; }
 	if (gridMode_ && drawEditing()) FrameRect(X-8,Y-4,W+16,H+8,fg,8,3) ;   // dibujando: el marco pasa aquí
 
 	if (fxMode_) { drawFxBody(X,Y,W,H) ; return ; }   // trk2als: FX de la pista
@@ -7047,6 +7055,9 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	// cada punto se mueve solo con lo suyo (de 0 a su máximo, en escala log)
 	GUIColor bg=ColorOf(CD_BACKGROUND), fg=ColorOf(CD_NORMAL) ;
 	GUIColor cc=TrackColor(viewData_->songX_), dim=Mix(bg,fg,45) ;
+	GUIColor nodeC=cc ;
+	ThemeColor("ENVCOLOR",cc) ;     // trk2als: el tema puede pintar las envolventes (celeste, como Wavetable)
+	if (!ThemeColor("NODECOLOR",nodeC)) nodeC=cc ;   // ...y sus nodos (amarillos)
 	int top=Y+8, hh=H-18 ;
 	int zw[3]={W*26/100,W*26/100,(W-16)-W*26/100*2-W*18/100} ;
 	int zx[3]={0,zw[0],zw[0]+zw[1]+W*18/100} ;
@@ -7090,7 +7101,7 @@ void InstrumentView::drawSynthEnv(SampleInstrument *si,int X,int Y,int W,int H,b
 	for (int k=0;k<3;k++) {
 		int nx=nodes[k] ;
 		if (nx<0 || nx>=W) continue ;
-		FillRect(X+nx-10,ys[nx]-10,20,20,cc,10) ;
+		FillRect(X+nx-10,ys[nx]-10,20,20,nodeC,10) ;
 		FillRect(X+nx-5,ys[nx]-5,10,10,bg,5) ;
 	}
 	if (!filt) {   // COLOR: abajo a la izquierda (encendido si es la parte elegida)
@@ -8771,7 +8782,9 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 		// lleno = está sonando; marco = el elegido; doble marco = la cruz está aquí
 		if (name.empty()) FrameRect(x,y,PW,PH,Mix(bg,fg,22),5,2) ;
 		else {
-			FillRect(x,y,PW,PH,lit?play:(on?Tint(panel,viewData_->songX_,3):panel),5) ;   // (el elegido, del color de la pista si el tema tiñe)
+			GUIColor selC(0,0,0) ;
+			if (!ThemeColor("PADSEL",selC)) selC=Tint(panel,viewData_->songX_,3) ;
+			FillRect(x,y,PW,PH,lit?play:(on?selC:panel),5) ;   // (el elegido, del color de la pista si el tema tiñe)
 			std::string ab=padAbbrev(name) ;
 			DrawText(x+(PW-16*int(ab.size()))/2+1,y+(PH-16)/2,ab.c_str(),lit?bg:fg,1) ;
 		}
@@ -8815,7 +8828,12 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 	}
 	// la onda del pad elegido
 	const int WX=308, WY=40, WW=324, WH=294 ;
-	FillRect(WX,WY,WW,WH,Tint(panel,viewData_->songX_),8) ;
+	// trk2als: el tema puede pedir la onda como en Live (fondo oscuro, onda amarilla)
+	GUIColor wbg(0,0,0), wfg(0,0,0) ;
+	bool liveWave=ThemeColor("WAVEBG",wbg) ;
+	if (!ThemeColor("WAVEFG",wfg)) wfg=Mix(wbg,GUIColor(255,255,255),70) ;
+	FillRect(WX,WY,WW,WH,liveWave?wbg:Tint(panel,viewData_->songX_),8) ;
+	GUIColor flagC=liveWave?Mix(wbg,GUIColor(255,255,255),85):fg ;
 	int note=base+sel ;
 	std::string wav=si->PadSample(note) ;
 	char info[96] ;
@@ -8875,14 +8893,14 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 	for (int b=0;b<NB;b++) {
 		int x=ix+b*5 ;
 		int h=kitWf_[b]*(WH-24)/2/255+1 ;
-		FillRect(x,mid-h,3,2*h,(x>=ax)?Mix(bg,fg,70):Mix(bg,fg,25)) ;
+		FillRect(x,mid-h,3,2*h,liveWave?((x>=ax)?wfg:Mix(wbg,wfg,30)):((x>=ax)?Mix(bg,fg,70):Mix(bg,fg,25))) ;
 	}
 	// la bandera del inicio y la del final
-	FillRect(ax-1,WY+4,2,WH-8,fg) ;
-	for (int q=0;q<20;q++) { int w=(q<10)?2*q+3:2*(20-q)+1 ; FillRect(ax,WY+4+q,w,1,fg) ; }
+	FillRect(ax-1,WY+4,2,WH-8,flagC) ;
+	for (int q=0;q<20;q++) { int w=(q<10)?2*q+3:2*(20-q)+1 ; FillRect(ax,WY+4+q,w,1,flagC) ; }
 	int bx=ix+iw ;
-	FillRect(bx-1,WY+4,2,WH-8,fg) ;
-	for (int q=0;q<20;q++) { int w=(q<10)?2*q+3:2*(20-q)+1 ; FillRect(bx-w,WY+4+q,w,1,fg) ; }
+	FillRect(bx-1,WY+4,2,WH-8,flagC) ;
+	for (int q=0;q<20;q++) { int w=(q<10)?2*q+3:2*(20-q)+1 ; FillRect(bx-w,WY+4+q,w,1,flagC) ; }
 	// el decay: la curva con la que se apaga el golpe
 	if (p.decay>0) {
 		float ms=size*1000.0f/src->GetSampleRate(-1) ;
