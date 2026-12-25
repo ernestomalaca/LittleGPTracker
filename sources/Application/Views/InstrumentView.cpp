@@ -5181,16 +5181,17 @@ void InstrumentView::openPresetSave() {
 	st.tagsOn=kind!=InstrumentPresets::PK_KIT ;
 	st.tag=si->FindVariable(SIP_S_TAG)->GetInt() ;
 	if (st.tag<0 || st.tag>=InstrumentPresets::TAG_COUNT) st.tag=InstrumentPresets::TAG_OTHER ;
-	// las carpetas de User (con sus subcarpetas): ahí se guarda siempre
-	std::string root=InstrumentPresets::UserFolder() ;
-	std::string kindDir=root+"/"+InstrumentPresets::KindFolder(kind) ;   // (la de su tipo, aunque no exista aún)
+	// las carpetas de su categoría (con sus subcarpetas; las de fábrica no)
+	std::string root=InstrumentPresets::KindFolder(kind) ;
+	std::string kindDir=root ;
+	st.root=root ;
 	st.folders.push_back(root) ;
 	for (size_t i=0;i<st.folders.size() && st.folders.size()<80;i++) {
 		std::vector<std::string> fo,pr ;
 		InstrumentPresets::ListFolder(st.folders[i],fo,pr) ;
 		for (size_t k=0;k<fo.size() && st.folders.size()<80;k++) {
 			std::string p=st.folders[i]+"/"+fo[k] ;
-			if (!InstrumentPresets::IsLib(p)) st.folders.push_back(p) ;
+			if (InstrumentPresets::CanEdit(p)) st.folders.push_back(p) ;
 		}
 	}
 	if (std::find(st.folders.begin(),st.folders.end(),kindDir)==st.folders.end()) st.folders.push_back(kindDir) ;
@@ -5248,7 +5249,7 @@ void InstrumentView::OnSaveDialog(int code) {
 		return ;
 	}
 	if (code==3) {   // nueva carpeta (dentro de la categoría)
-		NewProjectDialog *nd=new NewProjectDialog(*this,(std::string("root:presets/")+InstrumentPresets::UserFolder()).c_str()) ;
+		NewProjectDialog *nd=new NewProjectDialog(*this,("root:presets/"+std::string(InstrumentPresets::KindFolder(st.kind))).c_str()) ;
 		nd->SetPrefix("") ;
 		nd->SetTitle("Nueva carpeta") ;
 		nd->SetInitialName("") ;
@@ -5280,10 +5281,10 @@ void InstrumentView::OnSaveName(bool ok,const std::string &name) {
 void InstrumentView::OnSaveNewFolder(bool ok,const std::string &name) {
 	PresetSaveState &st=saveSt_ ;
 	if (ok && !name.empty()) {
-		std::string p=std::string(InstrumentPresets::UserFolder())+"/"+name ;
+		std::string p=std::string(InstrumentPresets::KindFolder(st.kind))+"/"+name ;
 		Path dir(("root:presets/"+p).c_str()) ;
 		FileSystem *fs=FileSystem::GetInstance() ;
-		Path root((std::string("root:presets/")+InstrumentPresets::UserFolder()).c_str()) ;
+		Path root(("root:presets/"+std::string(InstrumentPresets::KindFolder(st.kind))).c_str()) ;
 		if (!root.Exists()) fs->MakeDir(root.GetPath().c_str()) ;
 		if (!dir.Exists()) fs->MakeDir(dir.GetPath().c_str()) ;
 		int at=-1 ;

@@ -151,7 +151,17 @@ static bool tagLookup(const std::string &name, int &tag, int &kind, bool *custom
 }
 
 bool InstrumentPresets::IsCustom(const std::string &name) {
-	return IsUser(name) && name != UserFolder() ;
+	int tag, kind ;
+	bool cus = false ;
+	if (IsLib(name)) return false ;
+	return tagLookup(name, tag, kind, &cus) && cus ;
+}
+
+bool InstrumentPresets::CanEdit(const std::string &p) {
+	if (p.empty() || p[0] == '*' || IsLib(p)) return false ;
+	std::string k = sortKey(p + "/") ;
+	if (k.find("sintes/dx/") == 0) return Exists(p) && IsCustom(p) ;   // (de fábrica, salvo lo tuyo)
+	return true ;
 }
 
 const char *InstrumentPresets::UserFolder() { return "User" ; }
@@ -207,17 +217,22 @@ std::string InstrumentPresets::Redirect(const std::string &key) {
 	if (key.compare(0, pre.size(), pre) != 0) return key ;
 	std::string k = key.substr(pre.size()) ;
 	std::vector<std::pair<std::string, std::string> > &r = redirects() ;
-	for (int pass = 0; pass < 8; pass++) {   // (pudo moverse varias veces)
+	std::vector<std::string> seen(1, k) ;
+	for (int pass = 0; pass < 12; pass++) {   // (pudo moverse varias veces, y regresar)
 		bool hit = false ;
 		for (size_t i = r.size(); i-- > 0;) {   // (lo último primero)
 			const std::string &f = r[i].first ;
 			if (k.size() > f.size() && k.compare(0, f.size(), f) == 0 && k[f.size()] == '/') {
-				k = r[i].second + k.substr(f.size()) ;
+				std::string nk = r[i].second + k.substr(f.size()) ;
+				if (std::find(seen.begin(), seen.end(), nk) != seen.end()) continue ;
+				k = nk ;
 				hit = true ;
 				break ;
 			}
 		}
 		if (!hit) break ;
+		seen.push_back(k) ;
+		if (presetPath(k).Exists()) return pre + k ;
 	}
 	return pre + k ;
 }
@@ -251,7 +266,7 @@ static std::string freeLeaf(const std::string &folder, const std::string &leaf) 
 
 std::string InstrumentPresets::RenameItem(const std::string &path, const std::string &leaf) {
 	std::string l = cleanLeaf(leaf) ;
-	if (!IsUser(path) || path == UserFolder() || l.empty()) return "" ;
+	if (!CanEdit(path) || l.empty()) return "" ;
 	size_t sl = path.rfind('/') ;
 	std::string folder = path.substr(0, sl) ;
 	if (path.substr(sl + 1) == l) return path ;
@@ -263,7 +278,7 @@ std::string InstrumentPresets::RenameItem(const std::string &path, const std::st
 }
 
 std::string InstrumentPresets::MoveItem(const std::string &path, const std::string &folder) {
-	if (!IsUser(path) || path == UserFolder() || !IsUser(folder)) return "" ;
+	if (!CanEdit(path) || !CanEdit(folder)) return "" ;
 	if (folder == path || folder.compare(0, path.size() + 1, path + "/") == 0) return "" ;   // (dentro de sí mismo no)
 	size_t sl = path.rfind('/') ;
 	if (path.substr(0, sl) == folder) return path ;
@@ -296,7 +311,7 @@ static void removeTree(const Path &p) {
 }
 
 bool InstrumentPresets::RemoveFolder(const std::string &path) {
-	if (!IsUser(path) || path == UserFolder()) return false ;
+	if (!CanEdit(path) || path.find('/') == std::string::npos) return false ;   // (las categorías no)
 	Path p = presetPath(path) ;
 	if (!p.Exists()) return false ;
 	removeTree(p) ;
@@ -318,7 +333,7 @@ int InstrumentPresets::CountIn(const std::string &folder) {
 
 bool InstrumentPresets::SetTag(const std::string &name, int tag) {
 	static const char *tags[8] = {"bass", "lead", "pluck", "keys", "pad", "chord", "fx", "other"} ;
-	if (!IsUser(name) || tag < 0 || tag >= TAG_COUNT) return false ;
+	if (!CanEdit(name) || tag < 0 || tag >= TAG_COUNT) return false ;
 	std::string file = presetPath(name).Descend(PRESET_FILE).GetPath() ;
 	TiXmlDocument doc(file) ;
 	if (!doc.LoadFile()) return false ;
@@ -340,6 +355,45 @@ bool InstrumentPresets::SetTag(const std::string &name, int tag) {
 	bool ok = doc.SaveFile() ;
 	tagCacheGen++ ;
 	return ok ;
+}
+
+bool InstrumentPresets::UndoUser() {
+	std::string user = UserFolder() ;
+	if (!presetPath(user).Exists()) return false ;
+	std::vector<std::pair<std::string, std::string> > r = redirects() ;   // (copia: moveDir agrega)
+	std::vector<std::pair<std::string, std::string> > moved ;
+	for (size_t i = r.size(); i-- > 0;) {
+		const std::string &from = r[i].first, &to = r[i].second ;
+		if (!IsUser(to) || IsUser(from)) continue ;
+		if (!presetPath(to).Exists() || presetPath(from).Exists()) continue ;
+		size_t sl = from.rfind('/') ;
+		if (sl != std::string::npos) ensureFolder(from.substr(0, sl)) ;
+		if (moveDir(to, from)) moved.push_back(std::make_pair(to, from)) ;
+	}
+	if (CountIn(user) == 0) removeTree(presetPath(user)) ;   // (ya vacía: fuera)
+	tagCacheGen++ ;
+	if (!moved.empty()) {   // los favoritos, de regreso
+		std::string favFile = Path("bin:favoritos.txt").GetPath() ;
+		std::ifstream in(favFile.c_str()) ;
+		std::vector<std::string> lines ;
+		std::string line ;
+		while (std::getline(in, line)) {
+			while (!line.empty() && (line[line.size() - 1] == '\r' || line[line.size() - 1] == ' ')) line.erase(line.size() - 1) ;
+			if (line.empty()) continue ;
+			for (size_t m = 0; m < moved.size(); m++) {
+				const std::string &f = moved[m].first ;
+				if (line == f || line.compare(0, f.size() + 1, f + "/") == 0) { line = moved[m].second + line.substr(f.size()) ; break ; }
+			}
+			lines.push_back(line) ;
+		}
+		in.close() ;
+		if (!lines.empty()) {
+			std::ofstream out(favFile.c_str()) ;
+			for (size_t i = 0; i < lines.size(); i++) out << lines[i] << "\n" ;
+		}
+	}
+	Trace::Log("PRESETS", "de User a su lugar: %d cosas", (int)moved.size()) ;
+	return !moved.empty() ;
 }
 
 bool InstrumentPresets::MigrateToUser() {
@@ -480,7 +534,7 @@ void InstrumentPresets::ListKits(std::vector<std::string> &out) {
 
 bool InstrumentPresets::CanRemove(const std::string &name) {
 	if (name.empty() || IsLib(name) || !Exists(name)) return false ;
-	return IsUser(name) ;   // trk2als: solo lo de User (lo de fuera es de fábrica)
+	return CanEdit(name) ;   // (los de fábrica no; lo tuyo dentro de DX sí)
 }
 
 bool InstrumentPresets::Remove(const std::string &name) {

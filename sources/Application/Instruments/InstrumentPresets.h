@@ -47,7 +47,13 @@ namespace InstrumentPresets {
 	bool Save(SampleInstrument *instr, const std::string &name, int fxTrack = -1, bool fx = false, bool sends = false) ;
 	// trk2als: los FX y envíos del preset, a la pista (si los trae). true si trajo algo
 	bool ApplyTrack(const std::string &name, int track) ;
-	bool IsCustom(const std::string &name) ;   // ¿es del usuario? (vive en User)
+	bool IsCustom(const std::string &name) ;   // ¿lo guardó el usuario? (la marca)
+	// trk2als: ¿se puede renombrar, mover, borrar? Todo menos lo de fábrica (DX,
+	// salvo lo que guardó ahí el usuario) y la Librería
+	bool CanEdit(const std::string &path) ;
+	// (la carpeta User se probó y se quitó: lo que se movió ahí regresa a su
+	// lugar, una vez, con sus rutas para canciones y favoritos)
+	bool UndoUser() ;
 	// trk2als: User: la carpeta del usuario (todo lo de adentro se mueve, se
 	// renombra y se borra); lo de fuera es de fábrica
 	const char *UserFolder() ;   // "User"

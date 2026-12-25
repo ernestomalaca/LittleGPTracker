@@ -19,8 +19,9 @@ struct PresetSaveState {
 	int kind ;
 	bool tagsOn ;
 	int tag ;
-	std::vector<std::string> folders ;   // rutas dentro de User ("User", "User/Sintes/Cumbia")
+	std::vector<std::string> folders ;   // rutas de presets ("Sintes", "Sintes/Cumbia")
 	int folder ;                         // == folders.size(): "+ Nueva carpeta"
+	std::string root ;                   // la categoría (se quita al mostrar las carpetas)
 	std::string base ;                   // de dónde sale el nombre
 	std::string name ;
 	bool nameEdited ;

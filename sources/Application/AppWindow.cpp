@@ -612,7 +612,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
 
 
     instance = this;
-    InstrumentPresets::MigrateToUser();   // trk2als: lo del usuario, a User (una sola vez)
+    InstrumentPresets::UndoUser();   // trk2als: lo que se movió a User regresa a su lugar (una vez)
     printf("[VERSION] compilado %s %s\n", __DATE__, __TIME__);   // trk2als: para saber en el registro qué versión corre
     fflush(stdout);
 

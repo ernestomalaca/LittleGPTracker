@@ -132,18 +132,16 @@ de 2027.
      pista al cargarlo (los de antes no tocan los FX) y Select + L lo
      deshace todo. En el embudo, la ficha "custom" junta los tuyos; en las
      listas llevan la marca CUSTOM. Los guardados antes de esto no la traen.
-   - User (24 dic, probado en el simulador): todo lo del usuario vive en
-     presets/User (una sola carpeta, arriba); lo de fuera es de fábrica (DX,
-     la Librería) y no se toca. Al arrancar, una vez, lo de antes (todo menos
-     DX; lo que guardaste dentro de DX sí) pasó a User con sus mismas carpetas; los favoritos y las canciones
-     siguen encontrando sus samples (presets/.rutas.txt anota de dónde a
-     dónde). En el embudo la ficha User reemplaza a "custom"; Kits / Sintes /
-     Samples también muestran lo tuyo de ese tipo. Guardar va siempre a User.
-     Gestionar: B + X sobre algo de User abre el menú (renombrar, mover a...,
-     etiqueta, marcar varios, borrar / borrar carpeta); marcando varios: A
-     marca, X todos, B + A borra, B + X mueve, B sale. Fuera de User, nada.
-     Para el Chancho core: respaldar todo lo de ahora en la Mac y empezar los
-     sonidos desde cero.
+   - User (24 dic): se probó una carpeta User para todo lo del usuario y SE
+     CANCELÓ (ya no se veía todo junto). Al arrancar, lo que se movió ahí
+     regresa a su lugar (presets/.rutas.txt sigue guiando a canciones y
+     favoritos). Se queda: gestionar con B + X (renombrar, mover a... dentro
+     de su categoría, etiqueta, marcar varios, borrar / borrar carpeta) en
+     todo menos lo de fábrica (DX; lo que guardaste dentro de DX sí). La
+     ficha "custom" del embudo regresa. Al guardar no se pueden elegir las
+     carpetas de fábrica.
+   - Chancho core: se hará en otra SD vacía; la de Ernesto se queda con
+     todos sus archivos.
    - Presets de FX (23 dic, después, con el Chancho core): cada efecto con
      los suyos (de fábrica los hace Ernesto; custom sin pisar); Select + ▲ ▼
      en FX los recorre (por eso el intercambio pasó a B + ◀ ▶). Falta

@@ -115,10 +115,11 @@ void PresetSaveDialog::DrawView() {
 			y = chips(y, l, st_->tag, focus, 2) + 6 ;
 		} else if (r[i] == R_FOLDER) {
 			std::vector<std::string> l ;
-			std::string root = InstrumentPresets::UserFolder() ;
+			const std::string &root = st_->root ;
 			for (size_t k = 0; k < st_->folders.size(); k++) {
 				const std::string &f = st_->folders[k] ;
-				l.push_back(f.size() > root.size() ? f.substr(root.size() + 1) : f) ;   // (sin "User/")
+				bool in = !root.empty() && f.size() > root.size() && f.compare(0, root.size() + 1, root + "/") == 0 ;
+				l.push_back(in ? f.substr(root.size() + 1) : f) ;   // (sin la categoría)
 			}
 			l.push_back("+ Nueva carpeta") ;
 			y = chips(y, l, st_->folder, focus, 3) + 10 ;
@@ -126,12 +127,12 @@ void PresetSaveDialog::DrawView() {
 			FillRect(32, y, PW - 48, 50, card, 8) ;
 			if (focus) FrameRect(32, y, PW - 48, 50, acc, 8, 2) ;
 			std::string n = st_->name ;
-			int room = (PW - 48 - 24 - 110) / 32 ;
+			int room = (PW - 48 - 24 - 140) / 32 ;
 			if (TextLen(n) > room) n = n.substr(0, room - 1) + ".." ;
 			DrawText(46, y + 9, n.c_str(), fg, 2) ;
 			int bx = 46 + 32 * TextLen(n) + 14 ;   // la marca: lo guardó el usuario
-			FillRect(bx, y + 13, 88, 26, yel, 13) ;
-			DrawText(bx + 12, y + 18, "USER", bg, 1) ;
+			FillRect(bx, y + 13, 120, 26, yel, 13) ;
+			DrawText(bx + 12, y + 18, "CUSTOM", bg, 1) ;
 			y += 66 ;
 		} else {
 			bool on = r[i] == R_FX ? st_->fx : st_->sends ;
