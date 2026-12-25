@@ -84,6 +84,27 @@ static bool toggleFav(const std::string &name) {   // true: quedó en favoritos
 	for (size_t i = 0; i < f.size(); i++) out << f[i] << "\n" ;
 	return now ;
 }
+// trk2als: algo se renombró o se movió: sus favoritos (y lo de adentro) también
+static void favMoved(const std::string &from, const std::string &to) {
+	std::vector<std::string> &f = favs() ;
+	bool ch = false ;
+	for (size_t i = 0; i < f.size(); i++)
+		if (f[i] == from || f[i].compare(0, from.size() + 1, from + "/") == 0) { f[i] = to + f[i].substr(from.size()) ; ch = true ; }
+	if (!ch) return ;
+	std::ofstream out(Path("bin:favoritos.txt").GetPath().c_str()) ;
+	for (size_t i = 0; i < f.size(); i++) out << f[i] << "\n" ;
+}
+static void favGone(const std::string &p) {   // (se borró: fuera de favoritos, con lo de adentro)
+	std::vector<std::string> &f = favs() ;
+	size_t n0 = f.size() ;
+	for (size_t i = f.size(); i-- > 0;)
+		if (f[i] == p || f[i].compare(0, p.size() + 1, p + "/") == 0) f.erase(f.begin() + i) ;
+	if (f.size() == n0) return ;
+	std::ofstream out(Path("bin:favoritos.txt").GetPath().c_str()) ;
+	for (size_t i = 0; i < f.size(); i++) out << f[i] << "\n" ;
+}
+// el tipo por la carpeta de arriba (dentro de User, la que sigue)
+static int catKind(const std::string &path) ;
 static std::string leafOf(const std::string &n) {
 	size_t p = n.rfind('/') ;
 	return p == std::string::npos ? n : n.substr(p + 1) ;
@@ -120,6 +141,9 @@ PresetDialog::PresetDialog(View &view, bool forSave, int kind)
       emptyOptions_(false), col_(1), treeSel_(0), treeTop_(0), previewAt_(0), diskGen_(-1) {
 	launcher_ = 0 ;
 	inClip_ = false ;
+	menu_ = menuFolder_ = mark_ = false ;
+	menuSel_ = 0 ;
+	InstrumentPresets::FavMoved() = favMoved ;   // trk2als: renombrar / mover: los favoritos van con él
 	bAt_ = 0 ;
 	bHint_ = false ;
 	marqLen_ = marqRoom_ = marqShown_ = 0 ;
@@ -350,6 +374,7 @@ void PresetDialog::buildTree() {
 	for (size_t i = 0; i < folders.size(); i++) {
 		if (!folderOk(folders[i])) continue ;
 		if (locked && folders[i] != InstrumentPresets::KindFolder(kind_)) continue ;
+		if (folders[i] == InstrumentPresets::UserFolder()) continue ;   // trk2als: (al final, después de Favoritos)
 		n.path = folders[i] ; n.label = folders[i] ; n.depth = 0 ;
 		tree_.push_back(n) ;   // trk2als: solo las categorías; lo de adentro, a la derecha
 	}
@@ -372,6 +397,12 @@ void PresetDialog::buildTree() {
 	// trk2als: Favoritos, al fondo (siempre: ahí se explica cómo se llena)
 	if (!forSave_) {
 		n.path = FAV ; n.label = "Favoritos" ; n.depth = 0 ;
+		tree_.push_back(n) ;
+	}
+	// trk2als: User, lo tuyo (todo lo de adentro se gestiona)
+	if (std::find(folders.begin(), folders.end(), std::string(InstrumentPresets::UserFolder())) != folders.end() &&
+	    folderOk(InstrumentPresets::UserFolder())) {
+		n.path = InstrumentPresets::UserFolder() ; n.label = n.path ; n.depth = 0 ;
 		tree_.push_back(n) ;
 	}
 	// el elegido: la carpeta actual o su antepasado más cercano en el árbol
@@ -921,7 +952,7 @@ void PresetDialog::startPreview() {
 // --- dibujo ----------------------------------------------------------------
 
 void PresetDialog::DrawView() {
-	if (SupportsShapes()) drawShapes() ;
+	if (SupportsShapes()) { drawShapes() ; if (!emb_) drawManage() ; }
 	else drawGrid() ;
 }
 
@@ -972,6 +1003,12 @@ static int folderKind(const std::string &f) {
 	if (f == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE)) return InstrumentPresets::PK_SAMPLE ;
 	if (f == InstrumentPresets::KindFolder(InstrumentPresets::PK_SYNTH)) return InstrumentPresets::PK_SYNTH ;
 	return -1 ;
+}
+
+static int catKind(const std::string &path) {
+	std::string p = path ;
+	if (InstrumentPresets::IsUser(p)) p = p.size() > 5 ? p.substr(5) : std::string() ;
+	return folderKind(p.substr(0, p.find('/'))) ;
 }
 
 // trk2als: una estrellita de 15 x 15 (favoritos)
@@ -1137,6 +1174,11 @@ void PresetDialog::drawShapes() {
 			FillRect(sx, sy, ss, ss, c1, 7) ;
 			FillRect(sx + 13, sy + 13, ss - 13, ss - 13, c2, 9) ;
 			if (isCurrent(e)) checkBadge(sx + ss - 15, sy + ss - 15, fg, bg) ;   // el que tiene la pista
+			if (mark_ && InstrumentPresets::IsCustom(full(e.name))) {   // trk2als: marcar varios: su cuadrito
+				bool m = isMarked(full(e.name)) ;
+				FillRect(sx + 7, sy + 7, 24, 24, m ? acc : Mix(bg, fg, 30), 6) ;
+				if (m) DrawText(sx + 11, sy + 11, "x", bg, 1) ;
+			}
 			if (isFav(full(e.name))) {   // favorito: la estrellita arriba a la izquierda
 				FillRect(sx - 4, sy - 4, 19, 19, bg, 9) ;
 				drawStar(sx - 2, sy - 2, acc) ;
@@ -1162,7 +1204,7 @@ void PresetDialog::drawShapes() {
 			}
 		} else if (e.kind == K_FOLDER || e.kind == K_NEWDIR) {
 			// una carpetita, del color de su categoría
-			int fk = folderKind(folder_.substr(0, folder_.find('/'))) ;
+			int fk = catKind(folder_ + "/" + e.name) ;
 			GUIColor c1 = fk >= 0 ? kindColor(fk, false) : Mix(bg, fg, 55) ;
 			GUIColor c2 = fk >= 0 ? kindColor(fk, true) : Mix(bg, fg, 35) ;
 			if (e.kind == K_NEWDIR) {   // la nueva: solo el contorno y un +
@@ -1318,6 +1360,244 @@ void PresetDialog::drawShapes() {
 	}
 }
 
+// --- gestionar lo de User (B + X) --------------------------------------------
+
+bool PresetDialog::isMarked(const std::string &p) {
+	return std::find(marks_.begin(), marks_.end(), p) != marks_.end() ;
+}
+
+void PresetDialog::openMenu(const std::string &path, bool folder) {
+	menuPath_ = path ;
+	menuFolder_ = folder ;
+	menuItems_.clear() ;
+	menuItems_.push_back(MI_RENAME) ;
+	menuItems_.push_back(MI_MOVE) ;
+	if (!folder) {
+		if (InstrumentPresets::KindOf(path) != InstrumentPresets::PK_KIT) menuItems_.push_back(MI_TAG) ;
+		menuItems_.push_back(MI_MARK) ;
+	}
+	menuItems_.push_back(MI_DELETE) ;
+	menuSel_ = 0 ;
+	menu_ = true ;
+	stopPreview() ;
+	isDirty_ = true ;
+}
+
+static void MenuRenameCallback(View &v, ModalView &dialog) {
+	((PresetDialog &)v).OnMenuRename(dialog.GetReturnCode() > 0, ((NewProjectDialog &)dialog).GetName()) ;
+}
+static void MoveDlgCallback(View &v, ModalView &dialog) {
+	((PresetDialog &)v).OnMoveDialog(dialog.GetReturnCode()) ;
+}
+static void MoveNewFolderCallback(View &v, ModalView &dialog) {
+	((PresetDialog &)v).OnMoveNewFolder(dialog.GetReturnCode() > 0, ((NewProjectDialog &)dialog).GetName()) ;
+}
+static void ManageDeleteCallback(View &v, ModalView &dialog) {
+	if (dialog.GetReturnCode() == MBL_YES) ((PresetDialog &)v).OnManageDelete() ;
+}
+
+void PresetDialog::menuDo(int item) {
+	switch (item) {
+	case MI_RENAME: {
+		std::string parent = menuPath_.substr(0, menuPath_.rfind('/')) ;
+		NewProjectDialog *nd = new NewProjectDialog(*this, (std::string("root:presets/") + parent).c_str()) ;
+		nd->SetPrefix("") ;
+		nd->SetTitle(menuFolder_ ? "Nombre de la carpeta" : "Nombre del sonido") ;
+		nd->SetInitialName(leafOf(menuPath_)) ;
+		nd->SetAllowExisting(true) ;   // (si ya existe, le pone -1)
+		DoModal(nd, MenuRenameCallback) ;
+		return ;
+	}
+	case MI_MOVE: opList_.assign(1, menuPath_) ; openMove(PresetSaveState::M_MOVE) ; return ;
+	case MI_TAG: opList_.assign(1, menuPath_) ; openMove(PresetSaveState::M_TAG) ; return ;
+	case MI_MARK: mark_ = true ; marks_.assign(1, menuPath_) ; isDirty_ = true ; return ;
+	case MI_DELETE: opList_.assign(1, menuPath_) ; startDelete() ; return ;
+	}
+}
+
+// (después de cambiar algo: la carpeta actual, si ya no existe, la de arriba)
+void PresetDialog::reloadKeep() {
+	while (!folder_.empty() && folder_[0] != '*' && !InstrumentPresets::IsLib(folder_) &&
+	       !InstrumentPresets::FolderExists(folder_)) {
+		size_t sl = folder_.rfind('/') ;
+		folder_ = sl == std::string::npos ? std::string() : folder_.substr(0, sl) ;
+	}
+	int keep = selected_ ;
+	tree_.clear() ;
+	buildTree() ;
+	load() ;
+	selected_ = entries_.empty() ? 0 : std::min(keep, (int)entries_.size() - 1) ;
+	if (selected_ >= listRows()) top_ = selected_ - listRows() + 1 ;
+	isDirty_ = true ;
+}
+
+void PresetDialog::OnMenuRename(bool ok, const std::string &name) {
+	if (!ok || name.empty()) return ;
+	std::string to = InstrumentPresets::RenameItem(menuPath_, name) ;
+	if (to.empty()) { View::SetNotification("no se pudo renombrar") ; return ; }
+	if (folder_ == menuPath_ || folder_.compare(0, menuPath_.size() + 1, menuPath_ + "/") == 0)
+		folder_ = to + folder_.substr(menuPath_.size()) ;
+	View::SetNotification(("ahora: " + leafOf(to)).c_str()) ;
+	reloadKeep() ;
+}
+
+// las carpetas de User (con sus subcarpetas), menos las que se están moviendo
+static void userFolders(const std::string &f, const std::vector<std::string> &skip, std::vector<std::string> &out, int d) {
+	for (size_t i = 0; i < skip.size(); i++) if (f == skip[i]) return ;
+	out.push_back(f) ;
+	if (d > 5 || out.size() > 80) return ;
+	std::vector<std::string> fo, pr ;
+	InstrumentPresets::ListFolder(f, fo, pr) ;
+	for (size_t i = 0; i < fo.size(); i++) userFolders(f + "/" + fo[i], skip, out, d + 1) ;
+}
+
+void PresetDialog::openMove(int mode) {
+	PresetSaveState &st = mvSt_ ;
+	st = PresetSaveState() ;
+	st.mode = mode ;
+	char b[32] ;
+	snprintf(b, sizeof(b), "%d sonidos", (int)opList_.size()) ;
+	st.what = opList_.size() == 1 ? leafOf(opList_[0]) : std::string(b) ;
+	if (mode == PresetSaveState::M_TAG) {
+		st.tag = InstrumentPresets::TagOf(opList_[0]) ;
+		if (st.tag < 0 || st.tag >= InstrumentPresets::TAG_COUNT) st.tag = InstrumentPresets::TAG_OTHER ;
+	} else {
+		userFolders(InstrumentPresets::UserFolder(), opList_, st.folders, 0) ;
+		std::string here = opList_[0].substr(0, opList_[0].rfind('/')) ;
+		for (size_t i = 0; i < st.folders.size(); i++) if (st.folders[i] == here) st.folder = (int)i ;
+		st.nameEdited = true ;   // (al mover no hay nombre)
+	}
+	DoModal(new PresetSaveDialog(*this, &st), MoveDlgCallback) ;
+}
+
+void PresetDialog::OnMoveDialog(int code) {
+	PresetSaveState &st = mvSt_ ;
+	if (code == 3) {   // una carpeta nueva (dentro de User) para mover ahí
+		NewProjectDialog *nd = new NewProjectDialog(*this, (std::string("root:presets/") + InstrumentPresets::UserFolder()).c_str()) ;
+		nd->SetPrefix("") ;
+		nd->SetTitle("Nueva carpeta") ;
+		nd->SetInitialName("") ;
+		DoModal(nd, MoveNewFolderCallback) ;
+		return ;
+	}
+	if (code != 1) return ;
+	int ok = 0 ;
+	if (st.mode == PresetSaveState::M_TAG) {
+		for (size_t i = 0; i < opList_.size(); i++) if (InstrumentPresets::SetTag(opList_[i], st.tag)) ok++ ;
+		View::SetNotification(ok ? (std::string("etiqueta: ") + InstrumentPresets::TagName(st.tag)).c_str() : "no se pudo") ;
+	} else {
+		std::string dest = st.Folder() ;
+		for (size_t i = 0; i < opList_.size(); i++) {
+			const std::string &p = opList_[i] ;
+			std::string to = InstrumentPresets::MoveItem(p, dest) ;
+			if (to.empty()) continue ;
+			ok++ ;
+			if (folder_ == p || folder_.compare(0, p.size() + 1, p + "/") == 0) folder_ = to + folder_.substr(p.size()) ;
+		}
+		char b[48] ;
+		snprintf(b, sizeof(b), ok == 1 ? "movido" : "movidos: %d", ok) ;
+		View::SetNotification(ok ? b : "no se pudo mover") ;
+	}
+	mark_ = false ;
+	marks_.clear() ;
+	reloadKeep() ;
+}
+
+void PresetDialog::OnMoveNewFolder(bool ok, const std::string &name) {
+	PresetSaveState &st = mvSt_ ;
+	if (ok && !name.empty()) {
+		std::string p = std::string(InstrumentPresets::UserFolder()) + "/" + name ;
+		Path dir((std::string("root:presets/") + p).c_str()) ;
+		if (!dir.Exists()) FileSystem::GetInstance()->MakeDir(dir.GetPath().c_str()) ;
+		int at = -1 ;
+		for (size_t i = 0; i < st.folders.size(); i++) if (st.folders[i] == p) at = (int)i ;
+		if (at < 0) { st.folders.push_back(p) ; at = (int)st.folders.size() - 1 ; }
+		st.folder = at ;
+	} else st.folder = 0 ;
+	DoModal(new PresetSaveDialog(*this, &st), MoveDlgCallback) ;
+}
+
+void PresetDialog::startDelete() {
+	stopPreview() ;
+	std::string tt ;
+	char b[96] ;
+	if (opList_.size() == 1 && menuFolder_ && opList_[0] == menuPath_ && !mark_) {
+		int n = InstrumentPresets::CountIn(opList_[0]) ;
+		snprintf(b, sizeof(b), n == 1 ? "lleva 1 sonido" : "lleva %d sonidos", n) ;
+		tt = "¿Borrar la carpeta " + leafOf(opList_[0]) + "?\n" + b + " · no se puede deshacer" ;
+	} else if (opList_.size() == 1) {
+		tt = "¿Borrar " + leafOf(opList_[0]) + "?\nno se puede deshacer" ;
+	} else {
+		snprintf(b, sizeof(b), "¿Borrar %d sonidos?", (int)opList_.size()) ;
+		tt = std::string(b) + "\nno se puede deshacer" ;
+	}
+	MessageBox *mb = new MessageBox(*this, "", MBBF_YES | MBBF_NO) ;
+	mb->Title(tt.c_str()).Label(MBL_YES, "Borrar").Label(MBL_NO, "No") ;
+	DoModal(mb, ManageDeleteCallback) ;
+}
+
+void PresetDialog::OnManageDelete() {
+	int ok = 0 ;
+	for (size_t i = 0; i < opList_.size(); i++) {
+		const std::string &p = opList_[i] ;
+		bool done = InstrumentPresets::Exists(p) ? InstrumentPresets::Remove(p) : InstrumentPresets::RemoveFolder(p) ;
+		if (done) { ok++ ; favGone(p) ; }
+	}
+	char b[40] ;
+	snprintf(b, sizeof(b), ok == 1 ? "borrado" : "borrados: %d", ok) ;
+	View::SetNotification(ok ? b : "no se pudo borrar") ;
+	mark_ = false ;
+	marks_.clear() ;
+	menuFolder_ = false ;
+	reloadKeep() ;
+}
+
+void PresetDialog::drawManage() {
+	GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL), acc = ColorOf(CD_HILITE2) ;
+	GUIColor dim = Mix(bg, fg, 50), red = GUIColor(0xFF, 0x7B, 0x7B) ;
+	const int BY = 410 ;
+	if (mark_ && !menu_) {   // marcando varios: su pie
+		FillRect(24, BY, 592, 34, bg, 6) ;
+		DrawText(32, BY + 9, "A marca X todos", dim, 1) ;
+		const char *b = "B+A borra B+X mueve" ;
+		DrawText(616 - 8 - 16 * TextLen(b), BY + 9, b, acc, 1) ;
+		char c[24] ;   // cuántos, junto al título
+		snprintf(c, sizeof(c), "%d marcados", (int)marks_.size()) ;
+		FillRect(32 + 16 * 8 + 8, 18, 8 + 624 - 24 - (32 + 16 * 8 + 8), 26, bg, 4) ;
+		DrawText(8 + 624 - 24 - 16 * TextLen(c), 24, c, acc, 1) ;
+	}
+	if (!menu_) return ;
+	const int MW = 320, MX = 8 + 624 - 24 - MW, MY = 70, IH = 40 ;
+	int mh = 40 + IH * (int)menuItems_.size() + 8 ;
+	FillRect(MX - 4, MY - 4, MW + 8, mh + 8, acc, 12) ;
+	FillRect(MX, MY, MW, mh, Mix(bg, fg, 12), 10) ;
+	std::string t = leafOf(menuPath_) ;
+	if (TextLen(t) > 18) t = t.substr(0, 17) + ".." ;
+	DrawText(MX + 16, MY + 12, t.c_str(), dim, 1) ;
+	for (size_t i = 0; i < menuItems_.size(); i++) {
+		int y = MY + 40 + IH * (int)i ;
+		bool on = (int)i == menuSel_ ;
+		int it = menuItems_[i] ;
+		bool danger = it == MI_DELETE ;
+		std::string lab, extra ;
+		switch (it) {
+		case MI_RENAME: lab = "Renombrar" ; break ;
+		case MI_MOVE: lab = "Mover a..." ; break ;
+		case MI_TAG: lab = "Etiqueta" ; extra = InstrumentPresets::TagName(InstrumentPresets::TagOf(menuPath_)) ; break ;
+		case MI_MARK: lab = "Marcar varios" ; break ;
+		case MI_DELETE: {
+			lab = menuFolder_ ? "Borrar carpeta" : "Borrar" ;
+			if (menuFolder_) { char b[16] ; snprintf(b, sizeof(b), "%d", InstrumentPresets::CountIn(menuPath_)) ; extra = b ; }
+			break ;
+		}
+		}
+		if (on) FillRect(MX + 4, y, MW - 8, IH - 4, danger ? red : fg, 6) ;
+		GUIColor tc = on ? bg : (danger ? red : fg) ;
+		DrawText(MX + 16, y + 10, lab.c_str(), tc, 1) ;
+		if (!extra.empty()) DrawText(MX + MW - 16 - 16 * TextLen(extra), y + 10, extra.c_str(), on ? bg : dim, 1) ;
+	}
+}
+
 // --- botones ---------------------------------------------------------------
 
 void PresetDialog::OnPlayerUpdate(PlayerEventType, unsigned int) {
@@ -1354,6 +1634,62 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 		if (emb_ && !selNow) { embEnd() ; return ; }
 		if (emb_) { if (pressed) embButton(mask) ; isDirty_ = true ; return ; }
 	}
+	// trk2als: el menú de gestionar (B + X), abierto
+	if (menu_) {
+		if (!pressed) return ;
+		int mn = (int)menuItems_.size() ;
+		if (mask == EPBM_UP) menuSel_ = (menuSel_ + mn - 1) % mn ;
+		else if (mask == EPBM_DOWN) menuSel_ = (menuSel_ + 1) % mn ;
+		else if (mask == EPBM_A) { menu_ = false ; menuDo(menuItems_[menuSel_]) ; }
+		else if (mask & (EPBM_B | EPBM_Y | EPBM_LEFT)) menu_ = false ;
+		bAt_ = 0 ; bCombo_ = true ;   // (B no sube ni cierra)
+		isDirty_ = true ;
+		return ;
+	}
+	// trk2als: B + X: el menú de lo de User (o, marcando varios, moverlos)
+	if (pressed && (mask & EPBM_X) && (bAt_ || (mask & EPBM_B)) && col_ == 1 && !pick_ && !forSave_ && !entries_.empty()) {
+		bCombo_ = true ; bHint_ = false ; bAt_ = 0 ; bBack_ = false ;
+		isDirty_ = true ;
+		if (mark_) {
+			if (!marks_.empty()) { opList_ = marks_ ; openMove(PresetSaveState::M_MOVE) ; }
+			return ;
+		}
+		Entry &e = entries_[selected_] ;
+		if (e.kind != K_PRESET && e.kind != K_FOLDER) return ;
+		std::string p = full(e.kind == K_FOLDER ? e.name.substr(0, e.name.size() - 1) : e.name) ;
+		if (InstrumentPresets::IsCustom(p)) openMenu(p, e.kind == K_FOLDER) ;   // (fuera de User: nada)
+		return ;
+	}
+	// trk2als: marcando varios: A marca, X todos, B + A borra los marcados
+	if (mark_ && pressed && col_ == 1) {
+		if ((mask & EPBM_A) && (bAt_ || (mask & EPBM_B))) {
+			bCombo_ = true ; bHint_ = false ; bAt_ = 0 ; bBack_ = false ;
+			if (!marks_.empty()) { opList_ = marks_ ; startDelete() ; }
+			isDirty_ = true ;
+			return ;
+		}
+		if (mask == EPBM_A || mask == EPBM_X) {
+			if (mask == EPBM_A) {
+				if (!entries_.empty() && entries_[selected_].kind == K_PRESET) {
+					std::string p = full(entries_[selected_].name) ;
+					if (InstrumentPresets::IsCustom(p)) {
+						std::vector<std::string>::iterator it = std::find(marks_.begin(), marks_.end(), p) ;
+						if (it == marks_.end()) marks_.push_back(p) ; else marks_.erase(it) ;
+					}
+				}
+			} else {   // todos (o ninguno, si ya estaban todos)
+				std::vector<std::string> all ;
+				for (size_t i = 0; i < entries_.size(); i++)
+					if (entries_[i].kind == K_PRESET && InstrumentPresets::IsCustom(full(entries_[i].name))) all.push_back(full(entries_[i].name)) ;
+				bool every = !all.empty() ;
+				for (size_t i = 0; i < all.size(); i++) every = every && isMarked(all[i]) ;
+				if (every) marks_.clear() ;
+				else for (size_t i = 0; i < all.size(); i++) if (!isMarked(all[i])) marks_.push_back(all[i]) ;
+			}
+			isDirty_ = true ;
+			return ;
+		}
+	}
 	// trk2als: B + A sobre un sonido: borrarlo (antes pregunta; los de fábrica no)
 	if (pressed && (mask & EPBM_A) && (bAt_ || (mask & EPBM_B)) && col_ == 1 && !pick_ && !forSave_ &&
 	    !entries_.empty() && entries_[selected_].kind == K_PRESET) {
@@ -1388,7 +1724,10 @@ void PresetDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 				if (pick_) pickLast() = bFolder_ ; else InstrumentPresets::LastFolder() = bFolder_ ;
 				stopPreview() ;
 				EndModal(launcher_ ? PD_CLOSED : 0) ;
-			} else if (back) goBack() ;
+			} else if (back) {
+				if (mark_) { mark_ = false ; marks_.clear() ; }   // trk2als: B sale de marcar varios
+				else goBack() ;
+			}
 		}
 		return ;   // soltar el botón que abrió la ventana no cuenta
 	}
@@ -1596,13 +1935,14 @@ void PresetDialog::embOptions(const EmbOpt *in) {
 			const Node &n = tree_[i] ;
 			if (n.depth != 0 || n.path.empty()) continue ;          // (los sueltos, no)
 			if (pick_ && n.path == lf) continue ;                     // (la raíz de la librería: ya son sus carpetas)
-			if (n.path == FAV) continue ;                             // (al final)
+			if (n.path == FAV || n.path == InstrumentPresets::UserFolder()) continue ;   // (al final)
 			o.label = n.label ; o.path = n.path ;
 			embOpts_.push_back(o) ;
 		}
 		o.label = "* Favoritos" ; o.path = FAV ;
 		embOpts_.push_back(o) ;
-		if (!pick_) { o.label = "custom" ; o.path = CUS ; embOpts_.push_back(o) ; }   // trk2als: los tuyos
+		for (size_t i = 0; i < tree_.size(); i++)   // trk2als: User, lo tuyo
+			if (tree_[i].path == InstrumentPresets::UserFolder()) { o.label = tree_[i].label ; o.path = tree_[i].path ; embOpts_.push_back(o) ; }
 		return ;
 	}
 	if (in->path == FAV || in->path == CUS) return ;   // (ya no hay más adentro)
@@ -1624,7 +1964,7 @@ void PresetDialog::embOptions(const EmbOpt *in) {
 	}
 	// una categoría (no los kits, no la librería): primero sus etiquetas
 	if (!InstrumentPresets::IsLib(in->path) && in->path.find('/') == std::string::npos &&
-	    in->path != InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT)) {
+	    in->path != InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT) && in->path != InstrumentPresets::UserFolder()) {
 		std::vector<std::string> all ;
 		embCollect(in->path, -2, all) ;   // (-2: solo sus presets, sin la librería)
 		int cnt[InstrumentPresets::TAG_COUNT] ;
@@ -1735,6 +2075,25 @@ void PresetDialog::embCollect(const std::string &path, int tag, std::vector<std:
 		std::string p = path + "/" + folders[i] ;
 		if (folderOk(p)) embCollect(p, tag, out) ;
 	}
+	// trk2als: una categoría (Kits, Sintes...): también lo de User de ese tipo
+	int ck = path.find('/') == std::string::npos ? folderKind(path) : -1 ;
+	if (ck >= 0 && !pick_) {
+		std::vector<std::string> mine ;
+		struct W {
+			static void walk(const std::string &f, std::vector<std::string> &o, int d) {
+				std::vector<std::string> fo, pr ;
+				InstrumentPresets::ListFolder(f, fo, pr) ;
+				for (size_t i = 0; i < pr.size(); i++) o.push_back(f + "/" + pr[i]) ;
+				if (d < 5) for (size_t i = 0; i < fo.size(); i++) walk(f + "/" + fo[i], o, d + 1) ;
+			}
+		} ;
+		W::walk(InstrumentPresets::UserFolder(), mine, 0) ;
+		for (size_t i = 0; i < mine.size() && out.size() < CAP; i++) {
+			if (InstrumentPresets::KindOf(mine[i]) != ck) continue ;
+			if (tag >= 0 && InstrumentPresets::TagOf(mine[i]) != tag) continue ;
+			out.push_back(mine[i]) ;
+		}
+	}
 	// (Samples: también la librería)
 	if (tag == -1 && path == InstrumentPresets::KindFolder(InstrumentPresets::PK_SAMPLE) && InstrumentPresets::LibExists() && out.size() < CAP)
 		embCollect(InstrumentPresets::LibFolder(), tag, out) ;
@@ -1756,7 +2115,7 @@ void PresetDialog::embResults() {
 	for (size_t i = 0; i < names.size(); i++) {
 		e.name = names[i] ;
 		e.ptype = InstrumentPresets::IsLib(names[i]) ? (isSf2Name(names[i]) ? InstrumentPresets::PK_MULTI : InstrumentPresets::PK_SAMPLE)
-		          : folderKind(names[i].substr(0, names[i].find('/'))) ;
+		          : InstrumentPresets::IsUser(names[i]) ? InstrumentPresets::KindOf(names[i]) : folderKind(names[i].substr(0, names[i].find('/'))) ;
 		if (e.ptype < 0) e.ptype = InstrumentPresets::PK_SAMPLE ;
 		entries_.push_back(e) ;
 	}
@@ -1866,7 +2225,7 @@ void PresetDialog::embEnd() {
 void PresetDialog::customBadge(int x, int y) {
 	GUIColor bg = ColorOf(CD_BACKGROUND), yel = ColorOf(CD_HILITE1) ;
 	FillRect(x, y, 64, 20, yel, 10) ;
-	DrawText(x + 8, y + 4, "CUSTOM", bg, 0) ;
+	DrawText(x + 14, y + 4, "USER", bg, 0) ;
 }
 
 void PresetDialog::drawEmb() {

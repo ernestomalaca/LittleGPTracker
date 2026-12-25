@@ -612,6 +612,7 @@ AppWindow::AppWindow(I_GUIWindowImp &imp) : GUIWindow(imp) {
 
 
     instance = this;
+    InstrumentPresets::MigrateToUser();   // trk2als: lo del usuario, a User (una sola vez)
     printf("[VERSION] compilado %s %s\n", __DATE__, __TIME__);   // trk2als: para saber en el registro qué versión corre
     fflush(stdout);
 
@@ -1073,7 +1074,7 @@ static void fillNewProject(Project *project) {
     for (int ch = 0; ch < 4; ch++) {
         if (!project->TrackExists(ch)) continue;
         std::vector<std::string> pick;
-        if (ch == 0) kitsIn(InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT), pick);
+        if (ch == 0) { kitsIn(InstrumentPresets::KindFolder(InstrumentPresets::PK_KIT), pick); kitsIn(InstrumentPresets::UserFolder(), pick); }
         else
             for (int k = 0; k < ntags[ch]; k++) {
                 std::vector<std::string> v;

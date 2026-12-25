@@ -47,7 +47,29 @@ namespace InstrumentPresets {
 	bool Save(SampleInstrument *instr, const std::string &name, int fxTrack = -1, bool fx = false, bool sends = false) ;
 	// trk2als: los FX y envíos del preset, a la pista (si los trae). true si trajo algo
 	bool ApplyTrack(const std::string &name, int track) ;
-	bool IsCustom(const std::string &name) ;   // ¿lo guardó el usuario?
+	bool IsCustom(const std::string &name) ;   // ¿es del usuario? (vive en User)
+	// trk2als: User: la carpeta del usuario (todo lo de adentro se mueve, se
+	// renombra y se borra); lo de fuera es de fábrica
+	const char *UserFolder() ;   // "User"
+	bool IsUser(const std::string &path) ;   // User o algo dentro
+	// una sola vez: lo del usuario que estaba fuera (todo menos Sintes/DX) a
+	// User, con sus mismas carpetas. Los favoritos se acomodan. true si movió algo
+	bool MigrateToUser() ;
+	// dentro de User: renombrar (el último nombre), mover a otra carpeta,
+	// borrar una carpeta con todo, cambiar la etiqueta. "" / false si no se pudo
+	std::string RenameItem(const std::string &path, const std::string &leaf) ;
+	std::string MoveItem(const std::string &path, const std::string &folder) ;
+	bool RemoveFolder(const std::string &path) ;
+	// trk2als: las canciones guardan la ruta de sus samples en los presets:
+	// al mover o renombrar se anota de dónde a dónde (presets/.rutas.txt) y
+	// una ruta vieja ("root:presets/...") se busca en la nueva
+	void AddRedirect(const std::string &from, const std::string &to) ;
+	std::string Redirect(const std::string &key) ;
+	bool SetTag(const std::string &name, int tag) ;
+	int CountIn(const std::string &folder) ;
+	bool FolderExists(const std::string &folder) ;   // cuántos sonidos (con subcarpetas)
+	// los favoritos cambian de ruta (al renombrar o mover): de -> a (también lo de adentro)
+	void (*&FavMoved())(const std::string &from, const std::string &to) ;
 	// el nombre para guardar sin pisar: "El espanto" -> "El espanto-1", "-2"...
 	std::string CustomName(const std::string &folder, const std::string &base) ;
 	// carga el preset en el instrumento; si el sample no está en el

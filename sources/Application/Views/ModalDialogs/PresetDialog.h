@@ -1,6 +1,7 @@
 #ifndef _PRESET_DIALOG_H_
 #define _PRESET_DIALOG_H_
 
+#include "PresetSaveDialog.h"
 #include "Application/Views/BaseClasses/ModalView.h"
 #include <string>
 #include <vector>
@@ -79,6 +80,31 @@ private:
 	void checkBadge(int x, int y, GUIColor fg, GUIColor bg) ;
 	void drawStar(int x, int y, GUIColor c) ;
 	void customBadge(int x, int y) ;
+	// trk2als: gestionar lo de User: B + X abre el menú (renombrar, mover,
+	// etiqueta, marcar varios, borrar); marcar varios para borrar o mover de un jalón
+	enum { MI_RENAME, MI_MOVE, MI_TAG, MI_MARK, MI_DELETE } ;
+	bool menu_ ;
+	int menuSel_ ;
+	std::vector<int> menuItems_ ;
+	std::string menuPath_ ;     // sobre qué (con su carpeta)
+	bool menuFolder_ ;
+	bool mark_ ;
+	std::vector<std::string> marks_ ;
+	std::vector<std::string> opList_ ;   // lo que se mueve / borra
+	PresetSaveState mvSt_ ;
+	void openMenu(const std::string &path, bool folder) ;
+	void menuDo(int item) ;
+	void drawManage() ;
+	bool isMarked(const std::string &p) ;
+	void reloadKeep() ;
+	void openMove(int mode) ;
+	void startDelete() ;
+public:
+	void OnMenuRename(bool ok, const std::string &name) ;
+	void OnMoveDialog(int code) ;
+	void OnMoveNewFolder(bool ok, const std::string &name) ;
+	void OnManageDelete() ;
+private:
 	struct Node {       // la columna de carpetas
 		std::string path ;
 		std::string label ;

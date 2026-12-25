@@ -2,6 +2,8 @@
 #include "Application/Mixer/InsertFx.h"
 #include "Application/Model/Mixer.h"
 #include "InstrumentPresets.h"
+#include <stdio.h>
+#include <fstream>
 #include "SampleInstrument.h"
 #include "SamplePool.h"
 #include "Externals/TinyXML/tinyxml.h"
@@ -149,10 +151,248 @@ static bool tagLookup(const std::string &name, int &tag, int &kind, bool *custom
 }
 
 bool InstrumentPresets::IsCustom(const std::string &name) {
-	int tag, kind ;
-	bool cus = false ;
-	if (IsLib(name)) return false ;
-	return tagLookup(name, tag, kind, &cus) && cus ;
+	return IsUser(name) && name != UserFolder() ;
+}
+
+const char *InstrumentPresets::UserFolder() { return "User" ; }
+
+bool InstrumentPresets::IsUser(const std::string &p) {
+	const std::string u = UserFolder() ;
+	return p == u || (p.size() > u.size() && p.compare(0, u.size(), u) == 0 && p[u.size()] == '/') ;
+}
+
+void (*&InstrumentPresets::FavMoved())(const std::string &, const std::string &) {
+	static void (*cb)(const std::string &, const std::string &) = 0 ;
+	return cb ;
+}
+
+// (el nombre de un archivo o carpeta, sin lo que rompe rutas)
+static std::string cleanLeaf(const std::string &s) {
+	std::string o ;
+	for (size_t i = 0; i < s.size(); i++) o += (s[i] == '/' || s[i] == '\\') ? '-' : s[i] ;
+	while (!o.empty() && o[0] == '.') o.erase(0, 1) ;
+	return o ;
+}
+
+static bool moveDir(const std::string &from, const std::string &to) {
+	bool ok = rename(presetPath(from).GetPath().c_str(), presetPath(to).GetPath().c_str()) == 0 ;
+	if (ok) InstrumentPresets::AddRedirect(from, to) ;
+	return ok ;
+}
+
+static std::vector<std::pair<std::string, std::string> > &redirects() {
+	static std::vector<std::pair<std::string, std::string> > r ;
+	static bool loaded = false ;
+	if (!loaded) {
+		loaded = true ;
+		std::ifstream in(Path(PRESET_DIR "/.rutas.txt").GetPath().c_str()) ;
+		std::string line ;
+		while (std::getline(in, line)) {
+			if (!line.empty() && line[line.size() - 1] == '\r') line.erase(line.size() - 1) ;
+			size_t t = line.find('\t') ;
+			if (t != std::string::npos) r.push_back(std::make_pair(line.substr(0, t), line.substr(t + 1))) ;
+		}
+	}
+	return r ;
+}
+
+void InstrumentPresets::AddRedirect(const std::string &from, const std::string &to) {
+	redirects().push_back(std::make_pair(from, to)) ;
+	std::ofstream out(Path(PRESET_DIR "/.rutas.txt").GetPath().c_str(), std::ios::app) ;
+	out << from << "\t" << to << "\n" ;
+}
+
+std::string InstrumentPresets::Redirect(const std::string &key) {
+	const std::string pre = PRESET_DIR "/" ;
+	if (key.compare(0, pre.size(), pre) != 0) return key ;
+	std::string k = key.substr(pre.size()) ;
+	std::vector<std::pair<std::string, std::string> > &r = redirects() ;
+	for (int pass = 0; pass < 8; pass++) {   // (pudo moverse varias veces)
+		bool hit = false ;
+		for (size_t i = r.size(); i-- > 0;) {   // (lo último primero)
+			const std::string &f = r[i].first ;
+			if (k.size() > f.size() && k.compare(0, f.size(), f) == 0 && k[f.size()] == '/') {
+				k = r[i].second + k.substr(f.size()) ;
+				hit = true ;
+				break ;
+			}
+		}
+		if (!hit) break ;
+	}
+	return pre + k ;
+}
+
+static void ensureFolder(const std::string &name) {
+	FileSystem *fs = FileSystem::GetInstance() ;
+	Path root = resolved(Path(PRESET_DIR)) ;
+	if (!root.Exists()) fs->MakeDir(root.GetPath().c_str()) ;
+	std::string acc ;
+	size_t start = 0 ;
+	while (start <= name.size()) {
+		size_t sl = name.find('/', start) ;
+		acc = name.substr(0, sl == std::string::npos ? name.size() : sl) ;
+		Path p = presetPath(acc) ;
+		if (!p.Exists()) fs->MakeDir(p.GetPath().c_str()) ;
+		if (sl == std::string::npos) break ;
+		start = sl + 1 ;
+	}
+}
+
+static std::string freeLeaf(const std::string &folder, const std::string &leaf) {
+	std::string pre = folder.empty() ? "" : folder + "/" ;
+	if (!presetPath(pre + leaf).Exists()) return leaf ;
+	for (int i = 1; i < 1000; i++) {
+		char n[16] ;
+		snprintf(n, sizeof(n), "-%d", i) ;
+		if (!presetPath(pre + leaf + n).Exists()) return leaf + n ;
+	}
+	return leaf ;
+}
+
+std::string InstrumentPresets::RenameItem(const std::string &path, const std::string &leaf) {
+	std::string l = cleanLeaf(leaf) ;
+	if (!IsUser(path) || path == UserFolder() || l.empty()) return "" ;
+	size_t sl = path.rfind('/') ;
+	std::string folder = path.substr(0, sl) ;
+	if (path.substr(sl + 1) == l) return path ;
+	std::string to = folder + "/" + freeLeaf(folder, l) ;
+	if (!moveDir(path, to)) return "" ;
+	tagCacheGen++ ;
+	if (FavMoved()) FavMoved()(path, to) ;
+	return to ;
+}
+
+std::string InstrumentPresets::MoveItem(const std::string &path, const std::string &folder) {
+	if (!IsUser(path) || path == UserFolder() || !IsUser(folder)) return "" ;
+	if (folder == path || folder.compare(0, path.size() + 1, path + "/") == 0) return "" ;   // (dentro de sí mismo no)
+	size_t sl = path.rfind('/') ;
+	if (path.substr(0, sl) == folder) return path ;
+	ensureFolder(folder) ;
+	std::string to = folder + "/" + freeLeaf(folder, path.substr(sl + 1)) ;
+	if (!moveDir(path, to)) return "" ;
+	tagCacheGen++ ;
+	if (FavMoved()) FavMoved()(path, to) ;
+	return to ;
+}
+
+static void removeTree(const Path &p) {
+	FileSystem *fs = FileSystem::GetInstance() ;
+	I_Dir *dir = fs->Open(p.GetPath().c_str()) ;
+	if (dir) {
+		dir->GetContent((char *)"*") ;
+		IteratorPtr<Path> it(dir->GetIterator()) ;
+		std::vector<Path> files, dirs ;
+		for (it->Begin(); !it->IsDone(); it->Next()) {
+			Path c = it->CurrentItem() ;
+			std::string n = c.GetName() ;
+			if (n == "." || n == "..") continue ;
+			if (c.IsDirectory()) dirs.push_back(c) ; else files.push_back(c) ;
+		}
+		delete dir ;
+		for (size_t i = 0; i < files.size(); i++) fs->Delete(files[i].GetPath().c_str()) ;
+		for (size_t i = 0; i < dirs.size(); i++) removeTree(dirs[i]) ;
+	}
+	fs->Delete(p.GetPath().c_str()) ;
+}
+
+bool InstrumentPresets::RemoveFolder(const std::string &path) {
+	if (!IsUser(path) || path == UserFolder()) return false ;
+	Path p = presetPath(path) ;
+	if (!p.Exists()) return false ;
+	removeTree(p) ;
+	tagCacheGen++ ;
+	return !p.Exists() ;
+}
+
+bool InstrumentPresets::FolderExists(const std::string &folder) {
+	return presetPath(folder).Exists() ;
+}
+
+int InstrumentPresets::CountIn(const std::string &folder) {
+	std::vector<std::string> folders, presets ;
+	ListFolder(folder, folders, presets) ;
+	int n = (int)presets.size() ;
+	for (size_t i = 0; i < folders.size(); i++) n += CountIn(folder + "/" + folders[i]) ;
+	return n ;
+}
+
+bool InstrumentPresets::SetTag(const std::string &name, int tag) {
+	static const char *tags[8] = {"bass", "lead", "pluck", "keys", "pad", "chord", "fx", "other"} ;
+	if (!IsUser(name) || tag < 0 || tag >= TAG_COUNT) return false ;
+	std::string file = presetPath(name).Descend(PRESET_FILE).GetPath() ;
+	TiXmlDocument doc(file) ;
+	if (!doc.LoadFile()) return false ;
+	TiXmlElement *top = doc.FirstChildElement("LGPTPRESET") ;
+	TiXmlElement *data = top ? top->FirstChildElement("INSTRUMENT") : 0 ;
+	if (!data) return false ;
+	TiXmlElement *found = 0 ;
+	for (TiXmlElement *p = data->FirstChildElement("PARAM"); p; p = p->NextSiblingElement("PARAM")) {
+		const char *n = p->Attribute("NAME") ;
+		if (n && !strcmp(n, "s tag")) { found = p ; break ; }
+	}
+	if (found) found->SetAttribute("VALUE", tags[tag]) ;
+	else {
+		TiXmlElement p("PARAM") ;
+		p.SetAttribute("NAME", "s tag") ;
+		p.SetAttribute("VALUE", tags[tag]) ;
+		data->InsertEndChild(p) ;
+	}
+	bool ok = doc.SaveFile() ;
+	tagCacheGen++ ;
+	return ok ;
+}
+
+bool InstrumentPresets::MigrateToUser() {
+	Path root = resolved(Path(PRESET_DIR)) ;
+	if (!root.Exists()) return false ;
+	std::string user = UserFolder() ;
+	if (presetPath(user).Exists()) return false ;   // (ya se hizo)
+	FileSystem::GetInstance()->MakeDir(presetPath(user).GetPath().c_str()) ;
+	std::vector<std::pair<std::string, std::string> > moved ;
+	std::vector<std::string> folders, presets ;
+	ListFolder("", folders, presets) ;
+	for (size_t i = 0; i < presets.size(); i++)   // (los sueltos de la raíz)
+		if (moveDir(presets[i], user + "/" + presets[i])) moved.push_back(std::make_pair(presets[i], user + "/" + presets[i])) ;
+	for (size_t i = 0; i < folders.size(); i++) {
+		const std::string &r = folders[i] ;
+		if (r == user) continue ;
+		std::vector<std::string> fo, pr ;
+		ListFolder(r, fo, pr) ;
+		std::vector<std::string> all(fo) ;
+		all.insert(all.end(), pr.begin(), pr.end()) ;
+		for (size_t k = 0; k < all.size(); k++) {
+			std::string from = r + "/" + all[k] ;
+			if (sortKey(from + "/").find("sintes/dx/") == 0 || IsLib(from)) continue ;   // (de fábrica)
+			ensureFolder(user + "/" + r) ;
+			std::string to = user + "/" + from ;
+			if (moveDir(from, to)) moved.push_back(std::make_pair(from, to)) ;
+			else Trace::Log("PRESETS", "no se pudo mover %s a User", from.c_str()) ;
+		}
+	}
+	tagCacheGen++ ;
+	// los favoritos, a sus rutas nuevas
+	if (!moved.empty()) {
+		std::string favFile = Path("bin:favoritos.txt").GetPath() ;
+		std::ifstream in(favFile.c_str()) ;
+		std::vector<std::string> lines ;
+		std::string line ;
+		while (std::getline(in, line)) {
+			while (!line.empty() && (line[line.size() - 1] == '\r' || line[line.size() - 1] == ' ')) line.erase(line.size() - 1) ;
+			if (line.empty()) continue ;
+			for (size_t m = 0; m < moved.size(); m++) {
+				const std::string &f = moved[m].first ;
+				if (line == f || line.compare(0, f.size() + 1, f + "/") == 0) { line = moved[m].second + line.substr(f.size()) ; break ; }
+			}
+			lines.push_back(line) ;
+		}
+		in.close() ;
+		if (!lines.empty()) {
+			std::ofstream out(favFile.c_str()) ;
+			for (size_t i = 0; i < lines.size(); i++) out << lines[i] << "\n" ;
+		}
+	}
+	Trace::Log("PRESETS", "a User: %d cosas", (int)moved.size()) ;
+	return !moved.empty() ;
 }
 
 int InstrumentPresets::TagOf(const std::string &name) {
@@ -196,15 +436,27 @@ static void listKitsIn(const std::string &folder, std::vector<std::string> &out,
 	if (depth < 3) for (size_t i = 0; i < folders.size(); i++) listKitsIn(folder + "/" + folders[i], out, depth + 1) ;
 }
 
+// trk2als: los kits que hay dentro de User (estén en la carpeta que estén)
+static void userKind(const std::string &folder, int kind, std::vector<std::string> &out, int depth) {
+	std::vector<std::string> folders, presets ;
+	InstrumentPresets::ListFolder(folder, folders, presets) ;
+	for (size_t i = 0; i < presets.size(); i++) {
+		std::string p = folder + "/" + presets[i] ;
+		if (InstrumentPresets::KindOf(p) == kind) out.push_back(p) ;
+	}
+	if (depth < 5) for (size_t i = 0; i < folders.size(); i++) userKind(folder + "/" + folders[i], kind, out, depth + 1) ;
+}
+
 void InstrumentPresets::ListKits(std::vector<std::string> &out) {
 	out.clear() ;
 	listKitsIn(KindFolder(PK_KIT), out, 0) ;
+	userKind(UserFolder(), PK_KIT, out, 0) ;
 	std::stable_sort(out.begin(), out.end(), byLeaf) ;
 }
 
 bool InstrumentPresets::CanRemove(const std::string &name) {
 	if (name.empty() || IsLib(name) || !Exists(name)) return false ;
-	return sortKey(name).find("sintes/dx/") != 0 ;   // (los de fábrica)
+	return IsUser(name) ;   // trk2als: solo lo de User (lo de fuera es de fábrica)
 }
 
 bool InstrumentPresets::Remove(const std::string &name) {
@@ -559,6 +811,10 @@ bool InstrumentPresets::Load(SampleInstrument *instr, const std::string &name) {
  ************************************************************/
 
 int InstrumentPresets::KindOf(const std::string &name) {
+	{   // trk2als: con la caché de etiquetas (leer cada preset.xml es lento)
+		int t, k ;
+		if (!IsLib(name) && tagLookup(name, t, k)) return k ;
+	}
 	Path file=presetPath(name).Descend(PRESET_FILE) ;
 	TiXmlDocument doc(file.GetPath()) ;
 	if (!doc.LoadFile()) return PK_SAMPLE ;

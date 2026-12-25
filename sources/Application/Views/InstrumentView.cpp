@@ -5181,8 +5181,9 @@ void InstrumentView::openPresetSave() {
 	st.tagsOn=kind!=InstrumentPresets::PK_KIT ;
 	st.tag=si->FindVariable(SIP_S_TAG)->GetInt() ;
 	if (st.tag<0 || st.tag>=InstrumentPresets::TAG_COUNT) st.tag=InstrumentPresets::TAG_OTHER ;
-	// las carpetas de su categoría (con sus subcarpetas)
-	std::string root=InstrumentPresets::KindFolder(kind) ;
+	// las carpetas de User (con sus subcarpetas): ahí se guarda siempre
+	std::string root=InstrumentPresets::UserFolder() ;
+	std::string kindDir=root+"/"+InstrumentPresets::KindFolder(kind) ;   // (la de su tipo, aunque no exista aún)
 	st.folders.push_back(root) ;
 	for (size_t i=0;i<st.folders.size() && st.folders.size()<80;i++) {
 		std::vector<std::string> fo,pr ;
@@ -5192,6 +5193,7 @@ void InstrumentView::openPresetSave() {
 			if (!InstrumentPresets::IsLib(p)) st.folders.push_back(p) ;
 		}
 	}
+	if (std::find(st.folders.begin(),st.folders.end(),kindDir)==st.folders.end()) st.folders.push_back(kindDir) ;
 	std::sort(st.folders.begin()+1,st.folders.end()) ;
 	// de dónde sale el nombre: el preset que tiene (o su sample)
 	SoundLauncher *l=SoundLauncher::Current() ;
@@ -5200,9 +5202,10 @@ void InstrumentView::openPresetSave() {
 	if (leaf.size()>4 && (leaf.compare(leaf.size()-4,4,".wav")==0 || leaf.compare(leaf.size()-4,4,".WAV")==0))
 		leaf=leaf.substr(0,leaf.size()-4) ;
 	st.base=leaf.empty()?InstrumentPresets::SuggestedName(si):leaf ;
-	// la carpeta: junto al que tiene; si no, la última usada
+	// la carpeta: junto al que tiene (si es de User); si no, la última usada; si no, la de su tipo
 	std::string want=cur.rfind('/')==std::string::npos?std::string():cur.substr(0,cur.rfind('/')) ;
 	std::string last=InstrumentPresets::LastFolder() ;
+	for (size_t i=0;i<st.folders.size();i++) if (st.folders[i]==kindDir) st.folder=(int)i ;
 	for (size_t i=0;i<st.folders.size();i++) if (st.folders[i]==last) st.folder=(int)i ;
 	for (size_t i=0;i<st.folders.size();i++) if (st.folders[i]==want) st.folder=(int)i ;
 	st.Rename() ;
@@ -5245,7 +5248,7 @@ void InstrumentView::OnSaveDialog(int code) {
 		return ;
 	}
 	if (code==3) {   // nueva carpeta (dentro de la categoría)
-		NewProjectDialog *nd=new NewProjectDialog(*this,("root:presets/"+std::string(InstrumentPresets::KindFolder(st.kind))).c_str()) ;
+		NewProjectDialog *nd=new NewProjectDialog(*this,(std::string("root:presets/")+InstrumentPresets::UserFolder()).c_str()) ;
 		nd->SetPrefix("") ;
 		nd->SetTitle("Nueva carpeta") ;
 		nd->SetInitialName("") ;
@@ -5277,10 +5280,10 @@ void InstrumentView::OnSaveName(bool ok,const std::string &name) {
 void InstrumentView::OnSaveNewFolder(bool ok,const std::string &name) {
 	PresetSaveState &st=saveSt_ ;
 	if (ok && !name.empty()) {
-		std::string p=std::string(InstrumentPresets::KindFolder(st.kind))+"/"+name ;
+		std::string p=std::string(InstrumentPresets::UserFolder())+"/"+name ;
 		Path dir(("root:presets/"+p).c_str()) ;
 		FileSystem *fs=FileSystem::GetInstance() ;
-		Path root(("root:presets/"+std::string(InstrumentPresets::KindFolder(st.kind))).c_str()) ;
+		Path root((std::string("root:presets/")+InstrumentPresets::UserFolder()).c_str()) ;
 		if (!root.Exists()) fs->MakeDir(root.GetPath().c_str()) ;
 		if (!dir.Exists()) fs->MakeDir(dir.GetPath().c_str()) ;
 		int at=-1 ;

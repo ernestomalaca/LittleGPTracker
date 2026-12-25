@@ -16,6 +16,8 @@ PresetSaveDialog::PresetSaveDialog(View &view, PresetSaveState *st) : ModalView(
 
 void PresetSaveDialog::rows(std::vector<int> &out) {
 	out.clear() ;
+	if (st_->mode == PresetSaveState::M_TAG) { out.push_back(R_TAG) ; return ; }
+	if (st_->mode == PresetSaveState::M_MOVE) { out.push_back(R_FOLDER) ; return ; }
 	if (st_->tagsOn) out.push_back(R_TAG) ;
 	out.push_back(R_FOLDER) ;
 	out.push_back(R_NAME) ;
@@ -41,7 +43,7 @@ void PresetSaveDialog::ProcessButtonMask(unsigned short mask, bool pressed) {
 		isDirty_ = true ;
 		return ;
 	}
-	case EPBM_X: EndModal(2) ; return ;   // escribir el nombre
+	case EPBM_X: if (st_->mode == PresetSaveState::M_SAVE) EndModal(2) ; return ;   // escribir el nombre
 	case EPBM_A:
 		if (row == R_FX) { st_->fx = !st_->fx ; isDirty_ = true ; return ; }
 		if (row == R_SEND) { st_->sends = !st_->sends ; isDirty_ = true ; return ; }
@@ -96,7 +98,10 @@ void PresetSaveDialog::DrawView() {
 	DrawPanel(PX, PY, PW, PH) ;
 	GUIColor bg = ColorOf(CD_BACKGROUND), fg = ColorOf(CD_NORMAL) ;
 	GUIColor acc = ColorOf(CD_HILITE2), dim = Mix(bg, fg, 50), card = Mix(bg, fg, 10), yel = ColorOf(CD_HILITE1) ;
-	std::string title = std::string("GUARDAR  ") + InstrumentPresets::KindFolder(st_->kind) ;
+	std::string title = st_->mode == PresetSaveState::M_MOVE ? "MOVER  " + st_->what :
+	                    st_->mode == PresetSaveState::M_TAG ? "ETIQUETA  " + st_->what :
+	                    std::string("GUARDAR  ") + InstrumentPresets::KindFolder(st_->kind) ;
+	if (TextLen(title) > 34) title = title.substr(0, 33) + ".." ;
 	DrawText(32, 22, title.c_str(), acc, 1) ;
 	std::vector<int> r ;
 	rows(r) ;
@@ -110,10 +115,10 @@ void PresetSaveDialog::DrawView() {
 			y = chips(y, l, st_->tag, focus, 2) + 6 ;
 		} else if (r[i] == R_FOLDER) {
 			std::vector<std::string> l ;
-			std::string root = InstrumentPresets::KindFolder(st_->kind) ;
+			std::string root = InstrumentPresets::UserFolder() ;
 			for (size_t k = 0; k < st_->folders.size(); k++) {
 				const std::string &f = st_->folders[k] ;
-				l.push_back(f.size() > root.size() ? f.substr(root.size() + 1) : f) ;
+				l.push_back(f.size() > root.size() ? f.substr(root.size() + 1) : f) ;   // (sin "User/")
 			}
 			l.push_back("+ Nueva carpeta") ;
 			y = chips(y, l, st_->folder, focus, 3) + 10 ;
@@ -121,12 +126,12 @@ void PresetSaveDialog::DrawView() {
 			FillRect(32, y, PW - 48, 50, card, 8) ;
 			if (focus) FrameRect(32, y, PW - 48, 50, acc, 8, 2) ;
 			std::string n = st_->name ;
-			int room = (PW - 48 - 24 - 140) / 32 ;
+			int room = (PW - 48 - 24 - 110) / 32 ;
 			if (TextLen(n) > room) n = n.substr(0, room - 1) + ".." ;
 			DrawText(46, y + 9, n.c_str(), fg, 2) ;
 			int bx = 46 + 32 * TextLen(n) + 14 ;   // la marca: lo guardó el usuario
-			FillRect(bx, y + 13, 120, 26, yel, 13) ;
-			DrawText(bx + 12, y + 18, "CUSTOM", bg, 1) ;
+			FillRect(bx, y + 13, 88, 26, yel, 13) ;
+			DrawText(bx + 12, y + 18, "USER", bg, 1) ;
 			y += 66 ;
 		} else {
 			bool on = r[i] == R_FX ? st_->fx : st_->sends ;
@@ -141,7 +146,8 @@ void PresetSaveDialog::DrawView() {
 	}
 	// el pie
 	const int BY = PY + PH - 40 ;
-	DrawText(32, BY + 9, "<> elige   X nombre", dim, 1) ;
-	const char *ok = "A guarda" ;
-	DrawText(PX + PW - 24 - 16 * (int)strlen(ok), BY + 9, ok, acc, 1) ;
+	bool save = st_->mode == PresetSaveState::M_SAVE ;
+	DrawText(32, BY + 9, save ? "<> elige   X nombre" : "<> elige   B no", dim, 1) ;
+	const char *ok = save ? "A guarda" : st_->mode == PresetSaveState::M_MOVE ? "A mueve aquí" : "A listo" ;
+	DrawText(PX + PW - 24 - 16 * TextLen(ok), BY + 9, ok, acc, 1) ;
 }

@@ -13,10 +13,13 @@
 // GetReturnCode(): 1 guardar, 0 cancelar, 2 escribir el nombre,
 // 3 nueva carpeta (en la carpeta elegida)
 struct PresetSaveState {
+	enum { M_SAVE, M_MOVE, M_TAG } ;
+	int mode ;           // guardar, mover (solo la carpeta) o etiqueta (solo la etiqueta)
+	std::string what ;   // al mover o etiquetar: qué (para el título)
 	int kind ;
 	bool tagsOn ;
 	int tag ;
-	std::vector<std::string> folders ;   // rutas de presets ("Sintes", "Sintes/Cumbia")
+	std::vector<std::string> folders ;   // rutas dentro de User ("User", "User/Sintes/Cumbia")
 	int folder ;                         // == folders.size(): "+ Nueva carpeta"
 	std::string base ;                   // de dónde sale el nombre
 	std::string name ;
@@ -24,7 +27,7 @@ struct PresetSaveState {
 	bool fx, sends, fxAvail, sendsAvail ;
 	std::string fxText, sendText ;
 	int row ;
-	PresetSaveState() : kind(0), tagsOn(true), tag(7), folder(0), nameEdited(false),
+	PresetSaveState() : mode(M_SAVE), kind(0), tagsOn(true), tag(7), folder(0), nameEdited(false),
 	                    fx(true), sends(true), fxAvail(false), sendsAvail(false), row(0) {}
 	std::string Folder() const { return folder >= 0 && folder < (int)folders.size() ? folders[folder] : std::string() ; }
 	void Rename() ;   // el nombre libre en la carpeta elegida (si no se escribió a mano)

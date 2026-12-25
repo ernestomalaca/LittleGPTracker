@@ -1,5 +1,6 @@
 #include <fstream>   // trk2als: antes que tinyxml (que redefine fopen y fseek)
 #include "SamplePool.h"
+#include "InstrumentPresets.h"
 #include <string.h>
 #include <stdlib.h>
 #include "System/Console/Trace.h"
@@ -582,6 +583,10 @@ int SamplePool::LoadRefs() {
 		std::string name = line.substr(0, tab), key = line.substr(tab + 1) ;
 		if (IndexOf(name.c_str()) >= 0) continue ;   // ya está (una copia en el proyecto)
 		std::string full = resolveKey(key) ;
+		if (access(full.c_str(), R_OK) != 0) {   // trk2als: ¿se movió su preset (a User, o al gestionar)?
+			std::string nk = InstrumentPresets::Redirect(key) ;
+			if (nk != key && access(resolveKey(nk).c_str(), R_OK) == 0) { key = nk ; full = resolveKey(nk) ; }
+		}
 		if (access(full.c_str(), R_OK) != 0) {
 			Trace::Error("Falta el sample %s (%s)", name.c_str(), full.c_str()) ;
 			missing_.push_back(name) ;
