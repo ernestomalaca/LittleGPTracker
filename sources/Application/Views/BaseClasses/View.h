@@ -226,6 +226,10 @@ class View : public Observable {
     bool drawTopBar(int tab, const char *context);
     // Barra de ayuda abajo: "A:poner nota;B+<>:página" (tecla:acción, separados por ';')
     bool drawHelpBar(const char *items);
+    // trk2als: el tema puede teñir del color de la pista los fondos de las
+    // ondas y lo elegido (COLORTINT, en %; 0 = sin teñir). Tint() lo aplica
+    static int ColorTint();
+    GUIColor Tint(GUIColor base, int track, int mult = 1);
 public:
     // trk2als: los atajos de la pantalla ("A:nota;X:largo"); ya no van en una
     // barra fija: se muestran en un recuadro si uno se queda quieto

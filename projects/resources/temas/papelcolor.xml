@@ -18,4 +18,5 @@
     <TRACKCOLORS value = "E8542E,2FA8C8,E0B21E,7C52D6,3FA34D,E8862A,3B63E0,D8478E" />
     <GREENCOLOR value = "1F8A3A" />
     <ICONCOLORS value = "E8862A,2FA8C8,7C52D6" />
+    <COLORTINT value = "22" />   <!-- fondos de las ondas y lo elegido, teñidos del color de la pista (%) -->
 </TEMA>

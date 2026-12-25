@@ -3477,7 +3477,7 @@ void ClipView::drawAudio() {
     if (inLoop && page == ls) for (int r = 0; r < 6; r++) FillRect(GRID_X, GRID_Y + r, 10 - (r < 3 ? r : 5 - r) * 3, 1, fg);
     if (inLoop && page == le) for (int r = 0; r < 6; r++) { int w2 = 10 - (r < 3 ? r : 5 - r) * 3; FillRect(GRID_X + gw - w2, GRID_Y + r, w2, 1, fg); }
     int wy = GRID_Y + 26, wh = gh - 30;
-    FillRect(GRID_X, wy - 18, gw, wh + 18, Mix(bg, fg, GridPct(4)));
+    FillRect(GRID_X, wy - 18, gw, wh + 18, Tint(Mix(bg, fg, GridPct(4)), viewData_->songX_));   // (con tema que tiñe: del color del clip)
     for (int st = 0; st < 16; st++) {   // la rejilla: 16 pasos (los tiempos, más marcados)
         GUIColor gc = Mix(bg, fg, (st % 4 == 0) ? 16 : 8);
         FillRect(GRID_X + st * STEP_W, wy - 18, 1, wh + 18, gc);

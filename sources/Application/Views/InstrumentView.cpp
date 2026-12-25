@@ -3609,7 +3609,7 @@ void InstrumentView::drawWaveformBody() {
 
 	const int X=16, Y=gridMode_?48:(kitMode_?56:34), W=WF_BARS*8 ;
 	int H=gridMode_?((oneRow() && !kitMode_)?282:186):(kitMode_?144:(simplerView_?80:112)) ;
-	if (!(kitMode_ && gridMode_)) FillRect(X-8,Y-4,W+16,H+8,Mix(bg,fg,9),8) ;
+	if (!(kitMode_ && gridMode_)) FillRect(X-8,Y-4,W+16,H+8,Tint(Mix(bg,fg,9),viewData_->songX_),8) ;   // (con tema que tiñe: del color del clip)
 	if (gridMode_ && drawEditing()) FrameRect(X-8,Y-4,W+16,H+8,fg,8,3) ;   // dibujando: el marco pasa aquí
 
 	if (fxMode_) { drawFxBody(X,Y,W,H) ; return ; }   // trk2als: FX de la pista
@@ -8771,7 +8771,7 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 		// lleno = está sonando; marco = el elegido; doble marco = la cruz está aquí
 		if (name.empty()) FrameRect(x,y,PW,PH,Mix(bg,fg,22),5,2) ;
 		else {
-			FillRect(x,y,PW,PH,lit?play:panel,5) ;
+			FillRect(x,y,PW,PH,lit?play:(on?Tint(panel,viewData_->songX_,3):panel),5) ;   // (el elegido, del color de la pista si el tema tiñe)
 			std::string ab=padAbbrev(name) ;
 			DrawText(x+(PW-16*int(ab.size()))/2+1,y+(PH-16)/2,ab.c_str(),lit?bg:fg,1) ;
 		}
@@ -8815,7 +8815,7 @@ void InstrumentView::drawKit(SampleInstrument *si) {
 	}
 	// la onda del pad elegido
 	const int WX=308, WY=40, WW=324, WH=294 ;
-	FillRect(WX,WY,WW,WH,panel,8) ;
+	FillRect(WX,WY,WW,WH,Tint(panel,viewData_->songX_),8) ;
 	int note=base+sel ;
 	std::string wav=si->PadSample(note) ;
 	char info[96] ;

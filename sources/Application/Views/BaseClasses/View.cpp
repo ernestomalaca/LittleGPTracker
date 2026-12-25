@@ -798,6 +798,25 @@ bool View::drawTopBar(int tab, const char *context) {
 	return true ;
 }
 
+int View::ColorTint() {
+	static int gen = -1, v = 0 ;
+	if (gen != Config::Generation()) {
+		gen = Config::Generation() ;
+		const char *s = Config::GetInstance()->GetValue("COLORTINT") ;
+		v = s ? atoi(s) : 0 ;
+		if (v < 0) v = 0 ;
+		if (v > 60) v = 60 ;
+	}
+	return v ;
+}
+
+GUIColor View::Tint(GUIColor base, int track, int mult) {
+	int t = ColorTint() * mult ;
+	if (t <= 0) return base ;
+	if (t > 85) t = 85 ;
+	return Mix(base, TrackColor(track), t) ;
+}
+
 bool View::drawHelpBar(const char *items) {
 	// trk2als: ya no se dibuja abajo; AppWindow la muestra como recuadro
 	// cuando uno se queda quieto (HELPIDLE en config.xml)
